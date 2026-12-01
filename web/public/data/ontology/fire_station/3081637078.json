@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3081637078,"name":"Ochotnicza Straż Pożarna Słupia","kind":"OSP","lat":51.0125,"lon":20.1402},"links":[{"rel":"nearest_station","type":"incident","id":"39980","props":{"km":5.6},"dir":"in","label":"Incydent 2020-04-17 (las/mozaika)","level":null}]}

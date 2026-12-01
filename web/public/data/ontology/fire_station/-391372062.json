@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-391372062,"name":"Ochotnicza Straż Pożarna w Gródkach","kind":"OSP","lat":53.2308,"lon":20.0344},"links":[{"rel":"nearest_station","type":"incident","id":"39477","props":{"km":2.0},"dir":"in","label":"Incydent 2020-03-28 (łąki/nieużytki)","level":null}]}

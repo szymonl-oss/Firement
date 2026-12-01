@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-363121260,"name":"Zakładowa Straż Pożarna","kind":"inna","lat":50.4161,"lon":18.1368},"links":[{"rel":"nearest_station","type":"incident","id":"45367","props":{"km":4.1},"dir":"in","label":"Incydent 2025-03-12 (łąki/nieużytki)","level":null}]}

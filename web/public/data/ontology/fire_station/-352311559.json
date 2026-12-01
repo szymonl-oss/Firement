@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-352311559,"name":"KSRG OSP Łopuszno","kind":"OSP","lat":50.9471,"lon":20.2514},"links":[{"rel":"nearest_station","type":"incident","id":"40060","props":{"km":3.4},"dir":"in","label":"Incydent 2020-04-16 (łąki/nieużytki)","level":null}]}

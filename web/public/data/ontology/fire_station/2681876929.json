@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":2681876929,"name":"OSP Stare Kurowo","kind":"OSP","lat":52.856,"lon":15.6732},"links":[{"rel":"nearest_station","type":"incident","id":"39602","props":{"km":0.2},"dir":"in","label":"Incydent 2020-04-18 (zabudowa)","level":null}]}

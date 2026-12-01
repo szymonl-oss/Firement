@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":7691814369,"name":"Ochotnicza Straż Pożarna w Brzeźnie","kind":"OSP","lat":53.5314,"lon":22.1971},"links":[{"rel":"nearest_station","type":"incident","id":"45674","props":{"km":2.3},"dir":"in","label":"Incydent 2025-03-29 (uprawy)","level":null}]}

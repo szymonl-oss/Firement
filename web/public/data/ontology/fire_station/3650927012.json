@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3650927012,"name":"Jednostka Ratowniczo-Gaśnicza PSP w Radziejowie","kind":"PSP","lat":52.6146,"lon":18.5149},"links":[{"rel":"nearest_station","type":"incident","id":"45356","props":{"km":2.1},"dir":"in","label":"Incydent 2025-03-12 (uprawy)","level":null}]}

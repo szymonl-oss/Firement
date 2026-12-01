@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-416454434,"name":"Ochotnicza Straż Pożarna w Białej","kind":"OSP","lat":51.6241,"lon":18.1577},"links":[{"rel":"nearest_station","type":"incident","id":"39765","props":{"km":2.5},"dir":"in","label":"Incydent 2020-04-06 (uprawy)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-205098423,"name":"Ochotnicza Straż Pożarna w Orzechowie","kind":"OSP","lat":53.9745,"lon":20.5458},"links":[{"rel":"nearest_station","type":"incident","id":"45691","props":{"km":1.9},"dir":"in","label":"Incydent 2025-03-29 (las)","level":null}]}

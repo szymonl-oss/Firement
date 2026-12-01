@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-1026502401,"name":"Ochotnicza Straż Pożarna w Aniołowie","kind":"OSP","lat":54.1208,"lon":19.5983},"links":[{"rel":"nearest_station","type":"incident","id":"45519","props":{"km":1.5},"dir":"in","label":"Incydent 2025-03-21 (uprawy)","level":null}]}

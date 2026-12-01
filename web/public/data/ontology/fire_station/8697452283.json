@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":8697452283,"name":"OSP Antoniówka","kind":"OSP","lat":51.5803,"lon":22.6607},"links":[{"rel":"nearest_station","type":"incident","id":"39899","props":{"km":1.2},"dir":"in","label":"Incydent 2020-04-16 (las)","level":null}]}

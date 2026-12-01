@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":1850872018,"name":"Ochotnicza Straż Pożarna w Gwoźdzcu","kind":"OSP","lat":50.3766,"lon":21.9901},"links":[{"rel":"nearest_station","type":"incident","id":"39569","props":{"km":1.2},"dir":"in","label":"Incydent 2020-04-10 (las)","level":null}]}

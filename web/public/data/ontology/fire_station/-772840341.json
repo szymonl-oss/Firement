@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-772840341,"name":"OSP Biskupice","kind":"OSP","lat":50.3443,"lon":19.995},"links":[{"rel":"nearest_station","type":"incident","id":"42858","props":{"km":1.5},"dir":"in","label":"Incydent 2022-07-04 (las/mozaika)","level":null}]}

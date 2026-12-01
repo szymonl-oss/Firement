@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-172341401,"name":"Ochotnicza Straż Pożarna w Czarnowie","kind":"OSP","lat":52.2466,"lon":20.5306},"links":[{"rel":"nearest_station","type":"incident","id":"39565","props":{"km":1.5},"dir":"in","label":"Incydent 2020-04-09 (uprawy)","level":null}]}

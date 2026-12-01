@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-263278584,"name":"Ochotnicza Straż Pożarna Wudzyn","kind":"OSP","lat":53.3229,"lon":18.0802},"links":[{"rel":"nearest_station","type":"incident","id":"39751","props":{"km":2.1},"dir":"in","label":"Incydent 2020-04-20 (łąki/nieużytki)","level":null}]}

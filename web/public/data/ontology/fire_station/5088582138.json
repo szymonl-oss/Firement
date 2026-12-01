@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":5088582138,"name":"OSP Wielkie Rychnowo KSRG","kind":"OSP","lat":53.1444,"lon":18.8103},"links":[{"rel":"nearest_station","type":"incident","id":"45401","props":{"km":4.4},"dir":"in","label":"Incydent 2025-03-17 (uprawy)","level":null}]}

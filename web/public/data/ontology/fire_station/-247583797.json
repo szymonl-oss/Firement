@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-247583797,"name":"Ochotnicza Straż Pożarna w Stobiernej","kind":"OSP","lat":50.0316,"lon":21.4943},"links":[{"rel":"nearest_station","type":"incident","id":"39971","props":{"km":0.5},"dir":"in","label":"Incydent 2020-04-11 (las)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-231512216,"name":"Ochotnicza Straż Pożarna w Motyczu Poduchownym","kind":"OSP","lat":50.6678,"lon":21.8608},"links":[{"rel":"nearest_station","type":"incident","id":"39533","props":{"km":0.7},"dir":"in","label":"Incydent 2020-04-07 (uprawy)","level":null}]}

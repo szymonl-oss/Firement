@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-413098437,"name":"Ochotnicza Straż Pożarna w Międzychodzie","kind":"OSP","lat":52.6059,"lon":15.9008},"links":[{"rel":"nearest_station","type":"incident","id":"42917","props":{"km":0.6},"dir":"in","label":"Incydent 2022-07-22 (zabudowa)","level":null}]}

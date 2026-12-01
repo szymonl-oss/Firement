@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":2496533607,"name":"Ochotnicza Straż Pożarna w Trzebusce","kind":"OSP","lat":50.2079,"lon":22.084},"links":[{"rel":"nearest_station","type":"incident","id":"40470","props":{"km":1.9},"dir":"in","label":"Incydent 2020-03-27 (uprawy)","level":null}]}

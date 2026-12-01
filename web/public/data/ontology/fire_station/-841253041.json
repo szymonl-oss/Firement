@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-841253041,"name":"Ochotnicza Straż Pożarna w Bogusławicach","kind":"OSP","lat":50.9567,"lon":19.259},"links":[{"rel":"nearest_station","type":"incident","id":"40590","props":{"km":1.4},"dir":"in","label":"Incydent 2020-04-16 (uprawy)","level":null}]}

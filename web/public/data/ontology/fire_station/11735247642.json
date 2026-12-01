@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":11735247642,"name":"Jednostka Ratowniczo-Gaśnicza","kind":"PSP","lat":51.4239,"lon":17.9353},"links":[{"rel":"nearest_station","type":"incident","id":"40446","props":{"km":0.6},"dir":"in","label":"Incydent 2020-03-23 (zabudowa)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-781841542,"name":"Ochotnicza Straż Pożarna w Kietlinie","kind":"OSP","lat":51.0894,"lon":19.5064},"links":[{"rel":"nearest_station","type":"incident","id":"42933","props":{"km":1.1},"dir":"in","label":"Incydent 2022-07-24 (uprawy)","level":null}]}

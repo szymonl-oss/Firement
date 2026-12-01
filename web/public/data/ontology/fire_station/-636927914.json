@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-636927914,"name":"Ochotnicza Straż Pożarna w Nowych Mostkach","kind":"OSP","lat":52.2522,"lon":20.3145},"links":[{"rel":"nearest_station","type":"incident","id":"45585","props":{"km":0.6},"dir":"in","label":"Incydent 2025-03-22 (uprawy)","level":null}]}

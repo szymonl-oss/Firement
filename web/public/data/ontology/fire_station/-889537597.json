@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-889537597,"name":"Ochotnicza Straż Pożarna w Blochach","kind":"OSP","lat":52.7381,"lon":21.6024},"links":[{"rel":"nearest_station","type":"incident","id":"39891","props":{"km":6.3},"dir":"in","label":"Incydent 2020-04-09 (las)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-1019689532,"name":"Ochotnicza Straż Pożarna w Kręgu","kind":"OSP","lat":54.0028,"lon":18.441},"links":[{"rel":"nearest_station","type":"incident","id":"45631","props":{"km":1.5},"dir":"in","label":"Incydent 2025-03-27 (uprawy)","level":null}]}

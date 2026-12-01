@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-611276718,"name":"OSP w Stryjowie","kind":"OSP","lat":50.8733,"lon":23.2345},"links":[{"rel":"nearest_station","type":"incident","id":"39587","props":{"km":1.0},"dir":"in","label":"Incydent 2020-04-13 (łąki/nieużytki)","level":null}]}

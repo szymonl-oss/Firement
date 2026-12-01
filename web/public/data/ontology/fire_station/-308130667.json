@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-308130667,"name":"Ochotnicza Straż Pożarna Tarchały Małe","kind":"OSP","lat":51.6149,"lon":17.6932},"links":[{"rel":"nearest_station","type":"incident","id":"45369","props":{"km":2.0},"dir":"in","label":"Incydent 2025-03-12 (uprawy)","level":null}]}

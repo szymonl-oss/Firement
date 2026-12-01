@@ -1,0 +1,53 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: pozoga
+      POSTGRES_USER: pozoga
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pozoga}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/migrations:/docker-entrypoint-initdb.d:ro
+    command: ["postgres", "-c", "shared_buffers=1GB", "-c", "work_mem=64MB", "-c", "max_wal_size=4GB"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pozoga -d pozoga"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://pozoga:${POSTGRES_PASSWORD:-pozoga}@db:5432/pozoga
+      POZOGA_DATA: /data
+    volumes:
+      - ./data:/data
+    command: ["uvicorn", "pozoga.api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://pozoga:${POSTGRES_PASSWORD:-pozoga}@db:5432/pozoga
+      POZOGA_DATA: /data
+    volumes:
+      - ./data:/data
+    command: ["python", "-m", "pozoga.scheduler"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    ports:
+      - "5173:80"
+    depends_on:
+      - api
+
+volumes:
+  pgdata:

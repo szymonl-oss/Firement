@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-542976590,"name":"Ochotnicza Straż Pożarna w Nowodworcach","kind":"OSP","lat":53.1905,"lon":23.2384},"links":[{"rel":"nearest_station","type":"incident","id":"42853","props":{"km":0.6},"dir":"in","label":"Incydent 2022-07-01 (mozaika rolna)","level":null}]}

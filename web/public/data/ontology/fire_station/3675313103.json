@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3675313103,"name":"Ochotnicza Straż Pożarna w Powidzu","kind":"OSP","lat":52.4116,"lon":17.9082},"links":[{"rel":"nearest_station","type":"incident","id":"40496","props":{"km":5.4},"dir":"in","label":"Incydent 2020-03-30 (las)","level":null}]}

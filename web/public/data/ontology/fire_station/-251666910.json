@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-251666910,"name":"OSP Grębień","kind":"OSP","lat":51.139,"lon":18.581},"links":[{"rel":"nearest_station","type":"incident","id":"42894","props":{"km":1.9},"dir":"in","label":"Incydent 2022-07-20 (uprawy)","level":null}]}

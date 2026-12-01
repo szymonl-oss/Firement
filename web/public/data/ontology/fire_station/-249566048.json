@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-249566048,"name":"OSP Turów","kind":"OSP","lat":51.2126,"lon":18.5214},"links":[{"rel":"nearest_station","type":"incident","id":"39552","props":{"km":0.7},"dir":"in","label":"Incydent 2020-04-08 (uprawy)","level":null}]}

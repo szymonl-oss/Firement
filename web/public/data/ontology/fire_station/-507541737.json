@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-507541737,"name":"Ochotnicza Straż Pożarna w Łysakówku","kind":"OSP","lat":50.3733,"lon":21.3006},"links":[{"rel":"nearest_station","type":"incident","id":"42847","props":{"km":1.8},"dir":"in","label":"Incydent 2022-06-30 (uprawy)","level":null}]}

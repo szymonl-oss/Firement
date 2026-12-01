@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-928456777,"name":null,"kind":"inna","lat":52.7432,"lon":18.9183},"links":[{"rel":"nearest_station","type":"incident","id":"45612","props":{"km":3.7},"dir":"in","label":"Incydent 2025-03-23 (las/mozaika)","level":null}]}

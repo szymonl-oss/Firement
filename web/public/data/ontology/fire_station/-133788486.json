@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-133788486,"name":"OSP Zederman","kind":"OSP","lat":50.2478,"lon":19.6584},"links":[{"rel":"nearest_station","type":"incident","id":"40896","props":{"km":0.6},"dir":"in","label":"Incydent 2020-04-06 (łąki/nieużytki)","level":null}]}

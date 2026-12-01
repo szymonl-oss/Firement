@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":8599460242,"name":"Ochotnicza Straż Pożarna w Przykopie","kind":"OSP","lat":50.4774,"lon":21.472},"links":[{"rel":"nearest_station","type":"incident","id":"45704","props":{"km":1.1},"dir":"in","label":"Incydent 2025-04-01 (uprawy)","level":null}]}

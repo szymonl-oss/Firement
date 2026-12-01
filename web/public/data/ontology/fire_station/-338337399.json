@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-338337399,"name":"Ochotnicza Straż Pożarna Sułoszowa III","kind":"OSP","lat":50.274,"lon":19.6987},"links":[{"rel":"nearest_station","type":"incident","id":"39954","props":{"km":1.8},"dir":"in","label":"Incydent 2020-04-06 (łąki/nieużytki)","level":null}]}

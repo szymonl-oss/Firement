@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":11980825537,"name":"Strażnica O.S.P. w Wólce Pętkowskiej","kind":"inna","lat":51.0031,"lon":21.6241},"links":[{"rel":"nearest_station","type":"incident","id":"40500","props":{"km":1.6},"dir":"in","label":"Incydent 2020-04-01 (łąki/nieużytki)","level":null}]}

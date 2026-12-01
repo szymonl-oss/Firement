@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":9279972383,"name":"Ochotnicza Straż Pożarna w Topoli Wielkiej","kind":"OSP","lat":51.5969,"lon":17.7589},"links":[{"rel":"nearest_station","type":"incident","id":"45384","props":{"km":1.1},"dir":"in","label":"Incydent 2025-03-16 (uprawy)","level":null}]}

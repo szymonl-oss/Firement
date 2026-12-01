@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-662212661,"name":null,"kind":"inna","lat":52.0723,"lon":17.5109},"links":[{"rel":"nearest_station","type":"incident","id":"42874","props":{"km":2.0},"dir":"in","label":"Incydent 2022-07-14 (uprawy)","level":null}]}

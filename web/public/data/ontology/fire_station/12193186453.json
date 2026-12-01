@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":12193186453,"name":"OSP Uchorowo","kind":"OSP","lat":52.636,"lon":16.946},"links":[{"rel":"nearest_station","type":"incident","id":"45808","props":{"km":2.1},"dir":"in","label":"Incydent 2025-04-09 (łąki/nieużytki)","level":null}]}

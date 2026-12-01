@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":8516148154,"name":"Ochotnicza Straż Pożarna w Woli Bystrzyckiej","kind":"OSP","lat":51.768,"lon":22.3543},"links":[{"rel":"nearest_station","type":"incident","id":"42952","props":{"km":3.1},"dir":"in","label":"Incydent 2022-07-26 (uprawy)","level":null}]}

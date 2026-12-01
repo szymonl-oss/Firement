@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":1812511630,"name":"OSP Domaniewek","kind":"OSP","lat":51.943,"lon":19.0794},"links":[{"rel":"nearest_station","type":"incident","id":"39778","props":{"km":4.4},"dir":"in","label":"Incydent 2020-04-17 (uprawy)","level":null}]}

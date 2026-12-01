@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-168911239,"name":"Ochotnicza Straż Pożarna w Sońsku","kind":"OSP","lat":52.7792,"lon":20.7004},"links":[{"rel":"nearest_station","type":"incident","id":"42892","props":{"km":5.5},"dir":"in","label":"Incydent 2022-07-20 (uprawy)","level":null}]}

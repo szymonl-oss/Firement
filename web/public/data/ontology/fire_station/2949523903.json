@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":2949523903,"name":"Ochotnicza Straż Pożarna w Siedliskach","kind":"OSP","lat":49.951,"lon":21.9406},"links":[{"rel":"nearest_station","type":"incident","id":"40476","props":{"km":0.5},"dir":"in","label":"Incydent 2020-03-27 (las/mozaika)","level":null}]}

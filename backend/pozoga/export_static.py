@@ -1,0 +1,186 @@
+"""Eksport statycznego zrzutu API do plików JSON (wersja demonstracyjna bez bazy, np. na Vercel).
+
+Frontend zbudowany z VITE_STATIC=1 zamienia wywołania /api/... na /data/... według tej samej reguły
+co `static_path` poniżej (patrz web/src/api.ts). Zakres: wybrane dni i okna czasowe, pełna analityka,
+obiekty ontologii osiągalne z tych dni.
+
+    python -m pozoga.export_static [katalog_wyjściowy]
+"""
+from __future__ import annotations
+
+import json
+import logging
+import sys
+import warnings
+from datetime import date, timedelta
+from pathlib import Path
+
+import h3
+from shapely.geometry import mapping, shape
+
+warnings.filterwarnings("ignore")
+from fastapi.testclient import TestClient  # noqa: E402
+
+from . import db  # noqa: E402
+from .api.main import app  # noqa: E402
+
+log = logging.getLogger("export_static")
+OUT_DEFAULT = Path(__file__).resolve().parents[2] / "web" / "public" / "data"
+
+PRESET_DAYS = ["2020-04-21", "2020-04-23", "2022-07-28", "2025-04-10"]
+WINDOWS = [1, 7, 14, 30]
+CELL_SHARD_RES = 3
+SIMPLIFY = {"woj": 0.004, "pow": 0.004, "nadl": 0.003, "kppsp": 0.004, "gmi": 0.003, "rdlp": 0.004}
+
+
+def static_path(url: str) -> str:
+    """Musi odpowiadać staticPath() w web/src/api.ts."""
+    path, _, q = url.removeprefix("/api/").partition("?")
+    if path.startswith("incidents/"):
+        path, q = "ontology/incident/" + path.split("/", 1)[1], ""
+    if path.startswith("weather/"):
+        q = ""
+    path = path.replace(":", "_")
+    q = q.replace("&", "_").replace("=", "-")
+    return f"{path}{'__' + q if q else ''}.json"
+
+
+def _round(o, nd=4):
+    if isinstance(o, float):
+        return round(o, nd)
+    if isinstance(o, list):
+        return [_round(x, nd) for x in o]
+    if isinstance(o, dict):
+        return {k: _round(v, nd) for k, v in o.items()}
+    return o
+
+
+class Exporter:
+    def __init__(self, out: Path):
+        self.out = out
+        self.c = TestClient(app)
+        self.n = 0
+        self.bytes = 0
+
+    def fetch(self, url: str):
+        r = self.c.get(url)
+        if r.status_code != 200:
+            log.warning("%s -> %s", url, r.status_code)
+            return None
+        return r.json()
+
+    def write(self, rel: str, data) -> None:
+        p = self.out / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        s = json.dumps(_round(data), ensure_ascii=False, separators=(",", ":"))
+        p.write_text(s, encoding="utf-8")
+        self.n += 1
+        self.bytes += len(s.encode())
+
+    def save(self, url: str, transform=None):
+        d = self.fetch(url)
+        if d is not None:
+            if transform:
+                d = transform(d)
+            self.write(static_path(url), d)
+        return d
+
+
+MAX_ADMIN_INCIDENT_LINKS = 40
+
+
+def _simplify_admin(d):
+    inc = [l for l in d.get("links", []) if l["type"] == "incident"]
+    if len(inc) > MAX_ADMIN_INCIDENT_LINKS:
+        keep = sorted(inc, key=lambda l: l.get("label") or "", reverse=True)[:MAX_ADMIN_INCIDENT_LINKS]
+        d["links"] = [l for l in d["links"] if l["type"] != "incident"] + keep
+    o = d.get("object") or {}
+    if o.get("geom"):
+        tol = SIMPLIFY.get(o.get("level"), 0.003)
+        o["geom"] = mapping(shape(o["geom"]).simplify(tol, preserve_topology=True))
+        o["geom"] = json.loads(json.dumps(o["geom"]))  # krotki -> listy
+    return d
+
+
+def run(out: Path = OUT_DEFAULT) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    if out.exists():
+        for f in sorted(out.rglob("*"), reverse=True):
+            f.unlink() if f.is_file() else f.rmdir()
+    ex = Exporter(out)
+
+    meta = ex.fetch("/api/meta")
+    days = PRESET_DAYS + [meta["default_day"]]
+    meta.update(static=True, static_days=days, static_windows=WINDOWS,
+                snapshot_at=date.today().isoformat(), jobs=[])
+    ex.write("meta.json", meta)
+
+    # analityka i warstwy stałe
+    for u in ["/api/stats/yearly", "/api/stats/seasonality", "/api/stats/weekday", "/api/stats/regions?level=woj",
+              "/api/stats/regions?level=nadl&order=forest", "/api/report/model", "/api/static_sources", "/api/stations"]:
+        ex.save(u)
+    for lvl in ("woj", "nadl", "kppsp"):
+        ex.save(f"/api/admin?level={lvl}")
+
+    # dni
+    incident_ids: set[int] = set()
+    for d in days:
+        for u in (f"/api/summary?day={d}", f"/api/forest_danger?day={d}", f"/api/risk?day={d}", f"/api/weather_points?day={d}"):
+            ex.save(u)
+        alerts = ex.save(f"/api/alerts?day={d}") or []
+        incident_ids |= {int(a["id"]) for a in alerts}
+        dd = date.fromisoformat(d)
+        for w in WINDOWS:
+            start = (dd - timedelta(days=w - 1)).isoformat()
+            fc = ex.save(f"/api/incidents?start={start}&end={d}") or {"features": []}
+            incident_ids |= {int(f["properties"]["id"]) for f in fc["features"]}
+            for inc_static in ("true", "false"):
+                ex.save(f"/api/hotspots?start={start}&end={d}&include_static={inc_static}")
+        log.info("dzień %s: %d plików, %.1f MB", d, ex.n, ex.bytes / 1e6)
+
+    # incydenty + scenariusze, obiekty z nimi powiązane
+    linked: dict[str, set[str]] = {"admin_unit": set(), "fire_station": set(), "weather_point": set()}
+    for iid in sorted(incident_ids):
+        d = ex.save(f"/api/ontology/incident/{iid}")
+        ex.save(f"/api/scenario/{iid}")
+        for l in (d or {}).get("links", []):
+            if l["type"] in linked:
+                linked[l["type"]].add(l["id"])
+    log.info("incydenty: %d, razem %d plików, %.1f MB", len(incident_ids), ex.n, ex.bytes / 1e6)
+
+    # jednostki administracyjne: wszystkie (uproszczone obrysy)
+    for uid in [r["id"] for r in db.query_rows("SELECT id FROM admin_unit ORDER BY id")]:
+        ex.save(f"/api/ontology/admin_unit/{uid}", _simplify_admin)
+    log.info("jednostki: razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+    for sid in sorted(linked["fire_station"]):
+        ex.save(f"/api/ontology/fire_station/{sid}")
+    wp = [r["id"] for r in db.query_rows("SELECT id FROM weather_point")]
+    end = date.fromisoformat(meta["default_day"])
+    for pid in wp:
+        ex.save(f"/api/ontology/weather_point/{pid}")
+        ex.save(f"/api/weather/{pid}?start={(end - timedelta(days=60)).isoformat()}&end={end.isoformat()}")
+
+    # komórki H3: shardy wg rodzica r3
+    shards: dict[str, dict] = {}
+    for cell in [r["h3"] for r in db.query_rows("SELECT h3 FROM grid_cell")]:
+        d = ex.fetch(f"/api/ontology/grid_cell/{cell}")
+        if d is not None:
+            shards.setdefault(h3.cell_to_parent(cell, CELL_SHARD_RES), {})[cell] = d
+    for parent, cells in shards.items():
+        ex.write(f"ontology/grid_cell/{parent}.json", cells)
+
+    # indeks wyszukiwarki (filtrowany po stronie klienta)
+    idx = db.query_rows("""SELECT 'admin_unit' AS type, id, name AS label, level AS sub,
+                                  round(ST_Y(ST_PointOnSurface(geom))::numeric, 4) lat,
+                                  round(ST_X(ST_PointOnSurface(geom))::numeric, 4) lon FROM admin_unit""")
+    if linked["fire_station"]:
+        idx += db.query_rows("""SELECT 'fire_station' AS type, id::text, name AS label, kind AS sub,
+                                       round(ST_Y(geom)::numeric, 5) lat, round(ST_X(geom)::numeric, 5) lon
+                                FROM fire_station WHERE id = ANY(%s)""", ([int(s) for s in linked["fire_station"]],))
+    ex.write("search_index.json", idx)
+    log.info("GOTOWE: %d plików, %.1f MB w %s", ex.n, ex.bytes / 1e6, out)
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]) if len(sys.argv) > 1 else OUT_DEFAULT)

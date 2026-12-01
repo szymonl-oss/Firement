@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-372326069,"name":"Ochotnicza Straż Pożarna w Borsukach","kind":"OSP","lat":52.2743,"lon":23.1005},"links":[{"rel":"nearest_station","type":"incident","id":"39854","props":{"km":1.4},"dir":"in","label":"Incydent 2020-04-19 (uprawy)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3265885196,"name":"OSP Koszalin Mares","kind":"OSP","lat":54.1944,"lon":16.1835},"links":[{"rel":"nearest_station","type":"incident","id":"45795","props":{"km":3.3},"dir":"in","label":"Incydent 2025-04-07 (łąki/nieużytki)","level":null}]}

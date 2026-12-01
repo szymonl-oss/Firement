@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-616795019,"name":"Ochotnicza Straż Pożarna w Dębnowoli","kind":"OSP","lat":51.6519,"lon":20.8055},"links":[{"rel":"nearest_station","type":"incident","id":"39606","props":{"km":1.5},"dir":"in","label":"Incydent 2020-04-19 (łąki/nieużytki)","level":null}]}

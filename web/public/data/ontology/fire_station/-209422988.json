@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-209422988,"name":"Ochotnicza Straż Pożarna w Regucie","kind":"OSP","lat":52.0388,"lon":21.3817},"links":[{"rel":"nearest_station","type":"incident","id":"45593","props":{"km":1.9},"dir":"in","label":"Incydent 2025-03-23 (las)","level":null}]}

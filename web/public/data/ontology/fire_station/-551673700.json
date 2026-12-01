@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-551673700,"name":"Ochotnicza Straż Pożarna w Świętosławiu","kind":"OSP","lat":52.9981,"lon":18.9796},"links":[{"rel":"nearest_station","type":"incident","id":"45615","props":{"km":3.4},"dir":"in","label":"Incydent 2025-03-23 (uprawy)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-464306780,"name":"Ochotnicza Straż Pożarna w Jeżowie","kind":"OSP","lat":51.3173,"lon":19.598},"links":[{"rel":"nearest_station","type":"incident","id":"45532","props":{"km":2.0},"dir":"in","label":"Incydent 2025-03-22 (las)","level":null}]}

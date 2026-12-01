@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3035688264,"name":"OSP Siedlików","kind":"OSP","lat":51.4781,"lon":17.9643},"links":[{"rel":"nearest_station","type":"incident","id":"45383","props":{"km":1.0},"dir":"in","label":"Incydent 2025-03-16 (uprawy)","level":null}]}

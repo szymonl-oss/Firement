@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-974130934,"name":"Ochotnicza Straż Pożarna w Pęczkach-Kozłowie","kind":"OSP","lat":52.9496,"lon":20.8098},"links":[{"rel":"nearest_station","type":"incident","id":"39777","props":{"km":0.9},"dir":"in","label":"Incydent 2020-04-12 (uprawy)","level":null}]}

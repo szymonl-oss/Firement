@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":4285025678,"name":"Ochotnicza Straż Pożarna w Skrzeszewie","kind":"OSP","lat":52.4622,"lon":20.8942},"links":[{"rel":"nearest_station","type":"incident","id":"39601","props":{"km":3.1},"dir":"in","label":"Incydent 2020-04-18 (łąki/nieużytki)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-467000879,"name":"Ochotnicza Straż Pożarna w Iłży","kind":"OSP","lat":51.1643,"lon":21.2384},"links":[{"rel":"nearest_station","type":"incident","id":"45502","props":{"km":1.9},"dir":"in","label":"Incydent 2025-03-21 (łąki/nieużytki)","level":null}]}

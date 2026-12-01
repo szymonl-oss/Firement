@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-489546802,"name":"Ochotnicza Straż Pożarna w Słuczu","kind":"OSP","lat":53.4243,"lon":22.3432},"links":[{"rel":"nearest_station","type":"incident","id":"39843","props":{"km":1.9},"dir":"in","label":"Incydent 2020-04-11 (łąki/nieużytki)","level":null}]}

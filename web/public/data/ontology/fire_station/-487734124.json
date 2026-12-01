@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-487734124,"name":"Ochotnicza Straż Pożarna w Skalniku","kind":"OSP","lat":49.5759,"lon":21.4966},"links":[{"rel":"nearest_station","type":"incident","id":"40460","props":{"km":1.6},"dir":"in","label":"Incydent 2020-03-26 (las)","level":null}]}

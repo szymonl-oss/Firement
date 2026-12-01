@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-813146785,"name":"Ochotnicza Straż Pożarna w Tajnie Starym","kind":"OSP","lat":53.7139,"lon":22.8418},"links":[{"rel":"nearest_station","type":"incident","id":"39869","props":{"km":2.5},"dir":"in","label":"Incydent 2020-04-07 (łąki/nieużytki)","level":null}]}

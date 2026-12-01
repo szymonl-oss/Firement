@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":13749539053,"name":"OSP Niegocin","kind":"OSP","lat":53.0686,"lon":20.167},"links":[{"rel":"nearest_station","type":"incident","id":"39760","props":{"km":3.9},"dir":"in","label":"Incydent 2020-04-06 (łąki/nieużytki)","level":null}]}

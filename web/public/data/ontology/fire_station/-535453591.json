@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-535453591,"name":"Ochotnicza Straż Pożarna w Radosławiu","kind":"OSP","lat":51.7669,"lon":16.4862},"links":[{"rel":"nearest_station","type":"incident","id":"45791","props":{"km":1.5},"dir":"in","label":"Incydent 2025-04-06 (uprawy)","level":null}]}

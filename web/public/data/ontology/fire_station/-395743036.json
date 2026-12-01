@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-395743036,"name":"Ochotnicza Straż Pożarna w Bezmiechowej","kind":"OSP","lat":49.5027,"lon":22.3579},"links":[{"rel":"nearest_station","type":"incident","id":"40524","props":{"km":0.5},"dir":"in","label":"Incydent 2020-04-06 (las)","level":null}]}

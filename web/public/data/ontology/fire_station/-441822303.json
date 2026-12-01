@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-441822303,"name":"OSP Mechnica-Kamionka","kind":"OSP","lat":50.3986,"lon":18.0621},"links":[{"rel":"nearest_station","type":"incident","id":"45395","props":{"km":0.8},"dir":"in","label":"Incydent 2025-03-16 (uprawy)","level":null}]}

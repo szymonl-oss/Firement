@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-267405335,"name":"Ochotnicza Straż Pożarna w Biejkowie","kind":"OSP","lat":51.6937,"lon":21.0003},"links":[{"rel":"nearest_station","type":"incident","id":"39832","props":{"km":6.0},"dir":"in","label":"Incydent 2020-04-07 (las)","level":null}]}

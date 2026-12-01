@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3837043548,"name":"Ochotnicza Straż Pożarna","kind":"OSP","lat":52.0097,"lon":17.5383},"links":[{"rel":"nearest_station","type":"incident","id":"39550","props":{"km":2.4},"dir":"in","label":"Incydent 2020-04-08 (mozaika rolna)","level":null}]}

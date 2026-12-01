@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-401443069,"name":"Ochotnicza Straż Pożarna w Gryfowie Śląskim","kind":"OSP","lat":51.0315,"lon":15.4128},"links":[{"rel":"nearest_station","type":"incident","id":"39707","props":{"km":1.7},"dir":"in","label":"Incydent 2020-04-05 (łąki/nieużytki)","level":null}]}

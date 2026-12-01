@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3656400538,"name":"Ochotnicza Straż Pożarna","kind":"OSP","lat":53.2306,"lon":18.6776},"links":[{"rel":"nearest_station","type":"incident","id":"45598","props":{"km":3.1},"dir":"in","label":"Incydent 2025-03-23 (uprawy)","level":null}]}

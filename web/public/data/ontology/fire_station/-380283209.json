@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-380283209,"name":"Ochotnicza Straż Pożarna w Glince","kind":"OSP","lat":49.4621,"lon":19.1676},"links":[{"rel":"nearest_station","type":"incident","id":"39950","props":{"km":2.3},"dir":"in","label":"Incydent 2020-04-05 (las)","level":null}]}

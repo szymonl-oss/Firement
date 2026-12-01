@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-294673844,"name":"Ochotnicza Straż Pożarna Leszczyny","kind":"OSP","lat":50.1363,"lon":18.6422},"links":[{"rel":"nearest_station","type":"incident","id":"40626","props":{"km":1.2},"dir":"in","label":"Incydent 2020-04-23 (uprawy)","level":null}]}

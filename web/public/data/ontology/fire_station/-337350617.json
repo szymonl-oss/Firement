@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-337350617,"name":"Ochotnicza Straż Pożarna w Biskupcu","kind":"OSP","lat":53.5,"lon":19.3524},"links":[{"rel":"nearest_station","type":"incident","id":"45552","props":{"km":1.5},"dir":"in","label":"Incydent 2025-03-22 (uprawy)","level":null}]}

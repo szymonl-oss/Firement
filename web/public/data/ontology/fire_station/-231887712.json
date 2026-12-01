@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-231887712,"name":"Ochotnicza Straż Pożarna Jodłówka Wałki","kind":"OSP","lat":50.0514,"lon":21.1387},"links":[{"rel":"nearest_station","type":"incident","id":"39586","props":{"km":2.4},"dir":"in","label":"Incydent 2020-04-13 (las)","level":null}]}

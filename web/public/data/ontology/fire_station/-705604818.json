@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-705604818,"name":"Ochotnicza Straż Pożarna w Borowych","kind":"OSP","lat":51.6515,"lon":20.7848},"links":[{"rel":"nearest_station","type":"incident","id":"45581","props":{"km":3.2},"dir":"in","label":"Incydent 2025-03-22 (las)","level":null}]}

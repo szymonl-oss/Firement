@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-149014320,"name":"Ochotnicza Straż Pożarna w Niegowej","kind":"OSP","lat":50.6414,"lon":19.4791},"links":[{"rel":"nearest_station","type":"incident","id":"39515","props":{"km":1.0},"dir":"in","label":"Incydent 2020-04-05 (łąki/nieużytki)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":10579278740,"name":"Ochotnicza Straż Pożarna w Zbrojewsku","kind":"OSP","lat":50.9954,"lon":18.7517},"links":[{"rel":"nearest_station","type":"incident","id":"39619","props":{"km":0.3},"dir":"in","label":"Incydent 2020-04-22 (łąki/nieużytki)","level":null}]}

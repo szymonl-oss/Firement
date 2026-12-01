@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":12641021604,"name":"Ochotnicza Straż Pożarna w Kaznowie","kind":"OSP","lat":51.4937,"lon":22.7594},"links":[{"rel":"nearest_station","type":"incident","id":"39904","props":{"km":2.0},"dir":"in","label":"Incydent 2020-04-23 (las)","level":null}]}

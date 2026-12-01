@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-361334327,"name":"Ochotnicza Straż Pożarna w Kłosowie","kind":"OSP","lat":52.7408,"lon":14.4637},"links":[{"rel":"nearest_station","type":"incident","id":"42940","props":{"km":2.4},"dir":"in","label":"Incydent 2022-07-25 (uprawy)","level":null}]}

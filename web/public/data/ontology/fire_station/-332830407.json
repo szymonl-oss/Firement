@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-332830407,"name":"Ochotnicza Straż Pożarna Rudniki","kind":"OSP","lat":50.5246,"lon":19.4372},"links":[{"rel":"nearest_station","type":"incident","id":"40535","props":{"km":0.3},"dir":"in","label":"Incydent 2020-04-07 (łąki/nieużytki)","level":null}]}

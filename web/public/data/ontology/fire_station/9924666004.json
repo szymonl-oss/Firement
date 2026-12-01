@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":9924666004,"name":"Ochotnicza Straż Pożarna w Wólce Husińskiej","kind":"OSP","lat":50.5092,"lon":23.1786},"links":[{"rel":"nearest_station","type":"incident","id":"39481","props":{"km":1.0},"dir":"in","label":"Incydent 2020-03-29 (uprawy)","level":null}]}

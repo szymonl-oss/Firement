@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-845736114,"name":"Ochotnicza Straż Pożarna w Reszkowcach","kind":"OSP","lat":53.566,"lon":23.3406},"links":[{"rel":"nearest_station","type":"incident","id":"39863","props":{"km":4.8},"dir":"in","label":"Incydent 2020-04-06 (uprawy)","level":null}]}

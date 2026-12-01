@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":13537362654,"name":"OSP Kalwaria Zebrzydowska","kind":"OSP","lat":49.8687,"lon":19.6816},"links":[{"rel":"nearest_station","type":"incident","id":"40859","props":{"km":1.2},"dir":"in","label":"Incydent 2020-04-02 (las/mozaika)","level":null}]}

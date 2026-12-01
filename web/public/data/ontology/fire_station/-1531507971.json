@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-1531507971,"name":null,"kind":"inna","lat":50.6003,"lon":22.0406},"links":[{"rel":"nearest_station","type":"incident","id":"40522","props":{"km":1.5},"dir":"in","label":"Incydent 2020-04-06 (las)","level":null}]}

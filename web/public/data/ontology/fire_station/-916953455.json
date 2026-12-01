@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-916953455,"name":"Ochotnicza Straż Pożarna w Okocimiu","kind":"OSP","lat":49.9474,"lon":20.6066},"links":[{"rel":"nearest_station","type":"incident","id":"45423","props":{"km":1.5},"dir":"in","label":"Incydent 2025-03-19 (las/mozaika)","level":null}]}

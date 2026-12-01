@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-444967911,"name":"OSP w Jakimowicach","kind":"OSP","lat":51.0596,"lon":20.2001},"links":[{"rel":"nearest_station","type":"incident","id":"40475","props":{"km":3.0},"dir":"in","label":"Incydent 2020-03-27 (las)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-279460550,"name":"Ochotnicza Straż Pożarna w Annopolu","kind":"OSP","lat":51.8163,"lon":20.5719},"links":[{"rel":"nearest_station","type":"incident","id":"45663","props":{"km":2.4},"dir":"in","label":"Incydent 2025-03-28 (łąki/nieużytki)","level":null}]}

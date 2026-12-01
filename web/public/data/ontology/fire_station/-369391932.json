@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-369391932,"name":"Ochotnicza Straż Pożarna w Hucie Różanieckiej","kind":"OSP","lat":50.3794,"lon":23.1965},"links":[{"rel":"nearest_station","type":"incident","id":"39502","props":{"km":2.3},"dir":"in","label":"Incydent 2020-04-03 (las)","level":null}]}

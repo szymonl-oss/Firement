@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-482839825,"name":"Ochotnicza Straż Pożarna w Drogoszewie","kind":"OSP","lat":53.1455,"lon":21.75},"links":[{"rel":"nearest_station","type":"incident","id":"39834","props":{"km":3.5},"dir":"in","label":"Incydent 2020-04-07 (łąki/nieużytki)","level":null}]}

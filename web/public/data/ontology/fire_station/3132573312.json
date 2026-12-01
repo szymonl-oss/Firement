@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3132573312,"name":"OSP Szalowa","kind":"OSP","lat":49.682,"lon":21.0199},"links":[{"rel":"nearest_station","type":"incident","id":"40902","props":{"km":1.5},"dir":"in","label":"Incydent 2020-04-07 (las)","level":null}]}

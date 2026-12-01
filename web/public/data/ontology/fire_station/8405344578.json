@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":8405344578,"name":"Ochotnicza Straż Pożarna w Moderówce","kind":"OSP","lat":49.7463,"lon":21.6347},"links":[{"rel":"nearest_station","type":"incident","id":"45545","props":{"km":1.6},"dir":"in","label":"Incydent 2025-03-22 (uprawy)","level":null}]}

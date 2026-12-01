@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":12640827427,"name":"OSP Dzwonek","kind":"OSP","lat":52.9606,"lon":21.7115},"links":[{"rel":"nearest_station","type":"incident","id":"39458","props":{"km":0.6},"dir":"in","label":"Incydent 2020-03-26 (las/mozaika)","level":null}]}

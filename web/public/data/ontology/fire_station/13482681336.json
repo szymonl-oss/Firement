@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":13482681336,"name":"Ochotnicza Straż Pożarna w Pleckiej Dąbrowie","kind":"OSP","lat":52.1832,"lon":19.6488},"links":[{"rel":"nearest_station","type":"incident","id":"39743","props":{"km":0.5},"dir":"in","label":"Incydent 2020-04-12 (uprawy)","level":null}]}

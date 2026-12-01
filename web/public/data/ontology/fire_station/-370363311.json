@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-370363311,"name":"Ochotnicza Straż Pożarna w Gruszce Małej Pierwszej","kind":"OSP","lat":50.8017,"lon":22.9868},"links":[{"rel":"nearest_station","type":"incident","id":"39690","props":{"km":1.0},"dir":"in","label":"Incydent 2020-04-08 (uprawy)","level":null}]}

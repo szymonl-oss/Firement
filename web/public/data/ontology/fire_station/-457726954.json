@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-457726954,"name":"Ochotnicza Straż Pożarna w Olchówce","kind":"OSP","lat":52.8529,"lon":23.8236},"links":[{"rel":"nearest_station","type":"incident","id":"40513","props":{"km":3.0},"dir":"in","label":"Incydent 2020-04-03 (las)","level":null}]}

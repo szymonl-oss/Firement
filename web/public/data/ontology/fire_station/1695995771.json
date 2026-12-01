@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":1695995771,"name":"Jednostka Ratowniczo-Gaśnicza Państwowej Straży Pożarnej w Radzionkowie","kind":"PSP","lat":50.403,"lon":18.8929},"links":[{"rel":"nearest_station","type":"incident","id":"40565","props":{"km":2.2},"dir":"in","label":"Incydent 2020-04-10 (zabudowa)","level":null}]}

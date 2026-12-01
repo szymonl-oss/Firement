@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-358669754,"name":"Ochotnicza Straż Pożarna w Żurominie","kind":"OSP","lat":53.0647,"lon":19.9127},"links":[{"rel":"nearest_station","type":"incident","id":"40072","props":{"km":1.2},"dir":"in","label":"Incydent 2020-04-18 (uprawy)","level":null}]}

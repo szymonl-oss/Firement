@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":11989884847,"name":"OSP Czajków","kind":"OSP","lat":51.4884,"lon":18.3269},"links":[{"rel":"nearest_station","type":"incident","id":"39380","props":{"km":2.4},"dir":"in","label":"Incydent 2020-04-20 (łąki/nieużytki)","level":null}]}

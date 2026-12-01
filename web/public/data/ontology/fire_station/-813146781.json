@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-813146781,"name":"Ochotnicza Straż Pożarna w Wólce Karwowskiej","kind":"OSP","lat":53.6972,"lon":22.792},"links":[{"rel":"nearest_station","type":"incident","id":"39868","props":{"km":1.2},"dir":"in","label":"Incydent 2020-04-07 (łąki/nieużytki)","level":null}]}

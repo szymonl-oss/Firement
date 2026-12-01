@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":2425148519,"name":"Ochotnicza Straż Pożarna Poźrzadło","kind":"OSP","lat":52.2975,"lon":15.2467},"links":[{"rel":"nearest_station","type":"incident","id":"42950","props":{"km":2.7},"dir":"in","label":"Incydent 2022-07-25 (las)","level":null}]}

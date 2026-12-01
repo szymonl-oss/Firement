@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":8087789372,"name":"Ochotnicza Straż Pożarna w Jasionowie","kind":"OSP","lat":49.6582,"lon":21.9807},"links":[{"rel":"nearest_station","type":"incident","id":"40900","props":{"km":0.6},"dir":"in","label":"Incydent 2020-04-13 (łąki/nieużytki)","level":null}]}

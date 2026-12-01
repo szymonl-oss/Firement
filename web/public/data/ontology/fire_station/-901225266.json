@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-901225266,"name":"Ochotnicza Straż Pożarna w Kolbuszowej Górnej","kind":"OSP","lat":50.2267,"lon":21.7926},"links":[{"rel":"nearest_station","type":"incident","id":"45569","props":{"km":1.7},"dir":"in","label":"Incydent 2025-03-22 (łąki/nieużytki)","level":null}]}

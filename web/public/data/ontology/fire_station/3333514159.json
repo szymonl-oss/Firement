@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3333514159,"name":"Ochotnicza Straż Pożarna w Terliczce","kind":"OSP","lat":50.0961,"lon":22.0642},"links":[{"rel":"nearest_station","type":"incident","id":"40467","props":{"km":1.5},"dir":"in","label":"Incydent 2020-03-27 (mozaika rolna)","level":null}]}

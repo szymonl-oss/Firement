@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":11080883076,"name":"Ochotnicza Straż Pożarna w Szymanowie","kind":"OSP","lat":51.6053,"lon":16.8952},"links":[{"rel":"nearest_station","type":"incident","id":"45386","props":{"km":1.2},"dir":"in","label":"Incydent 2025-03-16 (uprawy)","level":null}]}

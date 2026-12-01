@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-284914930,"name":"Ochotnicza Straż Pożarna w Zawidowicach","kind":"OSP","lat":51.9132,"lon":17.8614},"links":[{"rel":"nearest_station","type":"incident","id":"45529","props":{"km":2.1},"dir":"in","label":"Incydent 2025-03-22 (uprawy)","level":null}]}

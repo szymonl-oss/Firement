@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-338284435,"name":"Ochotnicza Straż Pożana w Woli Wielkiej","kind":"OSP","lat":50.0815,"lon":21.3429},"links":[{"rel":"nearest_station","type":"incident","id":"42926","props":{"km":1.6},"dir":"in","label":"Incydent 2022-07-23 (uprawy)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-297518276,"name":"Ochotnicza Straż Pożarna w Galewie","kind":"OSP","lat":51.8779,"lon":17.5409},"links":[{"rel":"nearest_station","type":"incident","id":"42878","props":{"km":2.5},"dir":"in","label":"Incydent 2022-07-15 (uprawy)","level":null}]}

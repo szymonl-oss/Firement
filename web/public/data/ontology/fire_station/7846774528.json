@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":7846774528,"name":"Ochotnicza Straż Pożarna w Mońkach","kind":"OSP","lat":53.4014,"lon":22.8014},"links":[{"rel":"nearest_station","type":"incident","id":"45648","props":{"km":3.9},"dir":"in","label":"Incydent 2025-03-28 (uprawy)","level":null}]}

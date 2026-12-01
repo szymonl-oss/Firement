@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":3386446791,"name":"Ochotnicza Straż Pożarna w Klimkówce","kind":"OSP","lat":49.5809,"lon":21.8242},"links":[{"rel":"nearest_station","type":"incident","id":"40903","props":{"km":0.6},"dir":"in","label":"Incydent 2020-04-07 (uprawy)","level":null}]}

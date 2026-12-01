@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+node_modules/
+web/dist/
+/data/
+.env
+.vercel/
+web/public/data/.DS_Store

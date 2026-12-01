@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":7954684235,"name":"Ochotnicza Straż Pożarna w Grodzkich Nowych","kind":"OSP","lat":53.0341,"lon":22.5361},"links":[{"rel":"nearest_station","type":"incident","id":"45742","props":{"km":2.8},"dir":"in","label":"Incydent 2025-04-03 (łąki/nieużytki)","level":null}]}

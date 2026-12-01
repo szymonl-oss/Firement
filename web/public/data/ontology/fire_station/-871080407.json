@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-871080407,"name":"Ochotnicza Straż Pożarna w Nawsiu Brzosteckim","kind":"OSP","lat":49.8814,"lon":21.4296},"links":[{"rel":"nearest_station","type":"incident","id":"39970","props":{"km":0.9},"dir":"in","label":"Incydent 2020-04-11 (las)","level":null}]}

@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":2960949050,"name":"OSP Stanin","kind":"OSP","lat":51.8713,"lon":22.1988},"links":[{"rel":"nearest_station","type":"incident","id":"45489","props":{"km":1.4},"dir":"in","label":"Incydent 2025-03-21 (uprawy)","level":null}]}

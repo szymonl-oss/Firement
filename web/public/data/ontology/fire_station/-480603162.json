@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-480603162,"name":"Ochotnicza Straż Pożarna w Antoniowie KSRG","kind":"OSP","lat":50.7337,"lon":21.8944},"links":[{"rel":"nearest_station","type":"incident","id":"42849","props":{"km":0.9},"dir":"in","label":"Incydent 2022-07-01 (łąki/nieużytki)","level":null}]}

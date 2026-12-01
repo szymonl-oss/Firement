@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-402357065,"name":"Ochotnicza Straż Pożarna w Besku","kind":"OSP","lat":49.5924,"lon":21.9588},"links":[{"rel":"nearest_station","type":"incident","id":"39466","props":{"km":0.7},"dir":"in","label":"Incydent 2020-03-27 (las/mozaika)","level":null}]}

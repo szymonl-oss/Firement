@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-307412903,"name":"Ochotnicza Straż Pożarna w Starych Kupiskach","kind":"OSP","lat":53.1917,"lon":21.9999},"links":[{"rel":"nearest_station","type":"incident","id":"45671","props":{"km":2.2},"dir":"in","label":"Incydent 2025-03-29 (uprawy)","level":null}]}

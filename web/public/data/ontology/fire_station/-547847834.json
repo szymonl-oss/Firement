@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-547847834,"name":"Ochotnicza Straż Pożarna w Gorajcu-Zagroble","kind":"OSP","lat":50.6786,"lon":22.853},"links":[{"rel":"nearest_station","type":"incident","id":"39567","props":{"km":0.3},"dir":"in","label":"Incydent 2020-04-10 (łąki/nieużytki)","level":null}]}

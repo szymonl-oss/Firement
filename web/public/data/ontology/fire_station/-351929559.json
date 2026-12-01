@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-351929559,"name":"Ochotnicza Straż Pożarna w Woli Murowanej","kind":"OSP","lat":50.7951,"lon":20.5322},"links":[{"rel":"nearest_station","type":"incident","id":"40895","props":{"km":2.8},"dir":"in","label":"Incydent 2020-04-19 (zabudowa)","level":null}]}

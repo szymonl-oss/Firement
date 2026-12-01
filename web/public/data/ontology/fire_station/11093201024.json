@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":11093201024,"name":"Ochotnicza Straż Pożarna w Rycerce Górnej","kind":"OSP","lat":49.4709,"lon":19.0336},"links":[{"rel":"nearest_station","type":"incident","id":"45539","props":{"km":2.4},"dir":"in","label":"Incydent 2025-03-22 (łąki/nieużytki)","level":null}]}

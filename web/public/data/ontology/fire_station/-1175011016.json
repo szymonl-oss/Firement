@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-1175011016,"name":"Ochotnicza Straż Pożarna w Ujeźdźcu Wielkim","kind":"OSP","lat":51.4155,"lon":17.0929},"links":[{"rel":"nearest_station","type":"incident","id":"39706","props":{"km":2.3},"dir":"in","label":"Incydent 2020-04-05 (uprawy)","level":null}]}

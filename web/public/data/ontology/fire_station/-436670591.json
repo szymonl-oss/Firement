@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-436670591,"name":"Ochotnicza Straż Pożarna w Kotkach","kind":"OSP","lat":50.5062,"lon":20.8018},"links":[{"rel":"nearest_station","type":"incident","id":"45661","props":{"km":2.3},"dir":"in","label":"Incydent 2025-03-28 (łąki/nieużytki)","level":null}]}
