@@ -129,13 +129,16 @@ class SubscriptionIn(BaseModel):
     min_severity: Literal["niski", "średni", "wysoki", "bardzo wysoki"] = "średni"
     near_buildings: bool = False
     name: str | None = Field(default=None, max_length=120)
+    topic: Literal["incident", "delta"] = "incident"
+    min_level: int = Field(default=3, ge=2, le=4)
 
 
 @router.post("/subscriptions")
 def post_subscription(body: SubscriptionIn):
     _guard_write()
     try:
-        return alerts.create(body.area_id, body.channel, body.target, body.min_severity, body.near_buildings, body.name)
+        return alerts.create(body.area_id, body.channel, body.target, body.min_severity, body.near_buildings, body.name,
+                             body.topic, body.min_level)
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except ValueError as e:

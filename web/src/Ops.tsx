@@ -136,17 +136,19 @@ export function SubscribeBox({ areaId, areaName }: { areaId: string; areaName: s
   const [target, setTarget] = useState("");
   const [sev, setSev] = useState("średni");
   const [nearB, setNearB] = useState(false);
+  const [topic, setTopic] = useState<"incident" | "delta">("incident");
+  const [minLevel, setMinLevel] = useState(3);
   const [msg, setMsg] = useState<string | null>(null);
   const load = () => { if (!STATIC) get(`/api/subscriptions?area_id=${areaId}`).then(setSubs).catch(() => setSubs([])); };
   useEffect(() => { setOpen(false); setMsg(null); load(); }, [areaId]);
   if (STATIC) {
     return <section><h3>Alerty</h3><p className="muted small">W wersji z serwerem można subskrybować alerty dla tej jednostki
-      (e-mail lub webhook, np. Slack/Teams) przy każdym nowym incydencie. Wersja demonstracyjna jest tylko do odczytu.</p></section>;
+      (e-mail lub webhook, np. Slack/Teams) przy każdym nowym incydencie albo nowej rekomendacji wyprzedzającej Delta. Wersja demonstracyjna jest tylko do odczytu.</p></section>;
   }
   const save = async () => {
     setMsg(null);
     try {
-      await post("/api/subscriptions", { area_id: areaId, channel, target, min_severity: sev, near_buildings: nearB });
+      await post("/api/subscriptions", { area_id: areaId, channel, target, min_severity: sev, near_buildings: nearB, topic, min_level: minLevel });
       setOpen(false); setTarget(""); load(); setMsg("Subskrypcja zapisana.");
     } catch (e: any) { setMsg(`Błąd: ${e.message}`); }
   };
@@ -155,24 +157,41 @@ export function SubscribeBox({ areaId, areaName }: { areaId: string; areaName: s
       <h3>Alerty dla: {areaName}</h3>
       {subs.map((s) => (
         <div key={s.id} className="sub-row">
-          <span>{s.channel === "email" ? "✉" : "⇢"} {s.target} · od „{s.min_severity}”{s.near_buildings ? " · przy zabudowie" : ""} · wysłano {s.sent}</span>
+          <span>{s.channel === "email" ? "✉" : "⇢"} {s.target} · {s.topic === "delta"
+            ? `Delta: rekomendacje od poziomu ${["", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"][s.min_level]}`
+            : `incydenty od „${s.min_severity}”${s.near_buildings ? " · przy zabudowie" : ""}`} · wysłano {s.sent}</span>
           <span>
             <button className="link" onClick={async () => { const r = await post(`/api/subscriptions/${s.id}/test`, {}); setMsg(`Test: ${r.status} (${r.detail})`); }}>test</button>
             <button className="link" onClick={async () => { await del(`/api/subscriptions/${s.id}`); load(); }}>usuń</button>
           </span>
         </div>
       ))}
-      {!open ? <button onClick={() => setOpen(true)}>+ Subskrybuj nowe incydenty</button> : (
+      {!open ? <button onClick={() => setOpen(true)}>+ Subskrybuj alerty</button> : (
         <div className="fb-form">
           <div className="seg">
             {(["email", "webhook"] as const).map((c) => <button key={c} className={channel === c ? "on" : ""} onClick={() => setChannel(c)}>{c === "email" ? "e-mail" : "webhook"}</button>)}
           </div>
+          <div className="seg">
+            <button className={topic === "incident" ? "on" : ""} onClick={() => setTopic("incident")}>nowe incydenty (pożary)</button>
+            <button className={topic === "delta" ? "on" : ""} onClick={() => setTopic("delta")}>rekomendacje Delta (72 h)</button>
+          </div>
           <input placeholder={channel === "email" ? "adres e-mail" : "https://… (Slack, Teams, n8n, własny system)"} value={target}
             onChange={(e) => setTarget(e.target.value)} />
-          <label className="small">Minimalna ważność:{" "}
-            <select value={sev} onChange={(e) => setSev(e.target.value)}>{["niski", "średni", "wysoki", "bardzo wysoki"].map((x) => <option key={x}>{x}</option>)}</select>
-          </label>
-          <label className="toggle small"><input type="checkbox" checked={nearB} onChange={() => setNearB(!nearB)} />tylko przy zabudowie (≥ 200 budynków w 2 km)</label>
+          {topic === "incident" ? (
+            <>
+              <label className="small">Minimalna ważność:{" "}
+                <select value={sev} onChange={(e) => setSev(e.target.value)}>{["niski", "średni", "wysoki", "bardzo wysoki"].map((x) => <option key={x}>{x}</option>)}</select>
+              </label>
+              <label className="toggle small"><input type="checkbox" checked={nearB} onChange={() => setNearB(!nearB)} />tylko przy zabudowie (≥ 200 budynków w 2 km)</label>
+            </>
+          ) : (
+            <label className="small">Od poziomu zagrożenia:{" "}
+              <select value={minLevel} onChange={(e) => setMinLevel(+e.target.value)}>
+                {[[2, "umiarkowane"], [3, "wysokie"], [4, "bardzo wysokie"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+              <span className="muted"> — nowe rekomendacje dla komend w tym obszarze (tylko stan rzeczywisty, bez ćwiczeń); powtórka tej samej najwcześniej po 3 dniach lub przy wzroście poziomu.</span>
+            </label>
+          )}
           <button className="primary" onClick={save} disabled={!target}>Zapisz</button>
         </div>
       )}

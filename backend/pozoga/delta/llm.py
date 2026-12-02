@@ -36,7 +36,10 @@ class TemplateProvider:
         recs, hz = ctx.get("recommendations", []), ctx.get("hazard_summary", [])
         lines = [f"BRIEFING DELTA — {ctx.get('issued')} (horyzont 72 h)"]
         if ctx.get("exercise"):
-            lines.append(f"ĆWICZENIE: {ctx['exercise']} — dane syntetyczne, nie stan rzeczywisty")
+            if ctx["exercise"].startswith("Odtworzenie"):
+                lines.append(f"ODTWORZENIE: {ctx['exercise']} — dane archiwalne, nie stan bieżący")
+            else:
+                lines.append(f"ĆWICZENIE: {ctx['exercise']} — dane syntetyczne, nie stan rzeczywisty")
         lines.append("")
         active = [h for h in hz if h["max_level"] >= 2]
         if not active:

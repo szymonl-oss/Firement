@@ -113,7 +113,7 @@ def export_delta(ex: "Exporter") -> None:
     if meta is None:
         log.warning("Delta: brak danych — pomijam")
         return
-    for u in ("/api/delta/units", "/api/delta/points"):
+    for u in ("/api/delta/units", "/api/delta/points", "/api/delta/floodzones"):
         ex.save(u)
     for scn in [""] + [x["id"] for x in meta["scenarios"]]:
         def url(path: str, extra: str = "") -> str:
@@ -137,6 +137,35 @@ def export_delta(ex: "Exporter") -> None:
             ex.write(f"delta/cell/{parent}{'__scenario-' + scn if scn else ''}.json", v)
         log.info("Delta %s: %d rekomendacji, %d komórek; razem %d plików, %.1f MB",
                  scn or "stan rzeczywisty", len(recs), len(cells), ex.n, ex.bytes / 1e6)
+    export_replays(ex, meta)
+
+
+REPLAY_KS = 3          # odtworzenia: dni horyzontu w demo (rozmiar)
+REPLAY_CELL_CAP = 150
+
+
+def export_replays(ex: "Exporter", meta: dict) -> None:
+    """Odtworzenia: każde wydanie (dzień) jako osobny scenariusz „id@dzień” + ocena."""
+    for rp in meta.get("replays", []):
+        ex.save(f"/api/delta/eval?scenario={rp['id']}")
+        for d in rp["days"]:
+            scn = f"{rp['id']}@{d}"
+            for path in ("/api/delta/summary", "/api/delta/hydro", "/api/delta/briefing", "/api/delta/warnings"):
+                ex.save(f"{path}?scenario={scn}")
+            recs = ex.save(f"/api/delta/recommendations?scenario={scn}") or []
+            for k in range(REPLAY_KS):
+                ex.save(f"/api/delta/hazards?k={k}&scenario={scn}")
+            hot = [r["h3"] for r in db.query_rows("""SELECT h3 FROM hazard_cell WHERE scenario = %s AND hazard = 'flood'
+                                                     GROUP BY h3 HAVING max(level) >= 3 ORDER BY max(score) DESC""", (scn,))]
+            cells = list(dict.fromkeys([c for r in recs[:15] for c in r.get("cells", [])[:10]] + hot))[:REPLAY_CELL_CAP]
+            shards: dict[str, dict] = {}
+            for c in cells:
+                v = ex.fetch(f"/api/delta/cell/{c}?scenario={scn}")
+                if v is not None:
+                    shards.setdefault(h3.cell_to_parent(c, CELL_SHARD_RES), {})[c] = v
+            for parent, v in shards.items():
+                ex.write(f"delta/cell/{parent}__scenario-{scn}.json", v)
+        log.info("Odtworzenie %s: %d wydań; razem %d plików, %.1f MB", rp["id"], len(rp["days"]), ex.n, ex.bytes / 1e6)
 
 
 def run_delta(out: Path = OUT_DEFAULT) -> None:

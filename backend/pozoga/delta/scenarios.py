@@ -19,6 +19,8 @@ TAG = "[ĆWICZENIE] "
 
 @dataclass
 class Scenario:
+    """Ćwiczenie (kind='exercise'): transformacje nakładane na bieżące dane.
+    Odtworzenie (kind='replay'): źródła `*_src` ZASTĘPUJĄ dane bieżące danymi archiwalnymi z dnia wydania."""
     id: str
     name: str
     description: str
@@ -26,9 +28,17 @@ class Scenario:
     hydro: Callable[[pd.DataFrame], pd.DataFrame] = lambda hs: hs
     warnings: Callable[[date], list[dict]] = lambda d0: []
     focus: dict = field(default_factory=dict)
+    kind: str = "exercise"
+    forecast_src: Callable[[date], pd.DataFrame] | None = None
+    hydro_src: Callable[[date], pd.DataFrame] | None = None
+    warnings_src: Callable[[date], pd.DataFrame] | None = None
+    days: list[str] = field(default_factory=list)      # dni wydania (odtworzenie)
 
     def as_meta(self) -> dict:
-        return {"id": self.id, "name": self.name, "description": self.description, "focus": self.focus}
+        m = {"id": self.id, "name": self.name, "description": self.description, "focus": self.focus, "kind": self.kind}
+        if self.days:
+            m["days"] = self.days
+        return m
 
 
 def _warn(d0: date, k0: int, k1: int, event: str, level: int, areas: list[str], source: str = "meteo") -> dict:
@@ -107,9 +117,57 @@ ODRA = Scenario(
 SCENARIOS: dict[str, Scenario] = {s.id: s for s in (ORKAN, ODRA)}
 
 
+# ------------------------------------------------------------------ Odtworzenie: powódź IX 2024 (dane archiwalne)
+def _archive_forecast(d0: date) -> pd.DataFrame:
+    """Prognoza „jaką znano rano w dniu d0”: dzień d0+k z przebiegu modelu sprzed k dni."""
+    from .. import db
+    fc = db.query_df("""SELECT a.node_id, a.date, a.gust_max, a.precip, a.snow, a.tmax, a.tmin, a.wcode,
+                               NULL::int precip_prob, n.lat, n.lon
+                        FROM hazard_forecast_archive a JOIN power_node n ON n.id = a.node_id
+                        WHERE a.date BETWEEN %s AND %s AND a.lead = a.date - %s""", (d0, d0 + timedelta(days=3), d0))
+    return fc
+
+
+def _archive_hydro(d0: date) -> pd.DataFrame:
+    """Stan „znany rano w dniu d0”: średnia dobowa z dnia poprzedniego (d0-1), wzrost względem d0-2.
+    Średnie dobowe wygładzają kulminacje — wariant zachowawczy."""
+    from .. import db
+    return db.query_df("""
+        SELECT s.id, s.name, s.river, s.warn_cm, s.alarm_cm, ST_Y(s.geom) lat, ST_X(s.geom) lon,
+               o.level_cm, o.date::timestamptz ts, NULL::int ice, p.level_cm prev_cm
+        FROM hydro_station s
+        JOIN hydro_obs_daily o ON o.station_id = s.id AND o.date = %s
+        LEFT JOIN hydro_obs_daily p ON p.station_id = s.id AND p.date = %s""",
+                       (d0 - timedelta(days=1), d0 - timedelta(days=2)))
+
+
+def _no_warnings(d0: date) -> pd.DataFrame:
+    return pd.DataFrame(columns=["id", "source", "event", "level", "probability", "valid_from", "valid_to", "areas", "text"])
+
+
+POWODZ2024 = Scenario(
+    id="powodz2024", kind="replay", name="Odtworzenie — powódź IX 2024",
+    description="Niż Boris, 12–16 IX 2024: ulewy w Sudetach i na Przedgórzu, kulminacje na Nysie Kłodzkiej, Białej "
+                "Głuchołaskiej i Odrze. Silnik liczony tak, jak działałby rano w każdym dniu: prognozy z archiwum "
+                "przebiegów modeli, stany wód z dnia poprzedniego (IMGW, średnie dobowe), bez ostrzeżeń IMGW.",
+    forecast_src=_archive_forecast, hydro_src=_archive_hydro, warnings_src=_no_warnings,
+    days=[(date(2024, 9, 9) + timedelta(days=i)).isoformat() for i in range(12)],
+    focus={"lat": 50.7, "lon": 17.0, "zoom": 7.0},
+)
+REPLAYS: dict[str, Scenario] = {POWODZ2024.id: POWODZ2024}
+SEP = "@"   # identyfikator wydania odtworzenia: "powodz2024@2024-09-12"
+
+
+def replay_id(sid: str, d0: date | str) -> str:
+    return f"{sid}{SEP}{d0 if isinstance(d0, str) else d0.isoformat()}"
+
+
 def get(sid: str | None) -> Scenario | None:
     if not sid:
         return None
+    base, _, day = sid.partition(SEP)
+    if base in REPLAYS and (not day or day in REPLAYS[base].days):
+        return REPLAYS[base]
     if sid not in SCENARIOS:
         raise KeyError(f"nieznany scenariusz: {sid}")
     return SCENARIOS[sid]

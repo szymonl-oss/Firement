@@ -256,3 +256,56 @@ button.link { background: none; border: 0; color: #8cb8ff; cursor: pointer; padd
 .eq-grid input { width: 100%; box-sizing: border-box; }
 code { font-family: ui-monospace, monospace; font-size: 11px; background: var(--surface-2); padding: 1px 4px; border-radius: 3px; }
 @media (max-width: 1100px) { .delta-left { width: 240px; } .delta-right { width: 340px; } .modal-cols { grid-template-columns: 1fr; } }
+
+/* Delta v2: odtworzenie, status, dziennik, ocena, druk */
+.seg button.replay { background: #12304a; color: #9fd0ff; }
+.replay-note { border-left-color: #4c9be8; background: rgba(76,155,232,.08); }
+.replay-banner { background: #12304a; color: #9fd0ff; }
+.day-slider { width: 100%; margin: 4px 0 0; accent-color: #4c9be8; }
+.rec-filter { display: flex; gap: 8px; align-items: center; margin: 0 0 6px; }
+.rec-filter select { background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; font-size: 12px; }
+.rec-status { margin-left: auto; font-size: 10.5px; }
+.rs-chip-0 { background: #2a2e35; color: var(--text-secondary); }
+.rs-chip-1 { background: rgba(251,179,21,.18); color: #ffd27a; }
+.rs-chip-2 { background: #2a2e35; color: #8a8f98; text-decoration: line-through; }
+.rs-chip-3 { background: rgba(10,172,35,.18); color: #7fe08f; }
+.rec.rs-2 { opacity: .6; }
+.status-editor { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+.status-buttons { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 4px; }
+.status-editor .form-row { display: flex; gap: 4px; }
+.status-editor input { flex: 1; min-width: 0; background: var(--surface-1, #15171b); color: var(--text-primary); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; font-size: 12px; }
+.decision-log { margin: 6px 0 0; padding-left: 16px; color: var(--text-secondary); }
+.journal tr.clickable { cursor: pointer; }
+.journal tr.clickable:hover { background: var(--surface-2); }
+.eval-tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 8px 0; }
+.eval-tiles div { background: var(--surface-2); border-radius: 6px; padding: 6px; text-align: center; }
+.eval-tiles b { display: block; font-size: 18px; }
+.eval-tiles span { font-size: 10.5px; color: var(--text-secondary); }
+.eval-chart { position: relative; }
+.eval-tip { position: sticky; bottom: 0; background: #22252b; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-top: 6px; }
+.lg-row { display: flex; gap: 12px; margin-top: 4px; }
+.lg-row i.st { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.st-good { background: #0aac23; } .st-warning { background: #fbb315; } .st-critical { background: #dc3c3d; }
+
+.print-wrap { position: fixed; inset: 0; z-index: 1000; background: #e9eaec; overflow: auto; }
+.print-toolbar { position: sticky; top: 0; display: flex; gap: 8px; justify-content: center; padding: 10px; background: #1b1d21; }
+.print-page { max-width: 210mm; margin: 16px auto; background: #fff; color: #111; padding: 14mm 14mm; font-size: 11pt; line-height: 1.4; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
+.print-page .eyebrow { color: #666; }
+.print-page h1 { font-size: 17pt; margin: 2px 0 6px; }
+.print-page h2 { font-size: 12.5pt; margin: 14px 0 6px; border-bottom: 1px solid #ccc; padding-bottom: 2px; }
+.print-page .print-label { display: inline-block; background: #ffe6c8; color: #6a3500; font-weight: 700; padding: 2px 8px; border-radius: 4px; font-size: 10pt; }
+.print-page figure { margin: 10px 0; }
+.print-page img { width: 100%; border: 1px solid #ccc; }
+.print-page figcaption { font-size: 9pt; color: #555; }
+.print-page table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+.print-page th, .print-page td { border-bottom: 1px solid #ddd; padding: 3px 4px; text-align: left; vertical-align: top; }
+.print-page pre { white-space: pre-wrap; font-family: inherit; font-size: 10pt; margin: 0; }
+.print-page footer { margin-top: 14px; color: #555; border-top: 1px solid #ccc; padding-top: 6px; }
+@media print {
+  body.printing > *:not(.print-wrap) { display: none !important; }
+  body.printing .print-wrap { position: static; background: #fff; overflow: visible; }
+  body.printing .no-print { display: none !important; }
+  .print-page { box-shadow: none; margin: 0; max-width: none; padding: 0; }
+  .print-page section, .print-page figure { break-inside: avoid; }
+  @page { size: A4; margin: 12mm; }
+}

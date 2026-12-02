@@ -10,16 +10,22 @@ from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
 
 from .. import db
-from ..delta import engine, llm, resources, scenarios
-from .ops import _cached, _guard_write
+from ..delta import actions, engine, llm, resources, scenarios
+from .ops import _cache, _cached, _guard_write
 
 router = APIRouter(prefix="/api/delta")
 
 
 def _scn(scenario: str | None) -> str:
+    """'' = stan rzeczywisty; id ćwiczenia; albo wydanie odtworzenia „powodz2024@2024-09-12”."""
     s = scenario or ""
-    if s and s not in scenarios.SCENARIOS:
-        raise HTTPException(404, "Nieznany scenariusz ćwiczebny")
+    if s:
+        try:
+            x = scenarios.get(s)
+        except KeyError:
+            x = None
+        if x is None or (x.kind == "replay" and scenarios.SEP not in s):
+            raise HTTPException(404, "Nieznany scenariusz")
     return s
 
 
@@ -27,6 +33,13 @@ def _issued(scenario: str = "") -> date:
     r = db.query_rows("SELECT max(issued) d FROM delta_reco WHERE scenario = %s", (scenario,))
     h = db.query_rows("SELECT min(date) d FROM hazard_cell WHERE scenario = %s AND date >= current_date - 1", (scenario,))
     return (r and r[0]["d"]) or (h and h[0]["d"]) or date.today()
+
+
+def _scenario_label(s: str) -> str | None:
+    if not s:
+        return None
+    x = scenarios.get(s)
+    return f"{x.name} (wydanie {s.partition(scenarios.SEP)[2]})" if x.kind == "replay" else x.name
 
 
 @router.get("/meta")
@@ -37,6 +50,7 @@ def meta():
             "hazards": engine.HAZARDS, "levels": engine.LEVELS, "equipment": resources.EQUIPMENT,
             "unit_status": resources.STATUS, "llm_provider": llm.provider_name(), "sample_resources": bool(res["s"]),
             "units": res["n"], "scenarios": [x.as_meta() for x in scenarios.SCENARIOS.values()],
+            "replays": [x.as_meta() for x in scenarios.REPLAYS.values()],
             "thresholds": {"gust_kmh": engine.GUST, "tmax_c": engine.TMAX, "tmin_c": engine.TMIN,
                                                "snow_cm": engine.SNOW, "precip_mm": engine.PRECIP}}
 
@@ -58,6 +72,7 @@ def cell(h3: str, scenario: str | None = None):
     rows = db.query_rows("""SELECT date, hazard, level, reasons FROM hazard_cell WHERE h3 = %s AND date >= %s
                             AND scenario = %s ORDER BY date, level DESC""", (h3, _issued(s), s))
     g = db.query_rows("""SELECT g.h3, g.t_psp, g.t_osp, g.n_psp_20, g.hydrants, g.buildings, g.lc_forest,
+                                g.bld_q10, g.bld_q1, g.bld_q02, g.flood_q1_km2,
                                 a.name pow, k.name kppsp
                          FROM grid_cell g LEFT JOIN admin_unit a ON a.id = g.pow_id LEFT JOIN admin_unit k ON k.id = g.kppsp_id
                          WHERE g.h3 = %s""", (h3,))
@@ -82,8 +97,46 @@ def recommendations(area: str | None = None, hazard: str | None = None, limit: i
     if hazard:
         where.append("hazard = %s")
         p.append(hazard)
-    rows = db.query_rows(f"SELECT payload FROM delta_reco WHERE {' AND '.join(where)} ORDER BY rank LIMIT %s", p + [limit])
-    return [r["payload"] for r in rows]
+    rows = [r["payload"] for r in db.query_rows(
+        f"SELECT payload FROM delta_reco WHERE {' AND '.join(where)} ORDER BY rank LIMIT %s", p + [limit])]
+    ids = [r["id"] for r in rows]
+    cur, prev = actions.current(ids), actions.previous(ids)
+    for r in rows:
+        c = cur.get(r["id"])
+        r["status"] = c["status"] if c else "nowa"
+        r["status_info"] = c
+        r["prev_status"] = prev.get(r["id"])
+    return rows
+
+
+class RecoStatusIn(BaseModel):
+    status: str
+    comment: str | None = Field(default=None, max_length=500)
+    author: str | None = Field(default=None, max_length=80)
+
+
+@router.post("/recommendations/{reco_id:path}/status")
+def reco_status(reco_id: str, body: RecoStatusIn):
+    _guard_write()
+    try:
+        out = actions.set_status(reco_id, body.status, body.comment, body.author)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    for k in [k for k in _cache if k.startswith("brief:")]:
+        _cache.pop(k, None)                      # briefing pokazuje statusy — odśwież
+    return out
+
+
+@router.get("/recommendations/{reco_id:path}/log")
+def reco_log(reco_id: str):
+    return actions.history(reco_id)
+
+
+@router.get("/journal")
+def journal(scenario: str | None = None, limit: int = 100):
+    return actions.journal(_scn(scenario), min(limit, 500))
 
 
 def hazard_summary(d0: date, scenario: str = "") -> list[dict]:
@@ -157,7 +210,8 @@ def _warnings(d0: date, scenario: str = "") -> dict:
 
 @router.get("/hydro")
 def hydro(scenario: str | None = None):
-    rows = engine._hydro_status(scenarios.get(_scn(scenario)))
+    s = _scn(scenario)
+    rows = engine._hydro_status(scenarios.get(s), _issued(s))
     out = []
     for r in rows.itertuples():
         lvl, why = engine.hydro_level(r)
@@ -183,6 +237,39 @@ def unit(uid: str):
     return u
 
 
+@router.get("/eval")
+def evaluation(scenario: str = "powodz2024"):
+    """Ocena odtworzenia (wyprzedzenie sygnału per komenda) i backtest progów."""
+    if scenario not in scenarios.REPLAYS:
+        raise HTTPException(404, "Nieznane odtworzenie")
+    from ..delta import replay
+    db.execute(replay.DDL)
+    from ..delta import backtest
+    db.execute(backtest.DDL)
+    df = db.query_df("SELECT * FROM delta_eval WHERE scenario = %s", (scenario,))
+    rows = []
+    for r in df.to_dict("records"):
+        for c in ("obs_warn", "obs_alarm", "first_signal"):
+            r[c] = r[c].isoformat() if r[c] is not None and not pd.isna(r[c]) else None
+        for c in ("lead_days", "first_signal_level"):
+            r[c] = None if r[c] is None or pd.isna(r[c]) else int(r[c])
+        r["stations"] = r["stations"] if isinstance(r["stations"], list) else json.loads(r["stations"] or "[]")
+        rows.append(r)
+    bt = db.query_rows("SELECT * FROM delta_backtest ORDER BY hazard, variable, level, lead")
+    return {"scenario": scenario, "rows": rows, "summary": replay.summarize(df), "backtest": bt}
+
+
+@router.get("/floodzones")
+def floodzones():
+    """Komórki r6 ze strefą zagrożenia powodziowego ISOK Q 1%: [h3, km², budynki Q10, Q1, Q0,2]."""
+    try:
+        rows = db.query_rows("""SELECT h3, flood_q1_km2 km2, bld_q10, bld_q1, bld_q02 FROM grid_cell
+                                WHERE flood_q1_km2 >= 0.05 ORDER BY h3""")
+    except Exception:  # noqa: BLE001 — przed pierwszym przebiegiem ISOK
+        return []
+    return [[r["h3"], round(r["km2"], 2), round(r["bld_q10"]), round(r["bld_q1"]), round(r["bld_q02"])] for r in rows]
+
+
 @router.get("/points")
 def points():
     try:
@@ -203,7 +290,7 @@ def briefing(scenario: str | None = None):
         ctx = {"issued": d0.isoformat(), "hazard_summary": hazard_summary(d0, s), "recommendations": recs,
                "warnings": list(dict.fromkeys(f"{w['event']} ({w['n_areas']} obsz.)" for w in ws if w["level"] != -1)),
                "sample_resources": meta()["sample_resources"],
-               "exercise": scenarios.SCENARIOS[s].name if s else None}
+               "exercise": _scenario_label(s)}
         return llm.briefing(ctx)
     return _cached(f"brief:{d0}:{s}", 900, make)
 

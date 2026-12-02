@@ -117,6 +117,27 @@ Z prawdziwą prognozą pogody model łapie 46% pożarów w top 10% przy wyprzedz
 
 Persystencja pogody traci szybko: 46% przy 1 dniu, 26% przy 7 dniach.
 
+## Delta: czy ostrzegłaby z wyprzedzeniem? Powódź IX 2024
+
+Silnik Delta policzono dzień po dniu (wydania 9–20 IX 2024) tak, jak działałby rano w każdym dniu: prognozy z archiwum przebiegów modeli (Open-Meteo Previous Runs), stany wód z dnia poprzedniego (średnie dobowe IMGW), strefy zalewowe ISOK, **bez ostrzeżeń IMGW** (archiwum nie jest otwarte). Ocena per komenda powiatowa PSP: sygnał = pierwszy dzień wydania z poziomem powodziowym ≥ wysokie w horyzoncie 72 h; obserwacja = pierwszy dzień, gdy średni dobowy stan któregokolwiek wodowskazu z ustalonymi stanami przekroczył stan alarmowy (pomocniczo ostrzegawczy).
+
+* Komendy z przekroczeniem stanu alarmowego: **52**; sygnał nie później niż przekroczenie: **51**.
+* Wszystkie weryfikowalne komendy: 121 — trafienia 64, spóźnienia 6, chybienia 2, fałszywe alarmy 49.
+* Mediana wyprzedzenia przy trafieniu: **3 dni**.
+
+Fałszywe alarmy to głównie południowo-wschodnia Polska (Małopolska, Podkarpacie, Świętokrzyskie): prognozy niżu Boris dawały tam ulewy, ale średnie dobowe stany wodowskazów nie przekroczyły stanu ostrzegawczego. Część z nich mogła być lokalnymi podtopieniami, których wodowskazy nie widzą.
+
+Backtest progów (prognoza z wyprzedzeniem vs reanaliza ERA5, IX 2024 – II 2025, próg „wysokie”):
+
+| zjawisko | wyprzedzenie | zdarzeń | POD | FAR | CSI |
+|---|---|---|---|---|---|
+| porywy | 1 d | 16 | 0.12 | 0.78 | 0.09 |
+| porywy | 3 d | 16 | 0.00 | 1.00 | 0.00 |
+| opad dobowy | 1 d | 8 | 0.62 | 0.38 | 0.45 |
+| opad dobowy | 3 d | 8 | 0.38 | 0.25 | 0.33 |
+
+ERA5 (~30 km) wygładza porywy i opady konwekcyjne, więc FAR dla porywów jest zawyżony; to ocena prognozy i progów zjawisk, nie skutków (otwartych danych o interwencjach PSP brak).
+
 ## Ograniczenia
 
 * Satelity widzą pożary od ok. 0,1–1 ha w pogodny dzień; większości z kilku tysięcy rocznych pożarów lasów notowanych przez PSP (zwykle < 1 ha) nie widać z orbity. Ślad incydentu to suma pikseli wykryć, a nie zmierzone pogorzelisko.

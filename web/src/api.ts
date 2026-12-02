@@ -27,7 +27,7 @@ function fetchJson(url: string): Promise<any> {
 }
 
 async function staticGet(path: string): Promise<any> {
-  const dcell = path.match(/^\/api\/delta\/cell\/([0-9a-f]+)(?:\?scenario=([\w-]+))?$/);
+  const dcell = path.match(/^\/api\/delta\/cell\/([0-9a-f]+)(?:\?scenario=([\w@-]+))?$/);
   if (dcell) {  // szczegóły komórek Delta: shardy H3 r3 (export_static.export_delta)
     const shard = await fetchJson(`/data/delta/cell/${cellToParent(dcell[1], 3)}${dcell[2] ? "__scenario-" + dcell[2] : ""}.json`);
     if (!shard[dcell[1]]) throw new Error(NOT_IN_DEMO);

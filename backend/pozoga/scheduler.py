@@ -52,6 +52,7 @@ def weather_job():
 def delta_job():
     _safe("hazards", hazards.update)
     _safe("delta", engine.run_all)
+    _safe("alerts_delta", alerts.run_delta)
 
 
 def run_once():

@@ -101,17 +101,26 @@ Zakładka **Delta** (`#/delta`) zbiera wszystkie żywioły na jednej mapie na dz
 | Zagrożenie | Źródła i progi (poziomy 1/2/3/4) |
 |---|---|
 | Pożary przyrodnicze | klasa ryzyka z modelu (skalibrowane P wykrycia, `risk_daily`) |
-| Powodzie i podtopienia | wodowskazy IMGW: ≥ 80% stanu ostrzegawczego / ≥ 90% i rośnie albo wzrost > 30 cm na dobę / stan ostrzegawczy / alarmowy (komórka wodowskazu i sąsiednie, ~10 km); opad 20/30/50/80 mm na dobę; ostrzeżenia hydro IMGW |
+| Powodzie i podtopienia | wodowskazy IMGW: ≥ 80% stanu ostrzegawczego / ≥ 90% i rośnie albo wzrost > 30 cm na dobę / stan ostrzegawczy / alarmowy, rozchodzone po strefach zalewowych ISOK (niżej); opad 20/30/50/80 mm na dobę w komórkach ze strefą ISOK, zabudową > 10% lub wodą/mokradłami; ostrzeżenia hydro IMGW |
 | Wichury i burze | porywy 55/70/90/110 km/h, burze (kody WMO 95, 96, 99; z gradem: wysokie), ostrzeżenia meteo IMGW |
 | Upał i susza | Tmax 30/33/35/37 °C, ostrzeżenia o upale i suszy hydrologicznej |
 | Mróz, śnieg i oblodzenie | Tmin −10/−15/−20/−25 °C, śnieg 5/10/20/30 cm na dobę, opady marznące, ostrzeżenia IMGW |
 
 Ostrzeżenie IMGW stopnia 1/2/3 podnosi poziom w swoim obszarze (powiat lub województwo) do odpowiednio 2/3/4.
 
+**Strefy zalewowe ISOK.** Mapy zagrożenia powodziowego Wód Polskich (ISOK, usługa INSPIRE `NZ.Fluvial`) dają zasięg wód Q 10% (raz na 10 lat), Q 1% (raz na 100 lat) i Q 0,2% (raz na 500 lat). Usługa WFS jest zbyt ciężka (50 obiektów to 56 MB), więc `ingest/isok.py` rasteryzuje warstwę przez WMS `GetMap` z własnym stylem SLD (wypełnienie wg scenariusza, EPSG:2180, kafle 2048 px po 10 m) i próbkuje ją w punktach zabudowy (1 mln komórek H3 r9). Wynik w `grid_cell`: budynki w strefach Q 10% / Q 1% / Q 0,2% i powierzchnia strefy Q 1% w komórce. W kraju to 4,6 tys. komórek r6 ze strefą i ok. 337 tys. budynków w Q 1% (Kłodzko: ~650 budynków w Q 1% w jednej komórce).
+
+Jak ISOK zmienia silnik:
+* Stan ostrzegawczy lub alarmowy wodowskazu przenosi się na komórki ze strefą Q 1% w promieniu 3 komórek (~20 km), z powodem „strefa zalewowa ISOK Q 10%/Q 1%: ~N bud.”. Komórki bez strefy dostają poziom niższy i tylko w najbliższym sąsiedztwie. Bez danych ISOK działa dawne przybliżenie (wodowskaz i sąsiedzi, ~10 km).
+* Ekspozycja i priorytet rekomendacji powodziowych liczone są z budynków w strefie (a nie wszystkich budynków komórki). Dowody pokazują `budynki_w_strefie_ISOK_Q10` i `_Q1`.
+* W UI: warstwa „Strefy zalewowe ISOK (Q 1%)”. Przy dużym oddaleniu to heksagony z tego zestawienia, przy powiększeniu ≥ 12 to podgląd WMS ISOK na żywo.
+
+Ograniczenie: mapy MZP obejmują rzeki wyznaczone w planach zarządzania ryzykiem, a nie wszystkie cieki. Poza nimi działa przybliżenie z wodowskazów i opadów.
+
 **Rekomendacje** to deterministyczne reguły, a nie czarna skrzynka. Każda ma uzasadnienie (powody) i dowody (liczba budynków, komórek, wodowskazów, czasy dojazdu):
 
 * **Gotowość:** dla komendy powiatowej PSP przy zagrożeniu ≥ umiarkowanym, z listą działań właściwych dla żywiołu. Poziom umiarkowany w ≥ 3 komendach województwa (wysoki: w ≥ 6) scala się w jedną rekomendację dla KW PSP. Poziom bardzo wysoki nie jest nigdy scalany.
-* **Sprzęt:** porównanie zapotrzebowania (np. wichura: 4 × PIL, SLRt, agregat; powódź: 2 × PNP, łódź) ze sprzętem jednostek gotowych w zasięgu 30 min. Brak jest uzupełniany **propozycją przesunięcia z odwodów** (do 90 min) z rejonów bez zagrożenia.
+* **Sprzęt:** porównanie zapotrzebowania (np. wichura: 4 × PIL, SLRt, agregat; powódź: 2 × PNP, łódź) ze sprzętem jednostek gotowych w zasięgu 30 min. Brak jest uzupełniany **propozycją przesunięcia z odwodów** (do 90 min) z rejonów bez zagrożenia. Przydział liczy jedno zadanie optymalizacyjne dla całego kraju (MILP, `delta/optimize.py`, HiGHS przez SciPy): najpierw pokryć jak najwięcej braków, potem minimalny łączny czas dojazdu. Każda jednostka jedzie najwyżej do jednej strefy, a w każdej komendzie macierzystej zostaje co najmniej jedna gotowa jednostka PSP. Wcześniejsza heurystyka „najbliższa wolna” potrafiła proponować tę samą jednostkę do kilku stref. Brak, którego nie da się pokryć, trafia do akcji „odwody wojewódzkie/centralne”.
 * **Luka pokrycia:** komórki w strefie zagrożenia z dojazdem PSP powyżej 20 min i OSP powyżej 15 min.
 * **Woda:** komórki leśne bez hydrantów i punktów czerpania przy zagrożeniu pożarowym ≥ umiarkowanym.
 
@@ -129,9 +138,43 @@ Przecinek dziesiętny jest akceptowany. Raport zwraca błędy per wiersz. Począ
 
 **Ćwiczenia.** Scenariusze „Orkan — pas północny” i „Wezbranie — dorzecze Odry” nakładają syntetyczną prognozę, stany wód i ostrzeżenia w pamięci, bez zmiany tabel źródłowych. Wyniki są zapisywane osobno (kolumna `scenario`) i w UI oznaczone jako ĆWICZENIE. Służą do treningu i sprawdzenia rekomendacji, gdy sytuacja rzeczywista jest spokojna.
 
+**Pętla decyzji.** Każdą rekomendację można oznaczyć jako przyjętą, odrzuconą lub zrealizowaną, z komentarzem i podpisem. Zapis trafia do dziennika `delta_reco_log`, który tylko przyjmuje nowe wpisy (pełna historia: kto, kiedy, dlaczego); zakładka „Dziennik” pokazuje go dla bieżącego trybu. Przeliczenie silnika nie kasuje statusów, bo identyfikator rekomendacji jest stały w obrębie dnia wydania. Karta podpowiada też decyzję z poprzedniego wydania dla tej samej komendy, zagrożenia i rodzaju („poprzednio: przyjęta”). Lista ma filtr statusu i licznik otwartych (nowe + przyjęte). Pierwsze 60 kart widać od razu, resztę po „Pokaż wszystkie”. Podpis to na razie wolny tekst, bo system nie ma jeszcze logowania.
+
+**Alerty Delta.** Subskrypcja (e-mail lub webhook) dla województwa, powiatu, gminy albo komendy może mieć temat „rekomendacje Delta” z progiem poziomu (umiarkowane, wysokie, bardzo wysokie). Po każdym przeliczeniu (co godzinę) worker wysyła nowe rekomendacje ze stanu rzeczywistego (nigdy z ćwiczeń ani odtworzeń) z linkiem `#/delta?rec=…`. Ta sama rekomendacja wraca najwcześniej po 3 dniach albo przy wzroście poziomu.
+
+**Briefing do druku.** „Briefing → Wersja do druku / PDF” składa stronę A4: zrzut bieżącej mapy (MapLibre i deck.gl), tabelę zagrożeń, 15 najważniejszych rekomendacji ze statusami, tekst briefingu i oznaczenie ćwiczenia lub odtworzenia. PDF zapisuje przeglądarka, bez biblioteki serwerowej.
+
+**Odtworzenie: powódź IX 2024.** Tryb „Odtworzenie” liczy silnik dla każdego dnia wydania od 9 do 20 IX 2024 tak, jak działałby rano w danym dniu. Wejścia:
+* prognozy z archiwum przebiegów modeli (Open-Meteo Previous Runs: dzień d0+k z przebiegu sprzed k dni);
+* stany wód z poprzedniego dnia (archiwum dobowe IMGW `codz_2024.zip`, średnie dobowe);
+* strefy ISOK;
+* bez ostrzeżeń IMGW, bo ich archiwum nie jest otwarte.
+
+![Delta: odtworzenie powodzi IX 2024, ocena wyprzedzenia](reports/screens/delta_powodz2024.png)
+
+Suwak wybiera dzień wydania, a zakładka „Ocena” pokazuje wynik per komenda powiatowa PSP. Sygnał to pierwszy dzień wydania z poziomem powodziowym ≥ wysokie w 72 h. Obserwacja to pierwszy dzień ze średnim stanem dobowym ≥ alarmowy (lub ostrzegawczy) na wodowskazie w obszarze komendy.
+
+Wynik:
+
+| | |
+|---|---|
+| komendy z przekroczeniem stanu alarmowego | 52, w tym **51 z sygnałem nie później** niż przekroczenie |
+| mediana wyprzedzenia | **3 dni** (Kłodzko: 4, Nysa: 4, Wrocław: 2) |
+| wszystkie weryfikowalne komendy (121) | 64 trafienia, 6 spóźnień, 2 chybienia, **49 fałszywych alarmów** |
+
+Fałszywe alarmy dotyczą głównie południowo-wschodniej Polski: ulewy z prognoz niżu Boris, bez przekroczenia stanów na wodowskazach.
+
+Uczciwie o kalibracji: pierwsze przeliczenie (reguła opadowa tylko dla komórek z zabudową > 10% lub wodą) dało 49 z 52 przy 42 fałszywych alarmach, a dla Kłodzka sygnał dopiero w dniu przekroczenia. Komórka Kłodzka ma 8% zabudowy, więc prognozy 30–55 mm na dobę były odrzucane. Po dodaniu warunku „komórka ze strefą zalewową ISOK” wynik to 51 z 52, ale 49 fałszywych alarmów. Progi liczbowe nie były dopasowywane do wyniku.
+
+**Backtest progów** (`delta/backtest.py`) porównuje prognozę z wyprzedzeniem 1–3 dni z reanalizą ERA5 w 56 węzłach, IX 2024 – II 2025, licząc POD, FAR i CSI dla progów ≥ umiarkowane i ≥ wysokie. Wyniki dla progu „wysokie” i wyprzedzenia 1 dnia:
+* opad: POD 0,62, FAR 0,38;
+* porywy: POD 0,12, FAR 0,78. ERA5 wygładza porywy, więc „obserwowanych” zdarzeń jest za mało i FAR jest zawyżony; mimo to próg porywów warto przejrzeć z IMGW.
+
+Mrozu, śniegu i upału ≥ wysokie w tym okresie prawie nie było, więc dla nich backtest jest nierozstrzygający. To ocena prognozy i progów zjawisk, a nie skutków: otwartych danych o interwencjach PSP brak. Uruchomienie: `make delta-eval` (~15 min), wynik także w `reports/raport_polska.md`.
+
 **Uruchomienie:** `make delta` (graf drogowy, dojazdy, rejestr przykładowy, dane IMGW i Open-Meteo, silnik). Worker odświeża zagrożenia i rekomendacje co godzinę, a dojazdy raz w tygodniu.
 
-API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydro|units|points|briefing`, każdy z opcjonalnym `?scenario=`. Zapis (`PUT/DELETE /units/{id}`, `POST /units/{id}/status`, `POST /units/import`, `POST /run`) jest blokowany przez `POZOGA_READ_ONLY=1`.
+API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydro|units|points|briefing`, każdy z opcjonalnym `?scenario=` (ćwiczenie albo wydanie odtworzenia `powodz2024@2024-09-13`). Do tego `/api/delta/floodzones`, `/api/delta/eval?scenario=powodz2024`, `/api/delta/journal` i `/api/delta/recommendations/{id}/log`. Zapis (`PUT/DELETE /units/{id}`, `POST /units/{id}/status`, `POST /units/import`, `POST /recommendations/{id}/status`, `POST /run`) jest blokowany przez `POZOGA_READ_ONLY=1`.
 
 ## Źródła danych i licencje
 
@@ -155,6 +198,9 @@ API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydr
 | Open-Meteo Previous Runs API | archiwalne prognozy pogody do oceny wyprzedzenia | CC BY 4.0, dane modeli NWP |
 | Open-Meteo Forecast API | prognoza 4-dniowa (porywy, opad, śnieg, temperatura, kod pogody) dla 168 węzłów siatki (Delta) | CC BY 4.0, dane modeli NWP |
 | IMGW-PIB: hydro, ostrzeżenia meteo i hydro | stany wód ~900 wodowskazów ze stanami ostrzegawczymi i alarmowymi; ostrzeżenia dla powiatów i województw (Delta) | jak wyżej, „Źródłem pochodzenia danych jest IMGW-PIB” |
+| Wody Polskie / KZGW — ISOK, mapy zagrożenia powodziowego (INSPIRE `NZ.Fluvial`, WMS) | zasięg wód Q 10% / 1% / 0,2% (Delta: budynki w strefach, warstwa w UI) | dane publiczne, „Źródło: Państwowe Gospodarstwo Wodne Wody Polskie, ISOK” |
+| IMGW-PIB: archiwum dobowe hydro (`codz_*.zip`) | stany wód do odtworzenia powodzi IX 2024 | jak wyżej |
+| Open-Meteo Historical (ERA5) | reanaliza do backtestu progów Delta | CC BY 4.0, Copernicus ERA5 |
 | OpenStreetMap (Delta) | graf drogowy do czasów dojazdu, hydranty, punkty czerpania wody, lądowiska | ODbL, © współtwórcy OpenStreetMap |
 
 ## Architektura
@@ -182,4 +228,6 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Scenariusz rozprzestrzeniania** jest poglądowy, nie operacyjny: jednorodne paliwo, stały wiatr, brak topografii i działań gaśniczych.
 * **Delta: siły i środki to dane przykładowe.** Bilans sprzętu i propozycje przesunięć są poglądowe, dopóki rejestr nie zostanie zasilony danymi KW/KM PSP (import CSV lub integracja z systemem SWD PSP).
 * **Delta: progi zagrożeń to jawne heurystyki**, bez kalibracji na zdarzeniach PSP (wyjątek: pożary, które pochodzą z modelu). Przed użyciem operacyjnym trzeba je uzgodnić z PSP i IMGW. Prognoza pogody dla Delty jest grubsza (168 węzłów, ok. 50 km) niż siatka H3.
-* **Delta: czasy dojazdu** liczone są z prędkości wg klasy drogi, bez korków, pory dnia i warunków (śnieg, wiatrołomy), w rozdzielczości ok. 1 km. Zasięg wodowskazu to jego komórka i sąsiednie (~10 km), a nie model hydrauliczny; stan bieżący jest utrzymany w całym horyzoncie.
+* **Delta: czasy dojazdu** liczone są z prędkości wg klasy drogi, bez korków, pory dnia i warunków (śnieg, wiatrołomy), w rozdzielczości ok. 1 km. Zasięg wodowskazu to jego komórka i sąsiednie (~10 km), a nie model hydrauliczny; stan bieżący jest utrzymany w całym horyzoncie. Zasięg wodowskazu wyznaczają strefy ISOK do ~20 km, a nie model hydrauliczny.
+* **Delta: odtworzenie i backtest.** Odtworzenie działa bez archiwalnych ostrzeżeń IMGW (rzeczywisty system miałby je wcześniej) i z dzisiejszymi stanami ostrzegawczymi i alarmowymi. Średnie dobowe stany wód wygładzają kulminacje. Komendy bez wodowskazów z ustalonymi stanami są nieweryfikowalne (np. Głuchołazy). Backtest sprawdza prognozę względem ERA5, a nie szkody.
+* **Delta: podpis decyzji** to wolny tekst, dopóki system nie ma logowania i ról.

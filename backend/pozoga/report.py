@@ -39,6 +39,44 @@ def q(sql: str, params=None) -> pd.DataFrame:
     return db.query_df(sql, params)
 
 
+def _delta_section() -> list[str]:
+    """Delta: wiarygodność — odtworzenie powodzi IX 2024 i backtest progów (jeśli policzone)."""
+    try:
+        ev = q("SELECT * FROM delta_eval WHERE scenario = 'powodz2024'")
+        bt = q("SELECT * FROM delta_backtest WHERE level = 3 AND lead IN (1, 3) ORDER BY variable, lead")
+    except Exception:  # noqa: BLE001 — tabele powstają dopiero po `make delta-eval`
+        return []
+    if ev.empty:
+        return []
+    from .delta.replay import summarize
+    s = summarize(ev)
+    al = ev[ev.obs_alarm.notna()]
+    lines = ["## Delta: czy ostrzegłaby z wyprzedzeniem? Powódź IX 2024", "",
+             "Silnik Delta policzono dzień po dniu (wydania 9–20 IX 2024) tak, jak działałby rano w każdym dniu: "
+             "prognozy z archiwum przebiegów modeli (Open-Meteo Previous Runs), stany wód z dnia poprzedniego "
+             "(średnie dobowe IMGW), strefy zalewowe ISOK, **bez ostrzeżeń IMGW** (archiwum nie jest otwarte). "
+             "Ocena per komenda powiatowa PSP: sygnał = pierwszy dzień wydania z poziomem powodziowym ≥ wysokie w horyzoncie 72 h; "
+             "obserwacja = pierwszy dzień, gdy średni dobowy stan któregokolwiek wodowskazu z ustalonymi stanami przekroczył stan "
+             "alarmowy (pomocniczo ostrzegawczy).", "",
+             f"* Komendy z przekroczeniem stanu alarmowego: **{len(al)}**; sygnał nie później niż przekroczenie: "
+             f"**{s.get('trafienia_przy_alarmie', 0)}**.",
+             f"* Wszystkie weryfikowalne komendy: {s.get('komendy', 0)} — trafienia {s.get('trafienie', 0)}, spóźnienia "
+             f"{s.get('spóźnienie', 0)}, chybienia {s.get('chybienie', 0)}, fałszywe alarmy {s.get('fałszywy alarm', 0)}.",
+             f"* Mediana wyprzedzenia przy trafieniu: **{s.get('mediana_wyprzedzenia_dni', 0):.0f} dni**.", "",
+             "Fałszywe alarmy to głównie południowo-wschodnia Polska (Małopolska, Podkarpacie, Świętokrzyskie): prognozy niżu Boris dawały tam ulewy, ale średnie dobowe stany "
+             "wodowskazów nie przekroczyły stanu ostrzegawczego. Część z nich mogła być lokalnymi podtopieniami, których wodowskazy nie widzą.", ""]
+    if not bt.empty:
+        lines += ["Backtest progów (prognoza z wyprzedzeniem vs reanaliza ERA5, IX 2024 – II 2025, próg „wysokie”):", "",
+                  "| zjawisko | wyprzedzenie | zdarzeń | POD | FAR | CSI |", "|---|---|---|---|---|---|"]
+        names = {"gust_max": "porywy", "precip": "opad dobowy", "tmin": "Tmin", "snow": "śnieg", "tmax": "Tmax"}
+        for r in bt[(bt.events > 0) | (bt.hits + bt.false_alarms > 0)].itertuples():
+            f = lambda x: "—" if x is None or pd.isna(x) else f"{x:.2f}"  # noqa: E731
+            lines.append(f"| {names.get(r.variable, r.variable)} | {r.lead} d | {r.events} | {f(r.pod)} | {f(r.far)} | {f(r.csi)} |")
+        lines += ["", "ERA5 (~30 km) wygładza porywy i opady konwekcyjne, więc FAR dla porywów jest zawyżony; "
+                  "to ocena prognozy i progów zjawisk, nie skutków (otwartych danych o interwencjach PSP brak).", ""]
+    return lines
+
+
 def build() -> Path:
     FIG.mkdir(parents=True, exist_ok=True)
     f = {}
@@ -346,6 +384,7 @@ def build() -> Path:
             if p1 and p7:
                 lines += [f"Persystencja pogody traci szybko: {P(p1['capture_top10pct'])} przy 1 dniu, {P(p7['capture_top10pct'])} przy 7 dniach.", ""]
 
+    lines += _delta_section()
     lines += [
         "## Ograniczenia",
         "",

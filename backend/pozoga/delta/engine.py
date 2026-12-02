@@ -30,6 +30,7 @@ import pandas as pd
 
 from .. import db
 from ..config import H3_GRID
+from . import optimize
 from . import scenarios as sc
 from .resources import EQUIPMENT, NEEDS
 
@@ -55,6 +56,8 @@ PRECIP = [20, 30, 50, 80]         # mm/dobę (podtopienia lokalne)
 FREEZING = {56, 57, 66, 67}       # mżawka/deszcz marznący
 REACH_MIN = 30                    # zasięg dla bilansu sprzętu
 RESERVE_MIN = 90                  # zasięg odwodów (przesunięcia prewencyjne)
+ISOK_RING = 3                     # pierścienie r6 wokół wodowskazu przeszukiwane po strefy ISOK (~20 km)
+ZONE_MIN_KM2 = 0.05               # min. pow. strefy Q 1% w komórce, by uznać ją za dolinę zalewową
 
 
 def _lvl(x: float | None, th: list[float], reverse: bool = False) -> int:
@@ -82,11 +85,14 @@ def _cells() -> pd.DataFrame:
     return db.query_df("""SELECT h3, woj_id, pow_id, gmi_id, kppsp_id, power_node, coalesce(lc_forest, 0) lc_forest,
                                  coalesce(lc_water, 0) + coalesce(lc_wetland, 0) lc_wet, coalesce(lc_urban, 0) lc_urban,
                                  coalesce(buildings, 0) buildings, coalesce(buildings_wui, 0) buildings_wui,
-                                 t_psp, t_osp, coalesce(hydrants, 0) hydrants
+                                 t_psp, t_osp, coalesce(hydrants, 0) hydrants,
+                                 coalesce(bld_q10, 0) bld_q10, coalesce(bld_q1, 0) bld_q1, coalesce(flood_q1_km2, 0) flood_q1_km2
                           FROM grid_cell""")
 
 
-def _hydro_status(scenario: "sc.Scenario | None" = None) -> pd.DataFrame:
+def _hydro_status(scenario: "sc.Scenario | None" = None, d0: date | None = None) -> pd.DataFrame:
+    if scenario and scenario.hydro_src:
+        return scenario.hydro_src(d0 or date.today())
     hs = db.query_df("""
         SELECT s.id, s.name, s.river, s.warn_cm, s.alarm_cm, ST_Y(s.geom) lat, ST_X(s.geom) lon,
                o.level_cm, o.ts, o.ice, p.level_cm prev_cm
@@ -114,12 +120,20 @@ def hydro_level(r) -> tuple[int, str | None]:
 
 
 def _active_warnings(d0: date, scenario: "sc.Scenario | None" = None) -> pd.DataFrame:
+    if scenario and scenario.warnings_src:
+        return scenario.warnings_src(d0)
     w = db.query_df("""SELECT id, source, event, level, probability, valid_from, valid_to, areas, text FROM hazard_warning
                        WHERE valid_to >= %s AND valid_from < %s""", (d0, d0 + timedelta(days=HORIZON)))
     if scenario:
         x = pd.DataFrame(scenario.warnings(d0))
         w = pd.concat([x, w], ignore_index=True) if not x.empty else w
     return w
+
+
+def flood_exposure(ex: pd.DataFrame) -> pd.Series:
+    """Ekspozycja powodziowa komórki: budynki w strefie Q 1% (ISOK), a poza mapami — 20% zabudowy
+    (podtopienia opadowe i małe cieki dotyczą części zabudowy)."""
+    return np.maximum(ex.bld_q1, 0.2 * ex.buildings)
 
 
 # ------------------------------------------------------------------ indeksy zagrożeń
@@ -148,13 +162,17 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
             f"model ryzyka: {LEVELS[int(r.risk_class)]} (P wykrycia {r.p_fire * 1e4:.0f}/10 tys. komórko-dni)")
 
     # prognoza pogody (węzły ~0,5°) → komórki
-    fc = db.query_df("""SELECT f.*, n.lat, n.lon FROM hazard_forecast f JOIN power_node n ON n.id = f.node_id
-                        WHERE f.date BETWEEN %s AND %s""", (days[0], days[-1]))
+    if scenario and scenario.forecast_src:
+        fc = scenario.forecast_src(d0)
+    else:
+        fc = db.query_df("""SELECT f.*, n.lat, n.lon FROM hazard_forecast f JOIN power_node n ON n.id = f.node_id
+                            WHERE f.date BETWEEN %s AND %s""", (days[0], days[-1]))
     if scenario and not fc.empty:
         fc = scenario.forecast(fc, d0)
     if not fc.empty:
         fc["k"] = [(d - d0).days for d in fc.date]
-        m = cells[["h3", "power_node", "lc_wet", "lc_urban", "lc_forest"]].merge(fc, left_on="power_node", right_on="node_id")
+        cz = cells.assign(zone_km2=cells.flood_q1_km2.fillna(0) if "flood_q1_km2" in cells else 0.0)
+        m = cz[["h3", "power_node", "lc_wet", "lc_urban", "lc_forest", "zone_km2"]].merge(fc, left_on="power_node", right_on="node_id")
         for r in m.itertuples():
             g = _lvl(r.gust_max, GUST)
             if g:
@@ -173,21 +191,41 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
             if r.wcode in FREEZING:
                 add(r.h3, r.k, "cold", 2, "opady marznące (gołoledź)")
             p = _lvl(r.precip, PRECIP)
-            if p and (r.lc_wet > 0.02 or r.lc_urban > 0.1):
+            if p and r.zone_km2 >= ZONE_MIN_KM2:
+                add(r.h3, r.k, "flood", p, f"opad {r.precip:.0f} mm/dobę w komórce ze strefą zalewową ISOK")
+            elif p and (r.lc_wet > 0.02 or r.lc_urban > 0.1):
                 add(r.h3, r.k, "flood", p, f"opad {r.precip:.0f} mm/dobę (podtopienia lokalne)")
 
-    # wodowskazy → komórka wodowskazu i sąsiednie (~10 km), stan bieżący utrzymany w horyzoncie
-    hs = _hydro_status(scenario)
+    # wodowskazy → komórki wokół wodowskazu, stan bieżący utrzymany w horyzoncie.
+    # Ze strefami ISOK: pełny poziom tam, gdzie mapa zagrożenia powodziowego pokazuje strefę (do ~20 km);
+    # bez strefy — tylko najbliższe sąsiedztwo z obniżonym poziomem. Bez danych ISOK: komórka + sąsiedzi (~10 km).
+    hs = _hydro_status(scenario, d0)
     valid = set(cells.h3)
+    fz = cells.set_index("h3")[["flood_q1_km2", "bld_q10", "bld_q1"]]
+    has_isok = bool(fz.flood_q1_km2.sum() > 0)
     for r in hs.itertuples():
         lvl, why = hydro_level(r)
         if not lvl:
             continue
         c0 = h3.latlng_to_cell(r.lat, r.lon, H3_GRID)
-        for c in h3.grid_disk(c0, 1):
-            if c in valid:
-                for k in range(HORIZON):
-                    add(c, k, "flood", lvl if c == c0 else max(1, lvl - 1), f"wodowskaz {r.name} ({r.river}): {why}")
+        base_why = f"wodowskaz {r.name} ({r.river}): {why}"
+        for c in h3.grid_disk(c0, ISOK_RING if has_isok else 1):
+            if c not in valid:
+                continue
+            d = h3.grid_distance(c0, c)
+            if not has_isok:
+                cl, ws = (lvl if d == 0 else max(1, lvl - 1)), [base_why]
+            elif fz.at[c, "flood_q1_km2"] >= ZONE_MIN_KM2:
+                cl = lvl if d <= 1 else max(1, lvl - 1)
+                q = fz.at[c, "bld_q10"] if lvl <= 3 else fz.at[c, "bld_q1"]
+                ws = [base_why, f"strefa zalewowa ISOK {'Q 10%' if lvl <= 3 else 'Q 1%'}: ~{q:.0f} bud."]
+            elif d <= 1:
+                cl, ws = max(1, lvl - 2), [base_why + " (poza strefą ISOK)"]
+            else:
+                continue
+            for k in range(HORIZON):
+                for w_ in ws:
+                    add(c, k, "flood", cl, w_)
 
     # ostrzeżenia IMGW (powiaty / województwa)
     w = _active_warnings(d0, scenario)
@@ -222,7 +260,9 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
         return cells, hz
     # wynik do rankingu: poziom + ekspozycja (budynki; dla pożarów — budynki na styku z lasem)
     ex = cells.set_index("h3")
-    b = np.where(hz.hazard == "wildfire", ex.buildings_wui.reindex(hz.h3).to_numpy(), ex.buildings.reindex(hz.h3).to_numpy())
+    b = np.select([hz.hazard == "wildfire", hz.hazard == "flood"],
+                  [ex.buildings_wui.reindex(hz.h3).to_numpy(), flood_exposure(ex).reindex(hz.h3).to_numpy()],
+                  ex.buildings.reindex(hz.h3).to_numpy())
     hz["score"] = hz.level + np.clip(np.log10(1 + np.nan_to_num(b)) / 5, 0, 0.99)
     hz["date"] = [d0 + timedelta(days=int(k)) for k in hz.day]
     return cells, hz
@@ -273,8 +313,10 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
         return "gm. " + names.get(gmi.get(h), h).removeprefix("gmina ")
     ex = cells.set_index("h3")
     hz = hz.join(ex[["kppsp_id", "woj_id", "buildings", "buildings_wui", "lc_forest", "t_psp", "t_osp", "hydrants"]], on="h3")
+    fexp = flood_exposure(ex)
     water = _water_cells()
     out = []
+    deficits, cand_all, equip_recs = [], [], {}      # braki sprzętu → jedna optymalizacja przesunięć dla całego kraju
     # strefy zagrożenia ≥ 2 w dowolnym dniu horyzontu
     top = hz[hz.level >= 2]
     lvl_map = hz.groupby(["h3", "hazard"])["level"].max()
@@ -288,6 +330,8 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
         bcol = "buildings_wui" if hazard == "wildfire" else "buildings"
         cell_b = ex.loc[cells_hz, bcol]
         build = int(cell_b.sum())
+        # ekspozycja do priorytetu: powódź — budynki w strefie zalewowej (ISOK), nie cała zabudowa
+        expo = int(fexp.loc[cells_hz].sum()) if hazard == "flood" else build
         reasons = pd.Series([x for rs in worst.reasons for x in rs]).value_counts().head(4).index.tolist()
         cent = h3.cell_to_latlng(cell_b.idxmax() if build else cells_hz[0])
         base = {"area_id": area, "area_name": names.get(area, area), "woj": names.get(g.woj_id.iloc[0]), "woj_id": g.woj_id.iloc[0], "hazard": hazard,
@@ -298,11 +342,14 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
         evidence = {"komórki_zagrożone": len(cells_hz), "komórki_poziom_3+": n3,
                     ("budynki_na_styku_z_lasem" if hazard == "wildfire" else "budynki_w_strefie"): build,
                     "pierwszy_dzień_szczytu": base["date"]}
+        if hazard == "flood":
+            evidence["budynki_w_strefie_ISOK_Q10"] = int(ex.loc[cells_hz, "bld_q10"].sum())
+            evidence["budynki_w_strefie_ISOK_Q1"] = int(ex.loc[cells_hz, "bld_q1"].sum())
         # poziom dominuje; ekspozycja (budynki) i zasięg strefy różnicują w obrębie poziomu
-        prio = mx * 10 + min(5.9, 1.2 * math.log10(1 + build)) + min(3.9, 0.45 * math.sqrt(len(cells_hz)))
+        prio = mx * 10 + min(5.9, 1.2 * math.log10(1 + expo)) + min(3.9, 0.45 * math.sqrt(len(cells_hz)))
 
         # 1. gotowość
-        if mx >= 3 or (mx == 2 and build >= 3000):
+        if mx >= 3 or (mx == 2 and expo >= (1000 if hazard == "flood" else 3000)):
             out.append({**base, "kind": "gotowość", "priority": round(prio, 1),
                         "title": f"Podnieś gotowość: {HAZARDS[hazard].lower()} — {LEVELS[mx]} ({_when(first)})",
                         "actions": ACTIONS[hazard], "reasons": reasons, "evidence": evidence, "units": []})
@@ -319,20 +366,15 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
             # kandydaci: jednostki 30–90 min, których remiza nie leży w strefie tego samego zagrożenia (poziom < 2)
             cand = eq[(eq.minutes > REACH_MIN) & eq.type.isin(missing.keys())].copy()
             cand["home_level"] = [int(lvl_map.get((h, hazard), 0)) if isinstance(h, str) else 0 for h in cand.home]
-            cand = cand[cand.home_level < 2].sort_values("minutes")
-            moves = []
-            for t, n in missing.items():
-                for r in cand[cand.type == t].head(n).itertuples():
-                    moves.append({"unit_id": r.unit_id, "unit": r.name, "type": t, "type_name": EQUIPMENT[t],
-                                  "minutes": float(r.minutes)})
+            cand = cand[cand.home_level < 2]
+            did = f"{area}:{hazard}"
+            deficits.append({"id": did, "missing": missing})
+            cand_all.append(cand.assign(deficit=did, home_kp=cand.home.map(ex.kppsp_id)))
             title_eq = ", ".join(f"{t} ×{n}" for t, n in missing.items())
-            out.append({**base, "kind": "sprzęt", "priority": round(prio - 2 + len(missing), 1),
-                        "title": f"Brak w zasięgu {REACH_MIN} min: {title_eq} — {HAZARDS[hazard].lower()}",
-                        "actions": ([f"Przesuń prewencyjnie: {m['unit']} ({m['type']}, dojazd {m['minutes']:.0f} min)" for m in moves]
-                                    or [f"Brak wolnego sprzętu w promieniu {RESERVE_MIN} min — zadysponowanie z odwodów centralnych (KG PSP)"]),
-                        "reasons": reasons + [f"gotowe w {REACH_MIN} min: " + (", ".join(f"{t} {have.get(t, 0)}" for t in req) or "brak")],
-                        "evidence": {**evidence, "wymagane": req, "dostępne_30_min": {t: int(have.get(t, 0)) for t in req}},
-                        "units": moves})
+            equip_recs[did] = {**base, "kind": "sprzęt", "priority": round(prio - 2 + len(missing), 1),
+                               "title": f"Brak w zasięgu {REACH_MIN} min: {title_eq} — {HAZARDS[hazard].lower()}",
+                               "reasons": reasons + [f"gotowe w {REACH_MIN} min: " + (", ".join(f"{t} {have.get(t, 0)}" for t in req) or "brak")],
+                               "evidence": {**evidence, "wymagane": req, "dostępne_30_min": {t: int(have.get(t, 0)) for t in req}}}
 
         # 3. luka pokrycia
         gap = g.drop_duplicates("h3")
@@ -359,12 +401,42 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
                                         "Zweryfikuj w terenie punkty czerpania wody nieujęte w OSM"],
                             "reasons": reasons, "evidence": {**evidence, "komórki_bez_wody": len(dry)},
                             "units": [], "cells": dry.h3.tolist()})
+    out += _equipment_moves(deficits, cand_all, equip_recs, ex)
     out = merge_regional(out, names)
     out.sort(key=lambda r: -r["priority"])
     for i, r in enumerate(out):
         r["id"] = f"{scenario + '/' if scenario else ''}{d0.isoformat()}:{r['area_id']}:{r['hazard']}:{r['kind']}"
         r["rank"] = i + 1
         r["scenario"] = scenario
+    return out
+
+
+def _ready_psp_per_kp(ex: pd.DataFrame) -> dict[str, int]:
+    u = db.query_df("SELECT ST_Y(geom) lat, ST_X(geom) lon FROM ops_unit WHERE kind = 'PSP' AND status = 'gotowa'")
+    kp = [ex.kppsp_id.get(h3.latlng_to_cell(a, b, H3_GRID)) for a, b in zip(u.lat, u.lon)]
+    return pd.Series(kp).dropna().value_counts().to_dict()
+
+
+def _equipment_moves(deficits: list[dict], cand_all: list[pd.DataFrame], recs: dict[str, dict], ex: pd.DataFrame) -> list[dict]:
+    """Jedno zadanie optymalizacyjne dla wszystkich braków sprzętu (bez podwójnego przydziału jednostek)."""
+    if not deficits:
+        return []
+    cand = pd.concat(cand_all, ignore_index=True) if cand_all else pd.DataFrame()
+    moves = optimize.assign(deficits, cand, _ready_psp_per_kp(ex))
+    out = []
+    for did, r in recs.items():
+        ms = [{**m, "type_name": EQUIPMENT[m["type"]]} for m in moves.get(did, [])]
+        r["units"] = ms
+        r["actions"] = ([f"Przesuń prewencyjnie: {m['unit']} ({m['type']}{' ×' + str(m['count']) if m['count'] > 1 else ''}, "
+                         f"dojazd {m['minutes']:.0f} min)" for m in ms]
+                        or [f"Brak wolnego sprzętu w promieniu {RESERVE_MIN} min — zadysponowanie z odwodów centralnych (KG PSP)"])
+        short = {t: n - sum(m["count"] for m in ms if m["type"] == t) for t, n in
+                 next(d["missing"] for d in deficits if d["id"] == did).items()}
+        if any(v > 0 for v in short.values()):
+            r["actions"].append("Pozostały brak (" + ", ".join(f"{t} ×{v}" for t, v in short.items() if v > 0)
+                                + ") — odwody wojewódzkie/centralne")
+        r["evidence"]["przydział"] = "optymalizacja globalna (MILP): jednostka raz, ≥ 1 gotowa PSP w komendzie macierzystej"
+        out.append(r)
     return out
 
 
