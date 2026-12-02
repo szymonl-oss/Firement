@@ -165,7 +165,7 @@ def lead_skill(booster, te: pd.DataFrame) -> list[dict]:
             p = booster.predict(x[FEATURES])
             m = evaluate(mode, y[ok], p[ok], w[ok])
             ref = evaluate("obs", y[ok], p0[ok], w[ok])  # pogoda obserwowana na tym samym podzbiorze
-            rows.append({"lead": lead, "source": label, "coverage": round(float(ok.mean()), 3),
+            rows.append({"lead": lead, "source": label, "coverage": round(float(ok.mean()), 3), "n_fires": int(y[ok].sum()),
                          **{k: m[k] for k in ("roc_auc", "pr_auc", "capture_top10pct")},
                          "roc_auc_observed_same_rows": ref["roc_auc"], "capture_top10pct_observed_same_rows": ref["capture_top10pct"]})
             log.info("lead %d %s: AUC %.3f, top10 %.3f", lead, mode, m["roc_auc"], m["capture_top10pct"])

@@ -36,14 +36,14 @@ Wykrywalność pożarów lasów jest najwyższa w województwach małopolskie, w
 
 ## Spalona powierzchnia z Sentinel-2 (dNBR)
 
-Dla 443 incydentów ≥ 100 ha od 2017 r. platforma liczy różnicowy wskaźnik spalenizny (dNBR) z mozaik bezchmurnych scen Sentinel-2 przed i po pożarze. Wynik wiarygodny ma 243 incydentów, 183 leży na terenie rolniczym (żniwa i orka też obniżają NBR), 17 nie ma bezchmurnych scen.
+Dla 519 incydentów ≥ 100 ha od 2017 r. platforma liczy różnicowy wskaźnik spalenizny (dNBR) z mozaik bezchmurnych scen Sentinel-2 przed i po pożarze. Wynik wiarygodny: 289; niepewny, bo na terenie rolniczym (żniwa i orka też obniżają NBR): 207; bez wystarczająco bezchmurnych scen: 23.
 
 | Teren | incydenty | ślad VIIRS [ha] | spalone dNBR ≥ 0,10 [ha] | stosunek |
 |---|---:|---:|---:|---:|
-| las | 68 | 11 817 | 7 921 | 0,67 |
-| las/mozaika | 22 | 3 722 | 2 623 | 0,70 |
+| las | 81 | 13 232 | 8 643 | 0,65 |
+| las/mozaika | 26 | 4 133 | 2 970 | 0,72 |
 | torfowisko/mokradło | 4 | 5 450 | 4 237 | 0,78 |
-| łąki/nieużytki | 149 | 31 336 | 25 199 | 0,80 |
+| łąki/nieużytki | 178 | 34 500 | 27 921 | 0,81 |
 
 Na Biebrzy (IV 2020) dNBR daje ok. 4 tys. ha spalenizny (2,3 tys. ha o ciężkości co najmniej umiarkowanej) przy oficjalnych ~5,5 tys. ha: część pożaru torfowiskowego pod wodą i trzciną daje słaby sygnał NBR.
 
@@ -112,6 +112,8 @@ Etykieta: ≥ 1 wykrycie roślinne VIIRS-SNPP w komórce H3 (~36 km²) danego dn
 ![Wyprzedzenie](fig/prognoza_wyprzedzenie.png)
 
 Ten sam model, ta sama pogoda wolnozmienna; zmienia się tylko pogoda dnia docelowego: obserwowana (górna granica), z archiwalnych przebiegów prognoz Open-Meteo albo z dnia wydania (persystencja, dolna granica).
+
+Z prawdziwą prognozą pogody model łapie 46% pożarów w top 10% przy wyprzedzeniu 1 dnia i 39% przy 7 dniach (te same dni z pogodą obserwowaną: 58%). Archiwum prognoz obejmuje wiosnę 2024–2025 (pokrycie 2% wierszy testowych sezonu III–X, 69 dni z pożarem). **To wstępna ocena na małej próbie**: darmowy limit Open-Meteo pozwolił pobrać tylko część punktów; pełną ocenę daje `make skill`.
 
 Persystencja pogody traci szybko: 46% przy 1 dniu, 26% przy 7 dniach.
 

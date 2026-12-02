@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":2550611601,"name":"Ochotnicza Straż Pożarna w Maszkienicach","kind":"OSP","lat":49.9894,"lon":20.6921},"links":[{"rel":"nearest_station","type":"incident","id":"41845","props":{"km":1.5},"dir":"in","label":"Incydent 2022-03-15 (łąki/nieużytki)","level":null}]}

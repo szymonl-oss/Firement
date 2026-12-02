@@ -338,7 +338,9 @@ def build() -> Path:
                 lines += [f"Z prawdziwą prognozą pogody model łapie {P(a1['capture_top10pct'])} pożarów w top 10% przy wyprzedzeniu "
                           f"{a1['lead']} dnia i {P(a7['capture_top10pct'])} przy {a7['lead']} dniach (te same dni z pogodą obserwowaną: "
                           f"{P(a1['capture_top10pct_observed_same_rows'])}). Archiwum prognoz obejmuje wiosnę 2024–2025 "
-                          f"(pokrycie {P(a1.get('coverage', 0))} wierszy testowych sezonu III–X).", ""]
+                          f"(pokrycie {P(a1.get('coverage', 0))} wierszy testowych sezonu III–X, {a1.get('n_fires', '?')} dni z pożarem)."
+                          + (" **To wstępna ocena na małej próbie**: darmowy limit Open-Meteo pozwolił pobrać tylko część punktów; "
+                             "pełną ocenę daje `make skill`." if a1.get("n_fires", 0) < 300 else ""), ""]
             p1 = sk.get((1, "persyste"))
             p7 = sk.get((7, "persyste"))
             if p1 and p7:

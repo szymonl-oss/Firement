@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-493041392,"name":"Ochotnicza Straż Pożarna w Rudawce","kind":"OSP","lat":53.8665,"lon":23.5161},"links":[{"rel":"nearest_station","type":"incident","id":"37639","props":{"km":3.9},"dir":"in","label":"Incydent 2019-04-24 (las)","level":null}]}

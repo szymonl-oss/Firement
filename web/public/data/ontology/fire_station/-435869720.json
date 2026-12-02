@@ -1,0 +1,1 @@
+{"type":"fire_station","object":{"id":-435869720,"name":"Ochotnicza Straż Pożarna w Cieksynie","kind":"OSP","lat":52.5754,"lon":20.6696},"links":[{"rel":"nearest_station","type":"incident","id":"38096","props":{"km":1.5},"dir":"in","label":"Incydent 2019-04-23 (las)","level":null}]}

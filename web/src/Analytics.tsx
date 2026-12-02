@@ -136,7 +136,8 @@ function LeadSkill({ rows }: { rows: any[] }) {
       <p className="muted small">
         Cechy wolnozmienne (wilgotność gleby z MERRA-2, NDVI, czas od ostatniego pożaru) mają opóźnienie co najmniej 8 dni, więc są znane
         w dniu wydania prognozy; zmienia się tylko pogoda. Pogoda obserwowana to górna granica (prognoza doskonała), persystencja to dolna.
-        {hasArch ? " Archiwum prognoz obejmuje wiosnę (III–V), czyli szczyt sezonu; porównanie z pogodą obserwowaną liczone na tych samych dniach."
+        {hasArch ? ` Archiwum prognoz obejmuje wiosnę (III–V), czyli szczyt sezonu; porównanie z pogodą obserwowaną liczone na tych samych dniach
+          (${arch[1]?.n_fires ?? "?"} dni z pożarem${(arch[1]?.n_fires ?? 0) < 300 ? ": wstępna ocena na małej próbie, darmowy limit API pozwolił pobrać tylko część punktów" : ""}).`
           : " Ocena na archiwalnych prognozach Open-Meteo jest w przygotowaniu."}
       </p>
     </div>
