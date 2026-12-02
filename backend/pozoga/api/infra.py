@@ -142,18 +142,13 @@ def obj(oid: str):
 
 
 @router.get("/exposure")
-def exposure(min_level: int = 3, limit: int = 300):
-    """Obiekty (krytyczność ≥ 2) w komórkach z zagrożeniem ≥ min_level w 72 h — stan rzeczywisty."""
-    rows = db.query_rows("""
-        WITH hot AS (SELECT h3, hazard, max(level) lv, min(date) d FROM hazard_cell WHERE scenario = '' AND level >= %s
-                     AND date >= (SELECT min(date) FROM hazard_cell WHERE scenario = '' AND date >= current_date - 1)
-                     GROUP BY 1, 2)
-        SELECT i.id, i.kind, i.name, i.crit, i.lat, i.lon, i.isok, hot.hazard, hot.lv level, hot.d date
-        FROM infra i JOIN hot USING (h3)
-        WHERE i.crit >= 2 AND i.length_km IS NULL AND (hot.hazard <> 'flood' OR i.isok >= 2)
-        ORDER BY hot.lv DESC, i.crit DESC, i.isok DESC LIMIT %s""", (min_level, limit))
-    for r in rows:
-        r["label"] = KINDS[r["kind"]][0]
-        r["hazard_name"] = engine.HAZARDS.get(r["hazard"], r["hazard"])
-        r["date"] = r["date"].isoformat()
-    return rows
+def exposure(min_level: int = 3, limit: int = 300, scope: str | None = None, scenario: str | None = None):
+    """Obiekty (krytyczność ≥ 2) w komórkach z zagrożeniem ≥ wysokie, na które to zagrożenie działa (reguły
+    rekomendacji „ochrona infrastruktury”); opcjonalnie w obszarze pulpitu (`scope`) i scenariuszu."""
+    from . import area as area_api
+    from .delta import _issued, _scn
+    s = _scn(scenario)
+    cells = None if scope in (None, "", "pl") else area_api.unit(scope)["cells"]
+    rows = area_api._infra_hot(s, _issued(s), cells)
+    return [{k: r[k] for k in ("id", "kind", "name", "crit", "lat", "lon", "isok", "hazard", "level", "date", "label",
+                               "hazard_name")} for r in rows if r["level"] >= min_level][:limit]

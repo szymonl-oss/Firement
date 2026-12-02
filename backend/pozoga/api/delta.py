@@ -105,8 +105,17 @@ def _cell_infra(h3: str) -> dict:
 
 
 @router.get("/recommendations")
-def recommendations(area: str | None = None, hazard: str | None = None, limit: int = 300, scenario: str | None = None):
+def recommendations(area: str | None = None, hazard: str | None = None, limit: int = 300, scenario: str | None = None,
+                    scope: str | None = None):
+    """`area` — dokładnie ta jednostka; `scope` — obszar pulpitu (pl / woj / komenda / gmina, z rekomendacjami
+    z poziomu wyższego, które go obejmują; patrz api/area.py)."""
     s = _scn(scenario)
+    if scope and scope != "pl":
+        from . import area as area_api
+        rows = area_api.scoped_recommendations(scope, s, _issued(s), limit=1000)
+        if hazard:
+            rows = [r for r in rows if r.get("hazard") == hazard]
+        return area_api.with_status(rows[:limit])
     where, p = ["issued = %s", "scenario = %s"], [_issued(s), s]
     if area:
         where.append("area_id = %s")
@@ -141,8 +150,8 @@ def reco_status(reco_id: str, body: RecoStatusIn):
         raise HTTPException(422, str(e)) from e
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
-    for k in [k for k in _cache if k.startswith("brief:")]:
-        _cache.pop(k, None)                      # briefing pokazuje statusy — odśwież
+    for k in [k for k in _cache if k.startswith(("brief:", "area:"))]:
+        _cache.pop(k, None)                      # briefing i pulpity pokazują statusy — odśwież
     return out
 
 
@@ -329,19 +338,31 @@ def points():
 
 
 @router.get("/briefing")
-def briefing(scenario: str | None = None):
+def briefing(scenario: str | None = None, scope: str | None = None):
+    """Briefing kraju albo — ze `scope` — obszaru pulpitu (zagrożenia i rekomendacje tylko z tego obszaru)."""
     s = _scn(scenario)
     d0 = _issued(s)
+    scope = None if scope in (None, "", "pl") else scope
 
     def make():
-        recs = recommendations(limit=15, scenario=s)
+        recs = recommendations(limit=15, scenario=s, scope=scope)
         ws = _warnings(d0, s)["warnings"]
-        ctx = {"issued": d0.isoformat(), "hazard_summary": hazard_summary(d0, s), "recommendations": recs,
+        hs = hazard_summary(d0, s)
+        area_name = None
+        if scope:
+            from . import area as area_api
+            a = area_api.build(scope, s, d0)
+            area_name = a["area"]["name"]
+            by = {h["hazard"]: h for h in a["hazards"]}
+            hs = [{**h, "max_level": by[h["hazard"]]["level"], "level_name": by[h["hazard"]]["level_name"],
+                   "cells_2plus": by[h["hazard"]]["cells_2plus"], "cells_3plus": by[h["hazard"]]["cells_3plus"],
+                   "peak_date": by[h["hazard"]]["date"], "top_reasons": by[h["hazard"]]["reasons"]} for h in hs]
+        ctx = {"issued": d0.isoformat(), "hazard_summary": hs, "recommendations": recs, "area": area_name,
                "warnings": list(dict.fromkeys(f"{w['event']} ({w['n_areas']} obsz.)" for w in ws if w["level"] != -1)),
                "sample_resources": meta()["sample_resources"],
                "exercise": _scenario_label(s)}
         return llm.briefing(ctx)
-    return _cached(f"brief:{d0}:{s}", 900, make)
+    return _cached(f"brief:{d0}:{s}:{scope}", 900, make)
 
 
 # ------------------------------------------------------------------ zapis (rejestr sił i środków)

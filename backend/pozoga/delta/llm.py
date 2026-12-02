@@ -34,7 +34,7 @@ class TemplateProvider:
 
     def brief(self, ctx: dict) -> str:
         recs, hz = ctx.get("recommendations", []), ctx.get("hazard_summary", [])
-        lines = [f"BRIEFING DELTA — {ctx.get('issued')} (horyzont 72 h)"]
+        lines = [f"BRIEFING DELTA — {ctx.get('issued')} (horyzont 72 h)" + (f" — {ctx['area']}" if ctx.get("area") else "")]
         if ctx.get("exercise"):
             if ctx["exercise"].startswith("Odtworzenie"):
                 lines.append(f"ODTWORZENIE: {ctx['exercise']} — dane archiwalne, nie stan bieżący")
@@ -50,7 +50,8 @@ class TemplateProvider:
                 lines.append(f"• {h['name']}: {h['level_name']} — {h['cells_2plus']} komórek ≥ umiarkowane, "
                              f"szczyt {h['peak_date']}" + (f"; główne powody: {', '.join(h['top_reasons'][:2])}" if h.get("top_reasons") else ""))
         if ctx.get("warnings"):
-            lines += ["", "Ostrzeżenia IMGW w mocy: " + "; ".join(ctx["warnings"][:6])]
+            lines += ["", ("Ostrzeżenia IMGW w mocy (cały kraj): " if ctx.get("area") else "Ostrzeżenia IMGW w mocy: ")
+                      + "; ".join(ctx["warnings"][:6])]
         if recs:
             lines += ["", f"Rekomendacje ({len(recs)}, najważniejsze):"]
             for r in recs[:8]:
@@ -78,7 +79,7 @@ class AnthropicProvider:
         self.model = os.environ.get("POZOGA_LLM_MODEL", "claude-opus-5-5")
 
     def brief(self, ctx: dict) -> str:
-        payload = {k: ctx.get(k) for k in ("issued", "exercise", "hazard_summary", "warnings", "sample_resources")}
+        payload = {k: ctx.get(k) for k in ("issued", "area", "exercise", "hazard_summary", "warnings", "sample_resources")}
         payload["recommendations"] = [{k: r.get(k) for k in ("rank", "kind", "area_name", "hazard_name", "level_name",
                                                              "date", "title", "actions", "reasons")}
                                       for r in ctx.get("recommendations", [])[:15]]

@@ -426,11 +426,13 @@ def alerts(day: date | None = None):
 
 
 # ------------------------------------------------------------------ warstwa operacyjna
+from .area import router as area_router  # noqa: E402
 from .delta import router as delta_router  # noqa: E402
 from .infra import router as infra_router  # noqa: E402
 from .ops import router as ops_router  # noqa: E402
 
 app.include_router(ops_router)
+app.include_router(area_router)
 app.include_router(delta_router)
 app.include_router(infra_router)
 
