@@ -165,3 +165,30 @@ def test_delta_alert_key_same_prefix_across_issues():
     p2, k2 = delta_alert_key({"id": "2026-12-03:kppsp:1:flood:gotowość", "level": 3})
     p3, _ = delta_alert_key({"id": "2026-12-03:kppsp:1:flood:gotowość", "level": 4})
     assert p1 == p2 and k1 != k2 and p3 != p1
+
+
+# ---------------------------------------------------------------- nowcast 0–12 h
+def _nc(**kw):
+    from types import SimpleNamespace
+    base = {"gust": 20.0, "wcode": 3, "lpi": None, "cape": 0.0, "precip": 0.0}
+    return SimpleNamespace(**(base | kw))
+
+
+def test_nowcast_levels():
+    from pozoga.delta.nowcast import levels_row
+    lv = lambda **kw: {(h, l) for h, l, _ in levels_row(_nc(**kw))}  # noqa: E731
+    assert lv() == set()
+    assert ("wind", 3) in lv(gust=95.0)
+    assert lv(lpi=12.0) == {("wind", 3)}                 # sam potencjał wyładowań: najwyżej wysokie
+    assert ("wind", 4) in lv(lpi=12.0, gust=60.0)
+    assert lv(cape=2500.0) == {("wind", 2)}              # CAPE: najwyżej umiarkowane
+    assert lv(precip=25.0) == {("flood", 2)}
+    assert lv(wcode=96) == {("wind", 3)}
+    assert lv(lpi=float("nan")) == set()
+
+
+def test_nowcast_node_grid():
+    from pozoga.ingest.nowcast import node_of
+    a = node_of(50.44, 16.65, 0.33)
+    b = node_of(50.40, 16.70, 0.33)
+    assert a == b and abs(a[1] - 50.44) <= 0.165 and abs(a[2] - 16.65) <= 0.165

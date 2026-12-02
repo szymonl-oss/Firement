@@ -60,6 +60,7 @@ delta:         ## Delta: graf drogowy, hydranty i punkty wody (OSM), strefy zale
 	$(RUN) pozoga.delta.coverage
 	$(RUN) pozoga.delta.resources
 	$(RUN) pozoga.ingest.hazards
+	$(RUN) pozoga.ingest.nowcast
 	$(RUN) pozoga.delta.engine all
 
 delta-eval:    ## Delta: archiwum (IMGW hydro, prognozy, ERA5), odtworzenie powodzi IX 2024 i backtest progów (~15 min)

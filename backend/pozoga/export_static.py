@@ -138,6 +138,9 @@ def export_delta(ex: "Exporter") -> None:
         log.info("Delta %s: %d rekomendacji, %d komórek; razem %d plików, %.1f MB",
                  scn or "stan rzeczywisty", len(recs), len(cells), ex.n, ex.bytes / 1e6)
     export_replays(ex, meta)
+    nm = ex.save("/api/delta/nowcast/meta")
+    for k in range(len((nm or {}).get("hours", []))):
+        ex.save(f"/api/delta/nowcast?h={k}")
 
 
 REPLAY_KS = 3          # odtworzenia: dni horyzontu w demo (rozmiar)

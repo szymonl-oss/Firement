@@ -237,6 +237,38 @@ def unit(uid: str):
     return u
 
 
+@router.get("/nowcast/meta")
+def nowcast_meta():
+    """Nowcast 0–12 h: godziny, czas przebiegu, rekomendacje „najbliższe godziny”."""
+    from ..delta import nowcast
+    from ..ingest import nowcast as ing
+    db.execute(ing.DDL)
+    run = db.query_rows("SELECT max(run_at) r FROM nowcast_raw")[0]["r"]
+    return {"run_at": run.isoformat() if run else None, "hours": nowcast.hours(), "step_deg": ing.STEP,
+            "source": "Open-Meteo, ICON-D2 / ICON-EU (icon_seamless)", "recommendations": nowcast.recommendations()}
+
+
+@router.get("/nowcast")
+def nowcast_cells(h: int = 0):
+    """Komórki z poziomem ≥ 1 w godzinie h (0 = bieżąca) — format jak /hazards."""
+    from ..delta import nowcast
+    hrs = nowcast.hours()
+    if not 0 <= h < len(hrs):
+        return []
+    rows = db.query_rows("""SELECT h3, jsonb_object_agg(hazard, level) lv, max(level) mx,
+                                   (array_agg(hazard ORDER BY level DESC))[1] top
+                            FROM nowcast_cell WHERE ts = %s GROUP BY h3""", (hrs[h],))
+    return [{"h3": r["h3"], "lv": r["lv"], "mx": r["mx"], "top": r["top"]} for r in rows]
+
+
+@router.get("/nowcast/cell/{h3}")
+def nowcast_cell(h3: str):
+    rows = db.query_rows("SELECT ts, hazard, level, reasons FROM nowcast_cell WHERE h3 = %s ORDER BY ts, hazard", (h3,))
+    for r in rows:
+        r["ts"] = r["ts"].isoformat()
+    return rows
+
+
 @router.get("/eval")
 def evaluation(scenario: str = "powodz2024"):
     """Ocena odtworzenia (wyprzedzenie sygnału per komenda) i backtest progów."""

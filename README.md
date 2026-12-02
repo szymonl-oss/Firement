@@ -172,6 +172,26 @@ Uczciwie o kalibracji: pierwsze przeliczenie (reguła opadowa tylko dla komórek
 
 Mrozu, śniegu i upału ≥ wysokie w tym okresie prawie nie było, więc dla nich backtest jest nierozstrzygający. To ocena prognozy i progów zjawisk, a nie skutków: otwartych danych o interwencjach PSP brak. Uruchomienie: `make delta-eval` (~15 min), wynik także w `reports/raport_polska.md`.
 
+**Nowcasting 0–12 h.** Przycisk „0–12 h” w horyzoncie przełącza mapę na prognozę godzinową z suwakiem godzin. Źródło to Open-Meteo `icon_seamless`: ICON-D2 (~2 km, przebiegi co 3 h) tam, gdzie sięga jego domena (Polska mniej więcej na zachód od 20° E), a dalej ICON-EU (~7 km). Węzły leżą co 0,33° (434 węzły, `POZOGA_NOWCAST_STEP`), a każda komórka bierze wartości z najbliższego węzła. Odświeżanie co 3 h (`ingest/nowcast.py`, ok. 3,5 tys. wywołań API na dobę). Progi godzinowe (`delta/nowcast.py`):
+
+| Zjawisko | Progi poziomów | Uwagi |
+|---|---|---|
+| porywy | jak w prognozie dobowej | |
+| burza (kod WMO) | 95 → umiarkowane; 96/99 (grad) → wysokie | |
+| potencjał wyładowań LPI | 0,5 / 2 / 5 / 10 J/kg | tylko ICON-D2; bez silnych porywów najwyżej wysokie |
+| CAPE | 1000 / 2000 J/kg | najwyżej umiarkowane, bo to potencjał, a nie burza |
+| nawalny opad | 10 / 20 / 30 / 50 mm/h | komórki ze strefą ISOK, zabudową lub wodą |
+
+Komendy z poziomem ≥ wysokie w 12 h trafiają na listę „Najbliższe godziny” z pierwszą godziną, szczytem, powodami i działaniami.
+
+Ograniczenia nowcastu:
+* To model próbkowany co ~30 km, a nie radar. Pojedyncze komórki burzowe między węzłami mogą umknąć.
+* Na wschodzie brak LPI (ICON-EU go nie liczy).
+* Obserwowanych wyładowań i radaru nie dodajemy, bo nie ma otwartego źródła z odpowiednią licencją.
+* **Licencja:** darmowe API Open-Meteo jest tylko do użytku niekomercyjnego. Użycie operacyjne wymaga planu komercyjnego (`POZOGA_OPENMETEO_KEY` przełącza na `customer-api.open-meteo.com`) albo własnego strumienia IMGW lub DWD.
+
+API: `/api/delta/nowcast/meta` (godziny, przebieg, rekomendacje), `/api/delta/nowcast?h=0..12`, `/api/delta/nowcast/cell/{h3}`.
+
 **Uruchomienie:** `make delta` (graf drogowy, dojazdy, rejestr przykładowy, dane IMGW i Open-Meteo, silnik). Worker odświeża zagrożenia i rekomendacje co godzinę, a dojazdy raz w tygodniu.
 
 API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydro|units|points|briefing`, każdy z opcjonalnym `?scenario=` (ćwiczenie albo wydanie odtworzenia `powodz2024@2024-09-13`). Do tego `/api/delta/floodzones`, `/api/delta/eval?scenario=powodz2024`, `/api/delta/journal` i `/api/delta/recommendations/{id}/log`. Zapis (`PUT/DELETE /units/{id}`, `POST /units/{id}/status`, `POST /units/import`, `POST /recommendations/{id}/status`, `POST /run`) jest blokowany przez `POZOGA_READ_ONLY=1`.
@@ -200,6 +220,7 @@ API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydr
 | IMGW-PIB: hydro, ostrzeżenia meteo i hydro | stany wód ~900 wodowskazów ze stanami ostrzegawczymi i alarmowymi; ostrzeżenia dla powiatów i województw (Delta) | jak wyżej, „Źródłem pochodzenia danych jest IMGW-PIB” |
 | Wody Polskie / KZGW — ISOK, mapy zagrożenia powodziowego (INSPIRE `NZ.Fluvial`, WMS) | zasięg wód Q 10% / 1% / 0,2% (Delta: budynki w strefach, warstwa w UI) | dane publiczne, „Źródło: Państwowe Gospodarstwo Wodne Wody Polskie, ISOK” |
 | IMGW-PIB: archiwum dobowe hydro (`codz_*.zip`) | stany wód do odtworzenia powodzi IX 2024 | jak wyżej |
+| Open-Meteo Forecast API, `icon_seamless` (DWD ICON-D2 / ICON-EU) | godzinowy nowcast 0–12 h: porywy, opad, CAPE, potencjał wyładowań, kod pogody | CC BY 4.0 (dane DWD); darmowe API tylko niekomercyjnie |
 | Open-Meteo Historical (ERA5) | reanaliza do backtestu progów Delta | CC BY 4.0, Copernicus ERA5 |
 | OpenStreetMap (Delta) | graf drogowy do czasów dojazdu, hydranty, punkty czerpania wody, lądowiska | ODbL, © współtwórcy OpenStreetMap |
 

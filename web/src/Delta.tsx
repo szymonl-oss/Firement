@@ -4,7 +4,7 @@ import maplibregl from "maplibre-gl";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { GeoJsonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
-import { latLngToCell } from "h3-js";
+import { latLngToCell, cellToLatLng } from "h3-js";
 import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS } from "./api";
 
 /** Delta — wspólny obraz sytuacji (wszystkie zagrożenia, siły, ostrzeżenia) i rekomendacje wyprzedzające. */
@@ -38,6 +38,9 @@ export default function Delta() {
   const [printing, setPrinting] = useState(false);
   const mapApi = useRef<{ snapshot: () => string | null } | null>(null);
   const [k, setK] = useState(0);
+  const [nc, setNc] = useState(false);               // nowcast 0–12 h (tylko stan rzeczywisty)
+  const [ncH, setNcH] = useState(0);
+  const [ncMeta, setNcMeta] = useState<any>(null);
   const [hazard, setHazard] = useState<string>("all");
   const [summary, setSummary] = useState<any>(null);
   const [cells, setCells] = useState<any[]>([]);
@@ -94,8 +97,11 @@ export default function Delta() {
   const reloadRecs = () => get(q("/api/delta/recommendations", { scenario })).then(setRecs).catch(() => {});
   useEffect(() => {
     if (replay && !rday) return;
+    if (nc && !mode) { get(`/api/delta/nowcast?h=${ncH}`).then(setCells).catch(() => setCells([])); return; }
     get(q("/api/delta/hazards", { k, scenario })).then(setCells).catch(() => setCells([]));
-  }, [k, scenario]);
+  }, [k, scenario, nc, ncH]);
+  useEffect(() => { get("/api/delta/nowcast/meta").then(setNcMeta).catch(() => setNcMeta(null)); }, []);
+  useEffect(() => { if (mode) setNc(false); }, [mode]);
 
   const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
   const hzRecs = useMemo(() => recs.filter((r) => hazard === "all" || r.hazard === hazard), [recs, hazard]);
@@ -140,11 +146,25 @@ export default function Delta() {
         <section>
           <h3>Horyzont</h3>
           <div className="seg">
+            {!mode && ncMeta?.hours?.length > 0 && (
+              <button className={nc ? "on" : ""} onClick={() => setNc(true)} title="Nowcast: godzinowa prognoza ICON-D2/ICON-EU na najbliższe 12 h">0–12 h</button>
+            )}
             {days.map((d: string, i: number) => (
-              <button key={d} className={k === i ? "on" : ""} onClick={() => setK(i)}>{i === 0 ? (replay ? "d0" : "dziś") : `+${i * 24} h`}<small> {d.slice(5)}</small></button>
+              <button key={d} className={!nc && k === i ? "on" : ""} onClick={() => { setNc(false); setK(i); }}>{i === 0 ? (replay ? "d0" : "dziś") : `+${i * 24} h`}<small> {d.slice(5)}</small></button>
             ))}
           </div>
+          {nc && ncMeta && (
+            <>
+              <input type="range" min={0} max={ncMeta.hours.length - 1} value={ncH} onChange={(e) => setNcH(+e.target.value)}
+                className="day-slider" aria-label="Godzina prognozy" />
+              <div className="small"><b>{hourLabel(ncMeta.hours[ncH])}</b> <span className="muted">· +{ncH} h · przebieg {hourLabel(ncMeta.run_at)}</span></div>
+              <p className="small muted">Godzinowe porywy, burze (kod pogody, potencjał wyładowań ICON-D2, CAPE) i nawalny opad. Węzły co ~{Math.round(ncMeta.step_deg * 111)} km — wskazanie, gdzie warunki sprzyjają, nie radar.</p>
+            </>
+          )}
         </section>
+        {nc && ncMeta && <NowcastRecs recs={ncMeta.recommendations} onPick={(r: any) => {
+          const c = r.cells[0]; if (c) { const [la, lo] = cellToLatLng(c); setFocus({ lat: la, lon: lo, zoom: 8 }); }
+        }} />}
         <section>
           <h3>Zagrożenia (72 h)</h3>
           <div className="hz-tiles">
@@ -804,5 +824,27 @@ function Backtest({ rows }: { rows: any[] }) {
         ))}
       </tbody></table>
     </>
+  );
+}
+
+// ------------------------------------------------------------------ nowcast 0–12 h
+function hourLabel(iso: string | null) {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("pl-PL", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw" });
+}
+
+function NowcastRecs({ recs, onPick }: { recs: any[]; onPick: (r: any) => void }) {
+  return (
+    <section>
+      <h3>Najbliższe godziny</h3>
+      {!recs?.length ? <p className="small muted">Brak zagrożeń na poziomie wysokim w najbliższych 12 h.</p> : recs.slice(0, 12).map((r) => (
+        <div key={r.id} className="rec" onClick={() => onPick(r)}>
+          <div className="rec-head"><span className="rank">{r.rank}</span><span className={`chip lvl-chip lvl-${r.level}`}>{HZ_ICON[r.hazard]} {r.hazard_name} — {r.level_name}</span></div>
+          <div className="small"><b>{r.area_name}</b> · od {hourLabel(r.first)}, szczyt {hourLabel(r.peak)} · {r.n_cells} kom.</div>
+          <div className="small muted">{r.reasons.join("; ")}</div>
+          <div className="small">→ {r.actions[0]}</div>
+        </div>
+      ))}
+    </section>
   );
 }
