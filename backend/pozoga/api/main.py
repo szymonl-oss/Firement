@@ -414,9 +414,11 @@ def alerts(day: date | None = None):
 
 
 # ------------------------------------------------------------------ warstwa operacyjna
+from .delta import router as delta_router  # noqa: E402
 from .ops import router as ops_router  # noqa: E402
 
 app.include_router(ops_router)
+app.include_router(delta_router)
 
 
 # ------------------------------------------------------------------ frontend (build produkcyjny)

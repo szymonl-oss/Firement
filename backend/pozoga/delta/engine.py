@@ -1,0 +1,439 @@
+"""Silnik Delta: indeksy zagrożeń na 0–72 h na siatce H3 r6 i rekomendacje wyprzedzające.
+
+Zagrożenia (poziom 0–4: brak / niskie / umiarkowane / wysokie / bardzo wysokie):
+* wildfire — pożary przyrodnicze: klasa ryzyka z modelu (risk_daily, skalibrowane prawdopodobieństwo);
+* flood    — powodzie i podtopienia: wodowskazy IMGW (stan vs ostrzegawczy/alarmowy, trend 24 h),
+             ostrzeżenia hydrologiczne, prognoza opadu dobowego;
+* wind     — wichury i burze: porywy wiatru z prognozy, kody burz (95/96/99), ostrzeżenia meteo;
+* heat     — upał i susza: Tmax, ostrzeżenia o upale i susza hydrologiczna;
+* cold     — mróz, śnieg, oblodzenie: Tmin, opad śniegu, opady marznące, ostrzeżenia meteo.
+
+Każdy poziom ma listę powodów (skąd się wziął) — rekomendacje pokazują pełny łańcuch dowodów.
+Rekomendacje (per komenda powiatowa/miejska PSP, horyzont 72 h):
+1. podnieś gotowość — wysoki poziom zagrożenia i znacząca ekspozycja;
+2. braki sprzętu — w zasięgu 30 min brakuje gotowego sprzętu kluczowego dla zagrożenia;
+   propozycja przesunięcia z najbliższych jednostek spoza strefy zagrożenia;
+3. luka pokrycia — komórki zagrożone poza 20 min dojazdu PSP i 15 min OSP;
+4. zaopatrzenie wodne — lasy z wysokim ryzykiem pożaru bez hydrantów i punktów czerpania wody.
+Progi są jawne i opisane w kodzie (do kalibracji z doświadczeniem PSP; obecnie heurystyki eksperckie).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import math
+from datetime import date, datetime, timedelta, timezone
+
+import h3
+import numpy as np
+import pandas as pd
+
+from .. import db
+from ..config import H3_GRID
+from .resources import EQUIPMENT, NEEDS
+
+log = logging.getLogger(__name__)
+
+HAZARDS = {"wildfire": "Pożary przyrodnicze", "flood": "Powodzie i podtopienia", "wind": "Wichury i burze",
+           "heat": "Upał i susza", "cold": "Mróz, śnieg i oblodzenie"}
+LEVELS = ["brak", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"]
+HORIZON = 4  # dni: 0, 24, 48, 72 h
+
+# słowa kluczowe w nazwach ostrzeżeń IMGW → zagrożenie
+WARN_KEYS = [("wiatr", "wind"), ("burz", "wind"), ("trąb", "wind"), ("upał", "heat"), ("wysoka temperatura", "heat"),
+             ("susza", "heat"), ("mróz", "cold"), ("śnieg", "cold"), ("oblodzenie", "cold"), ("gołoledź", "cold"),
+             ("marznąc", "cold"), ("zawiej", "cold"), ("zamieci", "cold"), ("deszcz", "flood"), ("roztop", "flood"),
+             ("stanów wody", "flood"), ("wezbra", "flood"), ("powód", "flood"), ("przekroczenie stan", "flood")]
+
+# progi z prognozy pogody (poziomy 1..4)
+GUST = [55, 70, 90, 110]          # km/h
+TMAX = [30, 33, 35, 37]           # °C
+TMIN = [-10, -15, -20, -25]       # °C (≤)
+SNOW = [5, 10, 20, 30]            # cm/dobę
+PRECIP = [20, 30, 50, 80]         # mm/dobę (podtopienia lokalne)
+FREEZING = {56, 57, 66, 67}       # mżawka/deszcz marznący
+REACH_MIN = 30                    # zasięg dla bilansu sprzętu
+
+
+def _lvl(x: float | None, th: list[float], reverse: bool = False) -> int:
+    if x is None or (isinstance(x, float) and math.isnan(x)):
+        return 0
+    return sum((x <= t) if reverse else (x >= t) for t in th)
+
+
+def warning_hazard(event: str) -> str | None:
+    e = event.lower()
+    for k, hz in WARN_KEYS:
+        if k in e:
+            return hz
+    return None
+
+
+def warning_level(source: str, level: int, event: str) -> int:
+    if "susza" in event.lower():
+        return 1
+    return min(4, max(1, level) + 1)  # stopień 1 → umiarkowane, 2 → wysokie, 3 → bardzo wysokie
+
+
+# ------------------------------------------------------------------ dane wejściowe
+def _cells() -> pd.DataFrame:
+    return db.query_df("""SELECT h3, woj_id, pow_id, gmi_id, kppsp_id, power_node, coalesce(lc_forest, 0) lc_forest,
+                                 coalesce(lc_water, 0) + coalesce(lc_wetland, 0) lc_wet, coalesce(lc_urban, 0) lc_urban,
+                                 coalesce(buildings, 0) buildings, coalesce(buildings_wui, 0) buildings_wui,
+                                 t_psp, t_osp, coalesce(hydrants, 0) hydrants
+                          FROM grid_cell""")
+
+
+def _hydro_status() -> pd.DataFrame:
+    return db.query_df("""
+        SELECT s.id, s.name, s.river, s.warn_cm, s.alarm_cm, ST_Y(s.geom) lat, ST_X(s.geom) lon,
+               o.level_cm, o.ts, o.ice, p.level_cm prev_cm
+        FROM hydro_station s
+        JOIN LATERAL (SELECT level_cm, ts, ice FROM hydro_obs WHERE station_id = s.id ORDER BY ts DESC LIMIT 1) o ON true
+        LEFT JOIN LATERAL (SELECT level_cm FROM hydro_obs WHERE station_id = s.id AND ts <= o.ts - interval '20 hours'
+                           ORDER BY ts DESC LIMIT 1) p ON true""")
+
+
+def hydro_level(r) -> tuple[int, str | None]:
+    lvl, why = 0, None
+    rise = (r.level_cm - r.prev_cm) if pd.notna(r.prev_cm) else None
+    if pd.notna(r.alarm_cm) and r.level_cm >= r.alarm_cm:
+        lvl, why = 4, f"stan alarmowy przekroczony ({r.level_cm:.0f} ≥ {r.alarm_cm:.0f} cm)"
+    elif pd.notna(r.warn_cm) and r.level_cm >= r.warn_cm:
+        lvl, why = 3, f"stan ostrzegawczy przekroczony ({r.level_cm:.0f} ≥ {r.warn_cm:.0f} cm)"
+    elif pd.notna(r.warn_cm) and r.level_cm >= 0.9 * r.warn_cm and (rise or 0) > 10:
+        lvl, why = 2, f"{r.level_cm:.0f} cm, blisko ostrzegawczego i rośnie (+{rise:.0f} cm/24 h)"
+    elif rise is not None and rise > 30:
+        lvl, why = 2, f"gwałtowny wzrost +{rise:.0f} cm/24 h"
+    elif pd.notna(r.warn_cm) and r.level_cm >= 0.8 * r.warn_cm:
+        lvl, why = 1, f"{r.level_cm:.0f} cm (80% stanu ostrzegawczego)"
+    return lvl, why
+
+
+def _active_warnings(d0: date) -> pd.DataFrame:
+    w = db.query_df("""SELECT id, source, event, level, probability, valid_from, valid_to, areas FROM hazard_warning
+                       WHERE valid_to >= %s AND valid_from < %s""", (d0, d0 + timedelta(days=HORIZON)))
+    return w
+
+
+# ------------------------------------------------------------------ indeksy zagrożeń
+def hazard_grid(d0: date | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Zwraca (cells, hz): hz = h3, day (0..3), hazard, level, score, reasons."""
+    d0 = d0 or date.today()
+    cells = _cells()
+    days = [d0 + timedelta(days=k) for k in range(HORIZON)]
+    rec: dict[tuple[str, int, str], tuple[int, list[str]]] = {}
+
+    def add(h, k, hz, lvl, why):
+        if lvl <= 0:
+            return
+        cur = rec.get((h, k, hz))
+        if cur is None:
+            rec[(h, k, hz)] = (lvl, [why])
+        else:
+            rec[(h, k, hz)] = (max(cur[0], lvl), cur[1] + [why] if why not in cur[1] else cur[1])
+
+    # pożary — model
+    rk = db.query_df("SELECT h3, date, p_fire, risk_class FROM risk_daily WHERE date BETWEEN %s AND %s AND risk_class >= 1",
+                     (days[0], days[-1]))
+    for r in rk.itertuples():
+        k = (r.date - d0).days
+        add(r.h3, k, "wildfire", int(r.risk_class),
+            f"model ryzyka: {LEVELS[int(r.risk_class)]} (P wykrycia {r.p_fire * 1e4:.0f}/10 tys. komórko-dni)")
+
+    # prognoza pogody (węzły ~0,5°) → komórki
+    fc = db.query_df("SELECT * FROM hazard_forecast WHERE date BETWEEN %s AND %s", (days[0], days[-1]))
+    if not fc.empty:
+        fc["k"] = [(d - d0).days for d in fc.date]
+        m = cells[["h3", "power_node", "lc_wet", "lc_urban", "lc_forest"]].merge(fc, left_on="power_node", right_on="node_id")
+        for r in m.itertuples():
+            g = _lvl(r.gust_max, GUST)
+            if g:
+                add(r.h3, r.k, "wind", g, f"porywy wiatru do {r.gust_max:.0f} km/h")
+            if r.wcode in (95, 96, 99):
+                add(r.h3, r.k, "wind", 3 if r.wcode != 95 else 2, "burze" + (" z gradem" if r.wcode != 95 else ""))
+            t = _lvl(r.tmax, TMAX)
+            if t:
+                add(r.h3, r.k, "heat", t, f"Tmax {r.tmax:.0f} °C")
+            c = _lvl(r.tmin, TMIN, reverse=True)
+            if c:
+                add(r.h3, r.k, "cold", c, f"Tmin {r.tmin:.0f} °C")
+            s = _lvl(r.snow, SNOW)
+            if s:
+                add(r.h3, r.k, "cold", s, f"opad śniegu {r.snow:.0f} cm")
+            if r.wcode in FREEZING:
+                add(r.h3, r.k, "cold", 2, "opady marznące (gołoledź)")
+            p = _lvl(r.precip, PRECIP)
+            if p and (r.lc_wet > 0.02 or r.lc_urban > 0.1):
+                add(r.h3, r.k, "flood", p, f"opad {r.precip:.0f} mm/dobę (podtopienia lokalne)")
+
+    # wodowskazy → komórka wodowskazu i sąsiednie (~10 km), stan bieżący utrzymany w horyzoncie
+    hs = _hydro_status()
+    valid = set(cells.h3)
+    for r in hs.itertuples():
+        lvl, why = hydro_level(r)
+        if not lvl:
+            continue
+        c0 = h3.latlng_to_cell(r.lat, r.lon, H3_GRID)
+        for c in h3.grid_disk(c0, 1):
+            if c in valid:
+                for k in range(HORIZON):
+                    add(c, k, "flood", lvl if c == c0 else max(1, lvl - 1), f"wodowskaz {r.name} ({r.river}): {why}")
+
+    # ostrzeżenia IMGW (powiaty / województwa)
+    w = _active_warnings(d0)
+    by_pow = cells.groupby("pow_id").h3.apply(list).to_dict()
+    by_woj = cells.groupby("woj_id").h3.apply(list).to_dict()
+    near_river = set()
+    for r in hs.itertuples():
+        near_river.update(h3.grid_disk(h3.latlng_to_cell(r.lat, r.lon, H3_GRID), 2))
+    for r in w.itertuples():
+        hz = warning_hazard(r.event)
+        if hz is None:
+            continue
+        lvl = warning_level(r.source, r.level, r.event)
+        vf = pd.Timestamp(r.valid_from).tz_convert("Europe/Warsaw").date()
+        vt = pd.Timestamp(r.valid_to).tz_convert("Europe/Warsaw").date()
+        ks = [k for k, d in enumerate(days) if vf <= d <= vt]
+        lab = f"ostrzeżenie IMGW: {r.event}" + (f" (st. {r.level})" if r.level and r.level > 0 else "")
+        for a in r.areas or []:
+            hs_cells = by_pow.get(a) or by_woj.get(a) or []
+            if (hz == "flood" or "susza" in r.event.lower()) and a.startswith("woj:"):
+                hs_cells = [c for c in hs_cells if c in near_river]  # wezbrania: doliny rzek
+            for c in hs_cells:
+                for k in ks:
+                    add(c, k, hz, lvl, lab)
+
+    hz = pd.DataFrame([(h, k, z, l, rs) for (h, k, z), (l, rs) in rec.items()],
+                      columns=["h3", "day", "hazard", "level", "reasons"])
+    if hz.empty:
+        hz["score"] = []
+        return cells, hz
+    # wynik do rankingu: poziom + ekspozycja (budynki; dla pożarów — budynki na styku z lasem)
+    ex = cells.set_index("h3")
+    b = np.where(hz.hazard == "wildfire", ex.buildings_wui.reindex(hz.h3).to_numpy(), ex.buildings.reindex(hz.h3).to_numpy())
+    hz["score"] = hz.level + np.clip(np.log10(1 + np.nan_to_num(b)) / 5, 0, 0.99)
+    hz["date"] = [d0 + timedelta(days=int(k)) for k in hz.day]
+    return cells, hz
+
+
+# ------------------------------------------------------------------ rekomendacje
+ACTIONS = {
+    "wildfire": ["Podwyższona gotowość JRG i OSP KSRG w rejonie; wydłużony dyżur stanowiska kierowania",
+                 "Uzgodnienie z nadleśnictwem: punkty obserwacyjne, patrole, samoloty LP w gotowości",
+                 "Sprawdzenie punktów czerpania wody i dojazdów pożarowych w kompleksach leśnych"],
+    "flood": ["Monitoring wodowskazów co godzinę; kontakt z CZK powiatu i IMGW",
+              "Przygotowanie pomp dużej wydajności, łodzi, agregatów i worków przeciwpowodziowych",
+              "Rozpoznanie wałów i miejsc podtopień z poprzednich lat"],
+    "wind": ["Przygotowanie zestawów do usuwania powalonych drzew (piły), SLRt, podnośników i agregatów",
+             "Wzmocnienie obsady stanowiska kierowania (fala zgłoszeń)",
+             "Uprzedzenie OSP KSRG o możliwym masowym dysponowaniu"],
+    "heat": ["Gotowość do pożarów traw i upraw (żniwa); zapas wody w zbiornikach",
+             "Kontrola dostępności hydrantów i punktów czerpania (susza)"],
+    "cold": ["Gotowość SLRt do zdarzeń drogowych (gołoledź); agregaty prądotwórcze na awarie zasilania",
+             "Wsparcie służb gminnych w pomocy osobom narażonym na wychłodzenie"],
+}
+# minimalny bilans sprzętu w zasięgu 30 min dla obszaru z poziomem 3+ (2: połowa, w górę)
+REQUIRE = {"wildfire": {"GCBA": 2, "GBA": 4}, "flood": {"PNP": 2, "SRw": 1}, "wind": {"PIL": 4, "SLRt": 1, "AGR": 1},
+           "heat": {"GBA": 3}, "cold": {"SLRt": 1, "AGR": 1}}
+
+
+def _equipment_reach(cells_h3: list[str]) -> pd.DataFrame:
+    """Gotowy sprzęt PSP z czasem dojazdu do najbliższej z komórek (≤ REACH_MIN)."""
+    if not cells_h3:
+        return pd.DataFrame(columns=["unit_id", "name", "type", "count", "minutes", "home"])
+    return db.query_df("""
+        SELECT u.id unit_id, u.name, e.type, e.count, min(r.minutes) minutes, h3_home.h3 home
+        FROM station_reach r JOIN ops_unit u ON u.station_id = r.station_id AND u.status = 'gotowa'
+        JOIN ops_equipment e ON e.unit_id = u.id
+        LEFT JOIN LATERAL (SELECT g.h3 FROM grid_cell g WHERE ST_Contains(g.geom, u.geom) LIMIT 1) h3_home ON true
+        WHERE r.h3 = ANY(%s) AND r.minutes <= 45
+        GROUP BY u.id, u.name, e.type, e.count, h3_home.h3""", (cells_h3,))
+
+
+def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date) -> list[dict]:
+    if hz.empty:
+        return []
+    names = {r["id"]: r["name"] for r in db.query_rows("SELECT id, name FROM admin_unit WHERE level IN ('kppsp', 'pow', 'woj', 'gmi')")}
+    gmi = cells.set_index("h3").gmi_id.to_dict()
+
+    def place(h: str) -> str:
+        return "gm. " + names.get(gmi.get(h), h).removeprefix("gmina ")
+    ex = cells.set_index("h3")
+    hz = hz.join(ex[["kppsp_id", "woj_id", "buildings", "buildings_wui", "lc_forest", "t_psp", "t_osp", "hydrants"]], on="h3")
+    water = _water_cells()
+    out = []
+    # strefy zagrożenia ≥ 2 w dowolnym dniu horyzontu
+    top = hz[hz.level >= 2]
+    lvl_map = hz.groupby(["h3", "hazard"])["level"].max()
+    for (area, hazard), g in top.groupby(["kppsp_id", "hazard"]):
+        if area is None:
+            continue
+        mx = int(g.level.max())
+        worst = g[g.level == mx]
+        first = int(worst.day.min())
+        cells_hz = sorted(set(g.h3))
+        bcol = "buildings_wui" if hazard == "wildfire" else "buildings"
+        cell_b = ex.loc[cells_hz, bcol]
+        build = int(cell_b.sum())
+        reasons = pd.Series([x for rs in worst.reasons for x in rs]).value_counts().head(4).index.tolist()
+        cent = h3.cell_to_latlng(cell_b.idxmax() if build else cells_hz[0])
+        base = {"area_id": area, "area_name": names.get(area, area), "woj": names.get(g.woj_id.iloc[0]), "woj_id": g.woj_id.iloc[0], "hazard": hazard,
+                "hazard_name": HAZARDS[hazard], "level": mx, "level_name": LEVELS[mx], "day": first,
+                "date": (d0 + timedelta(days=first)).isoformat(), "lat": round(cent[0], 4), "lon": round(cent[1], 4),
+                "cells": cells_hz[:200]}
+        n3 = int((g.groupby("h3")["level"].max() >= 3).sum())
+        evidence = {"komórki_zagrożone": len(cells_hz), "komórki_poziom_3+": n3,
+                    ("budynki_na_styku_z_lasem" if hazard == "wildfire" else "budynki_w_strefie"): build,
+                    "pierwszy_dzień_szczytu": base["date"]}
+        prio = mx * 10 + min(8, math.log10(1 + build) * 2) + min(4, len(cells_hz) / 10)
+
+        # 1. gotowość
+        if mx >= 3 or (mx == 2 and build >= 3000):
+            out.append({**base, "kind": "gotowość", "priority": round(prio, 1),
+                        "title": f"Podnieś gotowość: {HAZARDS[hazard].lower()} — {LEVELS[mx]} ({_when(first)})",
+                        "actions": ACTIONS[hazard], "reasons": reasons, "evidence": evidence, "units": []})
+
+        # 2. bilans sprzętu i propozycja przesunięcia
+        req = {t: (n if mx >= 3 else max(1, n // 2)) for t, n in REQUIRE[hazard].items()}
+        eq = _equipment_reach(cells_hz[:60])
+        near = eq[eq.minutes <= REACH_MIN]
+        have = near.groupby("type")["count"].sum().to_dict() if not near.empty else {}
+        missing = {t: n - int(have.get(t, 0)) for t, n in req.items() if have.get(t, 0) < n}
+        if missing and mx >= 2:
+            # kandydaci: jednostki 30–45 min, których remiza nie leży w strefie tego samego zagrożenia (poziom < 2)
+            cand = eq[(eq.minutes > REACH_MIN) & eq.type.isin(missing.keys())].copy()
+            cand["home_level"] = [int(lvl_map.get((h, hazard), 0)) if isinstance(h, str) else 0 for h in cand.home]
+            cand = cand[cand.home_level < 2].sort_values("minutes")
+            moves = []
+            for t, n in missing.items():
+                for r in cand[cand.type == t].head(n).itertuples():
+                    moves.append({"unit_id": r.unit_id, "unit": r.name, "type": t, "type_name": EQUIPMENT[t],
+                                  "minutes": float(r.minutes)})
+            title_eq = ", ".join(f"{t} ×{n}" for t, n in missing.items())
+            out.append({**base, "kind": "sprzęt", "priority": round(prio - 2 + len(missing), 1),
+                        "title": f"Brak w zasięgu {REACH_MIN} min: {title_eq} — {HAZARDS[hazard].lower()}",
+                        "actions": ([f"Przesuń prewencyjnie: {m['unit']} ({m['type']}, dojazd {m['minutes']:.0f} min)" for m in moves]
+                                    or ["Brak wolnego sprzętu w promieniu 45 min — zadysponowanie z odwodów wojewódzkich (KW PSP)"]),
+                        "reasons": reasons + [f"gotowe w {REACH_MIN} min: " + (", ".join(f"{t} {have.get(t, 0)}" for t in req) or "brak")],
+                        "evidence": {**evidence, "wymagane": req, "dostępne_30_min": {t: int(have.get(t, 0)) for t in req}},
+                        "units": moves})
+
+        # 3. luka pokrycia
+        gap = g.drop_duplicates("h3")
+        gap = gap[((gap.t_psp.isna()) | (gap.t_psp > 20)) & ((gap.t_osp.isna()) | (gap.t_osp > 15))]
+        if len(gap) and mx >= 2:
+            gb = int(gap[bcol].sum())
+            out.append({**base, "kind": "luka pokrycia", "priority": round(prio - 3 + min(2, len(gap) / 5), 1),
+                        "title": f"Luka pokrycia ({HAZARDS[hazard].lower()}): {len(gap)} kom. poza 20 min PSP i 15 min OSP",
+                        "actions": [f"Prewencyjne przesunięcie zastępu bliżej strefy: {place(gap.sort_values(bcol).h3.iloc[-1])}",
+                                    "Zadysponowanie OSP KSRG z gotowością w remizie (skrócenie czasu wyjazdu)"],
+                        "reasons": reasons + [f"mediana dojazdu PSP {gap.t_psp.median():.0f} min" if gap.t_psp.notna().any()
+                                              else "brak dojazdu drogowego PSP"],
+                        "evidence": {**evidence, "komórki_w_luce": len(gap), "budynki_w_luce": gb},
+                        "units": [], "cells": gap.h3.tolist()})
+
+        # 4. zaopatrzenie wodne (pożary)
+        if hazard == "wildfire" and mx >= 2:
+            dry = g.drop_duplicates("h3")
+            dry = dry[(dry.lc_forest > 0.3) & (dry.hydrants == 0) & ~dry.h3.isin(water)]
+            if len(dry):
+                out.append({**base, "kind": "woda", "priority": round(prio - 4, 1),
+                            "title": f"Zaopatrzenie wodne: {len(dry)} kom. leśnych bez hydrantów i punktów czerpania",
+                            "actions": ["Zaplanuj beczki/zbiorniki (ZBW) i miejsca czerpania z cieków",
+                                        "Zweryfikuj w terenie punkty czerpania wody nieujęte w OSM"],
+                            "reasons": reasons, "evidence": {**evidence, "komórki_bez_wody": len(dry)},
+                            "units": [], "cells": dry.h3.tolist()})
+    out = merge_regional(out, names)
+    out.sort(key=lambda r: -r["priority"])
+    for i, r in enumerate(out):
+        r["id"] = f"{d0.isoformat()}:{r['area_id']}:{r['hazard']}:{r['kind']}"
+        r["rank"] = i + 1
+    return out
+
+
+def merge_regional(recs: list[dict], names: dict, min_n: int = 3) -> list[dict]:
+    """Zagrożenie umiarkowane obejmujące wiele komend jednego województwa → jedna rekomendacja dla KW PSP
+    (ostrzeżenia regionalne inaczej zalewają listę powtórzeniami). Poziom ≥ 3 zostaje per komenda."""
+    keep, groups = [], {}
+    for r in recs:
+        if r["level"] <= 2 and r["kind"] in ("gotowość", "luka pokrycia"):
+            groups.setdefault((r["woj_id"], r["hazard"], r["kind"]), []).append(r)
+        else:
+            keep.append(r)
+    for (woj, hazard, kind), g in groups.items():
+        if len(g) < min_n:
+            keep += g
+            continue
+        g.sort(key=lambda r: -r["priority"])
+        top = g[0]
+        ev = {}
+        for r in g:
+            for k, v in r["evidence"].items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    ev[k] = ev.get(k, 0) + v
+        ev["komendy_powiatowe"] = len(g)
+        ev["pierwszy_dzień_szczytu"] = min(r["date"] for r in g)
+        areas = [r["area_name"].replace("Komenda Powiatowa Państwowej Straży Pożarnej w ", "KP ")
+                 .replace("Komenda Miejska Państwowej Straży Pożarnej w ", "KM ") for r in g]
+        what = "Podnieś gotowość" if kind == "gotowość" else "Luki pokrycia"
+        keep.append({**top, "area_id": woj, "area_name": f"KW PSP — {names.get(woj, woj)}", "regional": True,
+                     "priority": round(top["priority"] + 1, 1),
+                     "title": f"{what}: {HAZARDS[hazard].lower()} — {LEVELS[top['level']]} w {len(g)} powiatach ({_when(min(r['day'] for r in g))})",
+                     "actions": top["actions"] + ([f"Komendy: {', '.join(areas[:8])}" + (" …" if len(areas) > 8 else "")]),
+                     "evidence": ev, "cells": sorted({c for r in g for c in r["cells"]})[:400],
+                     "sub_areas": [r["area_id"] for r in g]})
+    return keep
+
+
+def _water_cells() -> set[str]:
+    try:
+        pts = db.query_df("SELECT ST_Y(geom) lat, ST_X(geom) lon FROM ops_point WHERE kind = 'woda'")
+    except Exception:  # noqa: BLE001 — brak tabeli przed pierwszym przebiegiem OSM
+        return set()
+    out = set()
+    for a, b in zip(pts.lat, pts.lon):
+        out.update(h3.grid_disk(h3.latlng_to_cell(a, b, H3_GRID), 0))
+    return out
+
+
+def _when(k: int) -> str:
+    return ["dziś", "jutro", "za 2 dni", "za 3 dni"][k] if k < 4 else f"za {k} dni"
+
+
+# ------------------------------------------------------------------ zapis
+DDL = """
+CREATE TABLE IF NOT EXISTS hazard_cell (h3 text, date date, hazard text, level smallint, score real, reasons text[],
+  PRIMARY KEY (h3, date, hazard));
+CREATE INDEX IF NOT EXISTS hazard_cell_date ON hazard_cell (date);
+CREATE TABLE IF NOT EXISTS delta_reco (id text PRIMARY KEY, issued date, created_at timestamptz DEFAULT now(),
+  rank int, priority real, kind text, hazard text, level smallint, area_id text, payload jsonb);
+"""
+
+
+def run(d0: date | None = None) -> dict:
+    d0 = d0 or date.today()
+    db.execute(DDL)
+    cells, hz = hazard_grid(d0)
+    db.execute("DELETE FROM hazard_cell WHERE date >= %s OR date < %s", (d0, d0 - timedelta(days=14)))
+    if not hz.empty:
+        db.copy_df(hz.assign(reasons=["{" + ",".join(json.dumps(x, ensure_ascii=False) for x in rs) + "}" for rs in hz.reasons],
+                             score=hz.score.round(3)),
+                   "hazard_cell", ["h3", "date", "hazard", "level", "score", "reasons"])
+    recs = recommend(cells, hz, d0)
+    db.execute("DELETE FROM delta_reco WHERE issued = %s", (d0,))
+    for r in recs:
+        db.execute("""INSERT INTO delta_reco (id, issued, rank, priority, kind, hazard, level, area_id, payload)
+                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING""",
+                   (r["id"], d0, r["rank"], r["priority"], r["kind"], r["hazard"], r["level"], r["area_id"],
+                    json.dumps(r, ensure_ascii=False)))
+    summ = hz.groupby(["day", "hazard"])["level"].agg(lambda s: f"max {s.max()}, ≥2: {(s >= 2).sum()}").to_dict() if len(hz) else {}
+    log.info("Delta %s: %d komórko-zagrożeń, %d rekomendacji; %s", d0, len(hz), len(recs), summ)
+    db.log_job("delta", len(recs))
+    return {"cells": len(hz), "recommendations": len(recs), "issued": d0.isoformat(),
+            "generated_at": datetime.now(timezone.utc).isoformat()}
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    print(run())
