@@ -187,6 +187,7 @@ function ObjectPanel({ sel, kind, onClose, onFocus }: { sel: NonNullable<Sel>; k
       <button className="link" onClick={onClose}>← lista zagrożonych</button>
       <div className="eyebrow">{kind?.sector} · {kind?.label}</div>
       <h2>{o?.name || sel.name || sel.props?.n || kind?.label}</h2>
+      {!o && !miss && <p className="small muted">wczytywanie…</p>}
       {miss && !o && (
         <>
           {sel.props && <table className="table small kv"><tbody>
