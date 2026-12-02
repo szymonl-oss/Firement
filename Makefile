@@ -2,7 +2,7 @@
 PY ?= .venv/bin/python
 RUN = cd backend && ../$(PY) -m
 
-.PHONY: up down setup reference fires weather enrich burned model skill incidents links delta delta-eval report static backfill update api web test
+.PHONY: up down setup reference fires weather enrich burned model skill incidents links infra delta delta-eval report static backfill update api web test
 
 up:            ## baza + API + worker + frontend w kontenerach
 	docker compose up -d --build
@@ -57,11 +57,15 @@ links:
 delta:         ## Delta: graf drogowy, hydranty i punkty wody (OSM), strefy zalewowe ISOK, czasy dojazdu, rejestr przykładowy, zagrożenia 72 h, rekomendacje
 	$(RUN) pozoga.ingest.osm_ops
 	$(RUN) pozoga.ingest.isok
+	$(RUN) pozoga.ingest.infra
 	$(RUN) pozoga.delta.coverage
 	$(RUN) pozoga.delta.resources
 	$(RUN) pozoga.ingest.hazards
 	$(RUN) pozoga.ingest.nowcast
 	$(RUN) pozoga.delta.engine all
+
+infra:         ## infrastruktura techniczna z OSM (energetyka, gaz, woda, drogi, kolej, szpitale…) + ISOK i dojazdy (~8 min)
+	$(RUN) pozoga.ingest.infra
 
 delta-eval:    ## Delta: archiwum (IMGW hydro, prognozy, ERA5), odtworzenie powodzi IX 2024 i backtest progów (~15 min)
 	$(RUN) pozoga.ingest.hazards_archive all

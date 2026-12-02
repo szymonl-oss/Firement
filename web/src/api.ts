@@ -26,7 +26,21 @@ function fetchJson(url: string): Promise<any> {
   return cache.get(url)!;
 }
 
+/** Musi odpowiadać infra_bucket() w backend/pozoga/export_static.py. */
+export function infraBucket(id: string): number {
+  let h = 0;
+  for (const ch of id) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+  return h % 16;
+}
+
 async function staticGet(path: string): Promise<any> {
+  const iobj = path.match(/^\/api\/infra\/object\/(.+)$/);
+  if (iobj) {  // szczegóły obiektów infrastruktury: shardy rodzaj__hash (export_static.export_infra)
+    const id = decodeURIComponent(iobj[1]);
+    const shard = await fetchJson(`/data/infra/object/${id.split(":")[1]}__${infraBucket(id)}.json`);
+    if (!shard[id]) throw new Error(NOT_IN_DEMO);
+    return shard[id];
+  }
   const dcell = path.match(/^\/api\/delta\/cell\/([0-9a-f]+)(?:\?scenario=([\w@-]+))?$/);
   if (dcell) {  // szczegóły komórek Delta: shardy H3 r3 (export_static.export_delta)
     const shard = await fetchJson(`/data/delta/cell/${cellToParent(dcell[1], 3)}${dcell[2] ? "__scenario-" + dcell[2] : ""}.json`);
@@ -44,7 +58,8 @@ async function staticGet(path: string): Promise<any> {
     const idx: any[] = await fetchJson("/data/search_index.json");
     const hits = idx.filter((r) => (r.label || "").toLowerCase().includes(q));
     const units = hits.filter((r) => r.type === "admin_unit").sort((a, b) => a.label.length - b.label.length).slice(0, 15);
-    return [...units, ...hits.filter((r) => r.type === "fire_station").slice(0, 10)];
+    return [...units, ...hits.filter((r) => r.type === "fire_station").slice(0, 10),
+      ...hits.filter((r) => r.type === "infra").sort((a, b) => a.label.length - b.label.length).slice(0, 10)];
   }
   return fetchJson(staticPath(path));
 }

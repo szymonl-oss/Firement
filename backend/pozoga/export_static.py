@@ -171,6 +171,78 @@ def export_replays(ex: "Exporter", meta: dict) -> None:
         log.info("Odtworzenie %s: %d wydań; razem %d plików, %.1f MB", rp["id"], len(rp["days"]), ex.n, ex.bytes / 1e6)
 
 
+INFRA_BUCKETS = 16     # szczegóły obiektów: infra/object/{rodzaj}__{hash % 16}.json
+
+
+def infra_bucket(oid: str) -> int:
+    """Musi odpowiadać infraBucket() w web/src/api.ts (ASCII id)."""
+    h = 0
+    for ch in oid:
+        h = (h * 31 + ord(ch)) & 0xFFFFFFFF
+    return h % INFRA_BUCKETS
+
+
+def export_infra(ex: "Exporter") -> None:
+    """Infrastruktura: meta, ekspozycja, warstwy (punkty i linie scalone) każdego rodzaju oraz szczegóły obiektów
+    o krytyczności 3 (bez mostów drogowych) i wskazanych w rekomendacjach Delta / na liście zagrożonych."""
+    meta = ex.save("/api/infra/meta")
+    if meta is None:
+        log.warning("Infrastruktura: brak danych — pomijam")
+        return
+    hot = ex.save("/api/infra/exposure") or []
+    for k in meta["kinds"]:
+        if k["count"]:
+            ex.save(f"/api/infra/{'lines' if k['geom'] == 'line' else 'points'}?kind={k['id']}")
+    line_kinds = [k["id"] for k in meta["kinds"] if k["geom"] == "line"]
+    ids = [r["id"] for r in db.query_rows("""SELECT id FROM infra WHERE crit >= 3 AND kind <> ALL(%s)
+                                             AND kind <> 'most_drogowy' ORDER BY id""", (line_kinds,))]
+    ids += [r["id"] for r in db.query_rows("""SELECT DISTINCT x->>'id' id FROM delta_reco,
+                                              jsonb_array_elements(payload->'infra') x WHERE kind = 'infrastruktura'""")]
+    ids += [h["id"] for h in hot]
+    shards: dict[str, dict] = {}
+    for oid in dict.fromkeys(ids):
+        d = ex.fetch(f"/api/infra/object/{oid}")
+        if d is not None:
+            shards.setdefault(f"{oid.split(':')[1]}__{infra_bucket(oid)}", {})[oid] = d
+    for key, v in shards.items():
+        ex.write(f"infra/object/{key}.json", v)
+    log.info("Infrastruktura: %d obiektów ze szczegółami; razem %d plików, %.1f MB",
+             sum(map(len, shards.values())), ex.n, ex.bytes / 1e6)
+
+
+def infra_search_rows() -> list[dict]:
+    from .api.infra import SEARCH_KINDS
+    from .ingest.infra import KINDS
+    try:
+        rows = db.query_rows("""SELECT 'infra' AS type, id, name AS label, kind AS sub, round(lat::numeric, 5) lat,
+                                       round(lon::numeric, 5) lon FROM infra
+                                WHERE name IS NOT NULL AND crit >= 3 AND kind = ANY(%s) ORDER BY id""", (list(SEARCH_KINDS),))
+    except Exception:  # noqa: BLE001
+        return []
+    for r in rows:
+        r["sub"] = KINDS[r["sub"]][0].lower()
+        r["lat"], r["lon"] = float(r["lat"]), float(r["lon"])
+    return rows
+
+
+def _clear(d: Path) -> None:
+    if d.exists():
+        for f in sorted(d.rglob("*"), reverse=True):
+            f.unlink() if f.is_file() else f.rmdir()
+
+
+def run_infra(out: Path = OUT_DEFAULT) -> None:
+    """Tylko infrastruktura: python -m pozoga.export_static infra"""
+    _clear(out / "infra")
+    ex = Exporter(out)
+    export_infra(ex)
+    p = out / "search_index.json"
+    if p.exists():  # dopisz obiekty infrastruktury do istniejącego indeksu wyszukiwarki
+        idx = [r for r in json.loads(p.read_text(encoding="utf-8")) if r.get("type") != "infra"]
+        ex.write("search_index.json", idx + infra_search_rows())
+    log.info("GOTOWE (infrastruktura): %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+
 def run_delta(out: Path = OUT_DEFAULT) -> None:
     """Tylko część Delta (bez pełnego eksportu): python -m pozoga.export_static delta"""
     d = out / "delta"
@@ -271,8 +343,9 @@ def run(out: Path = OUT_DEFAULT) -> None:
         idx += db.query_rows("""SELECT 'fire_station' AS type, id::text, name AS label, kind AS sub,
                                        round(ST_Y(geom)::numeric, 5) lat, round(ST_X(geom)::numeric, 5) lon
                                 FROM fire_station WHERE id = ANY(%s)""", ([int(s) for s in linked["fire_station"]],))
-    ex.write("search_index.json", idx)
+    ex.write("search_index.json", idx + infra_search_rows())
     export_delta(ex)
+    export_infra(ex)
     log.info("GOTOWE: %d plików, %.1f MB w %s", ex.n, ex.bytes / 1e6, out)
 
 
@@ -281,5 +354,7 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["delta"]:
         run_delta(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["infra"]:
+        run_infra(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:
         run(Path(args[0]) if args else OUT_DEFAULT)

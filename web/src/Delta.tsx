@@ -19,7 +19,7 @@ const STATUS_RGB: Record<string, [number, number, number]> = {
   "gotowa": [10, 172, 35], "w akcji": [220, 60, 61], "ograniczona": [251, 179, 21], "wyłączona": [120, 120, 120] };
 const REC_STATUS = ["nowa", "przyjęta", "odrzucona", "zrealizowana"];
 const LIST_LIMIT = 60;
-const KIND_LABEL: Record<string, string> = { "gotowość": "gotowość", "sprzęt": "sprzęt / przesunięcie", "luka pokrycia": "luka pokrycia", "woda": "zaopatrzenie wodne" };
+const KIND_LABEL: Record<string, string> = { "gotowość": "gotowość", "sprzęt": "sprzęt / przesunięcie", "luka pokrycia": "luka pokrycia", "woda": "zaopatrzenie wodne", "infrastruktura": "ochrona infrastruktury" };
 
 type Unit = [string, string, string, boolean, string, number, number, Record<string, number>];
 type Sel = { type: "cell"; id: string } | { type: "unit"; id: string } | { type: "rec"; id: string } | null;
@@ -425,6 +425,17 @@ function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean; onClic
       {open && (
         <div className="rec-body" onClick={(e) => e.stopPropagation()}>
           <StatusEditor r={r} onSaved={onStatus} />
+          {r.infra?.length > 0 && (
+            <>
+              <h4>Obiekty w strefie ({r.infra.length})</h4>
+              <ul className="small infra-list">
+                {r.infra.map((o: any) => (
+                  <li key={o.id}><a href={`#/infra?obj=${encodeURIComponent(o.id)}`}>{o.name || o.label}</a>
+                    <span className="muted"> · {o.label}{o.crit >= 3 ? " · krytyczność 3" : ""}</span></li>
+                ))}
+              </ul>
+            </>
+          )}
           <h4>Działania</h4>
           <ul>{r.actions.map((a: string) => <li key={a}>{a}</li>)}</ul>
           {r.units?.length > 0 && (
@@ -488,6 +499,23 @@ function CellView({ h3, scenario, onClose, onUnit }: { h3: string; scenario: str
               </tr>
             ))}
           </tbody></table>
+          {d.infra && (Object.keys(d.infra.counts).length > 0 || d.infra.lines.length > 0) && (
+            <>
+              <h4>Infrastruktura w komórce</h4>
+              {d.infra.objects.length > 0 && (
+                <ul className="small infra-list">
+                  {d.infra.objects.map((o: any) => (
+                    <li key={o.id}><a href={`#/infra?obj=${encodeURIComponent(o.id)}`}>{o.name || o.label}</a>
+                      <span className="muted"> · {o.label}{o.isok >= 2 ? " · strefa ISOK Q 1%" : ""}</span></li>
+                  ))}
+                </ul>
+              )}
+              <p className="small muted">
+                {Object.entries(d.infra.counts).map(([k, n]) => `${k}: ${n}`).join(" · ")}
+                {d.infra.lines.length > 0 && <><br />{d.infra.lines.map((l: any) => `${l.label}: ${fmt(l.km)} km${l.km_q1 ? ` (${fmt(l.km_q1)} km w Q 1%)` : ""}`).join(" · ")}</>}
+              </p>
+            </>
+          )}
         </>
       )}
     </div>

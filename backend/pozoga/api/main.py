@@ -322,6 +322,10 @@ def ontology_object(otype: str, oid: str):
     raise HTTPException(404, f"Nieznany typ obiektu {otype}")
 
 
+from .infra import SEARCH_KINDS as INFRA_SEARCH_KINDS  # noqa: E402
+from ..ingest.infra import KINDS as INFRA_KINDS  # noqa: E402
+
+
 @app.get("/api/search")
 def search(q: str = Query(min_length=2)):
     like = f"%{q}%"
@@ -330,7 +334,15 @@ def search(q: str = Query(min_length=2)):
                              FROM admin_unit WHERE name ILIKE %s ORDER BY length(name) LIMIT 15""", (like,))
     st = db.query_rows("""SELECT 'fire_station' AS type, id::text, name AS label, kind AS sub, ST_Y(geom) lat, ST_X(geom) lon
                           FROM fire_station WHERE name ILIKE %s LIMIT 10""", (like,))
-    return units + st
+    try:
+        inf = db.query_rows(f"""SELECT 'infra' AS type, id, name AS label, kind AS sub, lat, lon FROM infra
+                                WHERE name ILIKE %s AND kind = ANY(%s) AND crit >= 3
+                                ORDER BY length(name) LIMIT 10""", (like, list(INFRA_SEARCH_KINDS)))
+    except Exception:  # noqa: BLE001 — brak tabeli infra
+        inf = []
+    for r in inf:
+        r["sub"] = INFRA_KINDS[r["sub"]][0].lower()
+    return units + st + inf
 
 
 # ------------------------------------------------------------------ analityka
@@ -415,10 +427,12 @@ def alerts(day: date | None = None):
 
 # ------------------------------------------------------------------ warstwa operacyjna
 from .delta import router as delta_router  # noqa: E402
+from .infra import router as infra_router  # noqa: E402
 from .ops import router as ops_router  # noqa: E402
 
 app.include_router(ops_router)
 app.include_router(delta_router)
+app.include_router(infra_router)
 
 
 # ------------------------------------------------------------------ frontend (build produkcyjny)

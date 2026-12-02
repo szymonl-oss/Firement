@@ -84,7 +84,24 @@ def cell(h3: str, scenario: str | None = None):
                              WHERE r.h3 = %s ORDER BY r.minutes LIMIT 8""", (h3,))
     for r in rows:
         r["date"] = r["date"].isoformat()
-    return {"cell": g[0], "hazards": rows, "nearest_psp": reach}
+    return {"cell": g[0], "hazards": rows, "nearest_psp": reach, "infra": _cell_infra(h3)}
+
+
+def _cell_infra(h3: str) -> dict:
+    """Infrastruktura w komórce: obiekty (krytyczność ≥ 2 imiennie, reszta zliczona) i km linii."""
+    from ..ingest.infra import KINDS
+    try:
+        pts = db.query_rows("""SELECT id, kind, name, crit, isok FROM infra WHERE h3 = %s AND length_km IS NULL
+                               ORDER BY crit DESC, isok DESC, name LIMIT 400""", (h3,))
+        ln = db.query_rows("""SELECT i.kind, round(sum(c.km)::numeric, 1) km, round(sum(c.km_q1)::numeric, 1) km_q1
+                              FROM infra_line_cell c JOIN infra i USING (id) WHERE c.h3 = %s GROUP BY 1 ORDER BY 2 DESC""", (h3,))
+    except Exception:  # noqa: BLE001 — brak tabel infra
+        return {"objects": [], "counts": {}, "lines": []}
+    counts: dict[str, int] = {}
+    for p in pts:
+        counts[KINDS[p["kind"]][0]] = counts.get(KINDS[p["kind"]][0], 0) + 1
+    return {"objects": [{**p, "label": KINDS[p["kind"]][0]} for p in pts if p["crit"] >= 2][:25], "counts": counts,
+            "lines": [{"label": KINDS[r["kind"]][0], "km": float(r["km"]), "km_q1": float(r["km_q1"] or 0)} for r in ln]}
 
 
 @router.get("/recommendations")

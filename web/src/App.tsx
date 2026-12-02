@@ -3,6 +3,7 @@ import MapView, { Layers, Selection } from "./MapView";
 import ObjectPanel from "./ObjectPanel";
 import Analytics from "./Analytics";
 import Delta from "./Delta";
+import Infra from "./Infra";
 import { ReportView } from "./Ops";
 import { get, STATIC, fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "./api";
 
@@ -17,7 +18,7 @@ export default function App() {
   const [meta, setMeta] = useState<any>(null);
   const [day, setDay] = useState("");  // ustawiany z /api/meta (default_day)
   const [windowDays, setWindowDays] = useState(7);
-  const [view, setView] = useState<"map" | "analytics" | "delta">(() => (location.hash.startsWith("#/delta") ? "delta" : "map"));
+  const [view, setView] = useState<"map" | "analytics" | "delta" | "infra">(() => (location.hash.startsWith("#/delta") ? "delta" : location.hash.startsWith("#/infra") ? "infra" : "map"));
   const [selection, setSelection] = useState<Selection>(null);
   const [scenario, setScenario] = useState<any>(null);
   const [burned, setBurned] = useState<any>(null);
@@ -37,6 +38,8 @@ export default function App() {
       const h = decodeURIComponent(location.hash);
       const rep = h.match(/^#\/raport\/(.+)$/), inc = h.match(/^#\/incident\/(\d+)$/);
       setReport(rep ? rep[1] : null);
+      if (h.startsWith("#/infra")) setView("infra");
+      else if (h.startsWith("#/delta")) setView("delta");
       if (inc) {
         setSelection({ type: "incident", id: inc[1] }); setView("map");
         get(`/api/ontology/incident/${inc[1]}`).then((d) => {
@@ -85,9 +88,10 @@ export default function App() {
         <nav className="tabs">
           <button className={view === "map" ? "on" : ""} onClick={() => setView("map")}>Mapa operacyjna</button>
           <button className={view === "delta" ? "on" : ""} onClick={() => setView("delta")} title="Wszystkie zagrożenia, siły i środki, rekomendacje na 72 h">Delta</button>
+          <button className={view === "infra" ? "on" : ""} onClick={() => setView("infra")} title="Techniczny podgląd Polski: energetyka, gaz, woda, drogi, kolej, szpitale…">Infrastruktura</button>
           <button className={view === "analytics" ? "on" : ""} onClick={() => setView("analytics")}>Analityka</button>
         </nav>
-        <Search onPick={(r) => { setSelection({ type: r.type, id: r.id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 }); setView("map"); }} />
+        <Search onPick={(r) => { if (r.type === "infra") { location.hash = `#/infra?obj=${encodeURIComponent(r.id)}`; setView("infra"); return; } setSelection({ type: r.type, id: r.id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 }); setView("map"); }} />
         <div className="presets">
           {PRESETS.map((p) => (
             <button key={p.label} onClick={() => { setDay(p.day || meta?.default_day || new Date().toISOString().slice(0, 10)); setWindowDays(p.window); if (p.focus) setFocus(p.focus); setView("map"); }}>{p.label}</button>
@@ -199,6 +203,8 @@ export default function App() {
           </>
         ) : view === "delta" ? (
           <Delta />
+        ) : view === "infra" ? (
+          <Infra />
         ) : (
           <Analytics onSelectRegion={(id) => { setSelection({ type: "admin_unit", id }); setView("map"); }} />
         )}
@@ -232,7 +238,7 @@ function Search({ onPick }: { onPick: (r: any) => void }) {
   }, [q]);
   return (
     <div className="search">
-      <input placeholder="Szukaj: gmina, nadleśnictwo, komenda PSP, remiza…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input placeholder="Szukaj: gmina, nadleśnictwo, komenda PSP, remiza, szpital, zapora…" value={q} onChange={(e) => setQ(e.target.value)} />
       {res.length > 0 && (
         <ul>
           {res.map((r) => (

@@ -30,7 +30,7 @@ import pandas as pd
 
 from .. import db
 from ..config import H3_GRID
-from . import optimize
+from . import infra_exposure, optimize
 from . import scenarios as sc
 from .resources import EQUIPMENT, NEEDS
 
@@ -402,6 +402,7 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
                             "reasons": reasons, "evidence": {**evidence, "komórki_bez_wody": len(dry)},
                             "units": [], "cells": dry.h3.tolist()})
     out += _equipment_moves(deficits, cand_all, equip_recs, ex)
+    out += infra_exposure.recommendations(hz, d0, names, ex)
     out = merge_regional(out, names)
     out.sort(key=lambda r: -r["priority"])
     for i, r in enumerate(out):

@@ -27,6 +27,7 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | API | FastAPI, ok. 25 endpointów: ryzyko, incydenty, wykrycia, alerty, wyszukiwarka, statystyki | `api/main.py` |
 | UI | React + MapLibre + deck.gl: heksagony ryzyka, incydenty, wykrycia, remizy, EFFIS WMS, panel obiektu, analityka | `web/src/` |
 | **Delta** | Wspólny obraz sytuacji i rekomendacje wyprzedzające (72 h) dla pięciu zagrożeń: pożary, powodzie i podtopienia, wichury i burze, upał i susza, mróz, śnieg i oblodzenie. Rejestr sił i środków, czasy dojazdu po grafie drogowym, bilans sprzętu z propozycjami przesunięć, briefing (szablon lub opcjonalnie model językowy), scenariusze ćwiczebne | `delta/`, `web/src/Delta.tsx` |
+| **Infrastruktura** | Techniczny podgląd Polski z OSM: 38 rodzajów obiektów w 9 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, ratownictwo i zdrowie, obiekty wrażliwe, łączność), krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
 | Raport | Wnioski z danych generowane z bazy | `pozoga/report.py` → [`reports/raport_polska.md`](reports/raport_polska.md) |
 
 ## Najważniejsze wyniki
@@ -196,6 +197,55 @@ API: `/api/delta/nowcast/meta` (godziny, przebieg, rekomendacje), `/api/delta/no
 
 API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydro|units|points|briefing`, każdy z opcjonalnym `?scenario=` (ćwiczenie albo wydanie odtworzenia `powodz2024@2024-09-13`). Do tego `/api/delta/floodzones`, `/api/delta/eval?scenario=powodz2024`, `/api/delta/journal` i `/api/delta/recommendations/{id}/log`. Zapis (`PUT/DELETE /units/{id}`, `POST /units/{id}/status`, `POST /units/import`, `POST /recommendations/{id}/status`, `POST /run`) jest blokowany przez `POZOGA_READ_ONLY=1`.
 
+## Infrastruktura: techniczny podgląd Polski
+
+Widok **Infrastruktura** pokazuje obiekty infrastruktury technicznej i krytycznej z OpenStreetMap (254 tys. obiektów, ~110 tys. km linii) i łączy je z zagrożeniami Delty. `ingest/infra.py` filtruje plik `poland-latest.osm.pbf` (pyosmium, ~5 min), klasyfikuje obiekty, nadaje krytyczność i dla każdego liczy:
+* komórkę H3, gminę, powiat i komendę PSP;
+* klasę strefy zalewowej ISOK (punkty) albo km w strefie Q 1% i Q 10% (linie próbkowane co 100 m);
+* czas dojazdu najbliższej jednostki PSP (ten sam graf drogowy co Delta).
+
+| Sektor | Rodzaje (stan OSM z 29.11.2026) |
+|---|---|
+| energetyka | elektrownie 4 542, stacje ≥ 110 kV 2 316, linie ≥ 110 kV 42 390 km, turbiny wiatrowe 5 870 |
+| paliwa i gaz | gazociągi 6 470 km, ropociągi i paliwociągi 1 141 km, tłocznie i stacje redukcyjne 739, rafinerie i bazy paliw 46, stacje paliw 8 626 |
+| woda | SUW i ujęcia 1 193, oczyszczalnie 2 001, wieże ciśnień 1 122, przepompownie 1 989, zapory 1 115, jazy 5 735, wały 3 061 km, zbiorniki retencyjne 729, jeziora ≥ 1 km² 567 |
+| drogi | autostrady 4 005 km, ekspresowe 7 295 km, krajowe (trunk) 1 933 km, główne 15 718 km, mosty i wiadukty 11 266, tunele 860, węzły 1 834 |
+| kolej | linie 29 625 km, stacje i przystanki 3 438, mosty i wiadukty 3 905 |
+| lotniska i porty | lotniska 262, porty 90 |
+| ratownictwo i zdrowie | szpitale 1 016, stacje pogotowia 434, policja 2 050 |
+| obiekty wrażliwe | DPS i domy opieki 1 020, szkoły 16 658, przedszkola 10 323 |
+| łączność | maszty i wieże 12 011, węzły telekomunikacyjne i centra danych 100 |
+
+Długości dróg liczone są po jezdniach, więc droga dwujezdniowa liczy się podwójnie. W polskim OSM drogi ekspresowe dwujezdniowe mają zwykle `highway=motorway`; autostradę od ekspresówki odróżnia numer (A… / S…).
+
+**Krytyczność 1–3** to reguła, nie urzędowa kategoria. Wartość 3 dostają:
+* elektrownie ≥ 50 MW lub konwencjonalne/wodne, stacje i linie ≥ 220 kV;
+* szpitale, DPS, SUW, zapory, bazy paliw;
+* lotniska z kodem IATA, mosty na autostradach i drogach ekspresowych.
+
+**Integracja z Deltą** (`delta/infra_exposure.py`):
+* Dla każdej komendy PSP i zagrożenia ≥ wysokie liczą się tylko obiekty, na które dane zagrożenie realnie działa: wichura → linie i stacje WN, maszty, szpitale; mróz → energetyka, gaz, woda; powódź → wszystko, ale tylko w strefie zalewowej ISOK Q 1%.
+* Rekomendacja **„ochrona infrastruktury”** powstaje przy ≥ 1 obiekcie o krytyczności 3, ≥ 3 o krytyczności 2 albo ≥ 10 km istotnych linii. Zawiera listę obiektów z linkami do widoku Infrastruktura i działania dla właściwych operatorów (PSE/OSD, GDDKiA, PKP PLK, wod-kan, Wody Polskie, szpitale, DPS).
+* Priorytet jest niższy niż „gotowość” danego poziomu, więc lista nie jest zalewana.
+* Panel komórki Delta pokazuje infrastrukturę w komórce.
+
+**W UI:**
+* warstwy wg sektorów i rodzajów; obiekty gęste (szkoły, stacje paliw, maszty) widać od powiększenia 8;
+* filtry „tylko w strefie Q 1%” i „tylko w strefie zagrożenia Delta”;
+* zakładka **Podatność** (tabela: razem / Q 1% / Q 10% / zagrożone 72 h);
+* lista zagrożonych obiektów krytycznych;
+* panel obiektu z atrybutami OSM, strefą ISOK, dojazdem PSP, zagrożeniami 72 h i najbliższymi jednostkami.
+
+Linie są do podglądu scalane (`ST_LineMerge` ciągłych odcinków o tej samej nazwie, krytyczności i napięciu), a kliknięcie otwiera najbliższy odcinek OSM (`/api/infra/nearest`). W demo statycznym szczegóły są dostępne dla obiektów o krytyczności 3 (bez mostów drogowych) i obiektów z rekomendacji.
+
+**Uruchomienie:** `make infra` (także w `make delta`). API: `/api/infra/meta`, `/points?kind=`, `/lines?kind=`, `/object/{id}`, `/nearest?kind=&lat=&lon=`, `/exposure`.
+
+Ograniczenia:
+* To dane społecznościowe, **nie urzędowy wykaz infrastruktury krytycznej** (wykaz RCB jest niejawny).
+* Kompletność zależy od kategorii. Sieć drogowa, kolejowa, linie WN, szpitale i zapory są prawie pełne. Wały, przepompownie, maszty i rurociągi są niepełne: część jest w OSM nieoznaczona albo celowo nieujawniona.
+* Brak sieci SN/nn, wodociągowej i ciepłowniczej.
+* Krytyczność nie uwzględnia zależności między obiektami (np. szpital zasilany z konkretnej stacji).
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -222,6 +272,7 @@ API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydr
 | IMGW-PIB: archiwum dobowe hydro (`codz_*.zip`) | stany wód do odtworzenia powodzi IX 2024 | jak wyżej |
 | Open-Meteo Forecast API, `icon_seamless` (DWD ICON-D2 / ICON-EU) | godzinowy nowcast 0–12 h: porywy, opad, CAPE, potencjał wyładowań, kod pogody | CC BY 4.0 (dane DWD); darmowe API tylko niekomercyjnie |
 | Open-Meteo Historical (ERA5) | reanaliza do backtestu progów Delta | CC BY 4.0, Copernicus ERA5 |
+| OpenStreetMap (Infrastruktura) | energetyka, paliwa i gaz, woda (SUW, oczyszczalnie, zapory, jazy, wały, zbiorniki), drogi, kolej, lotniska, porty, szpitale, DPS, szkoły, łączność | ODbL, © współtwórcy OpenStreetMap |
 | OpenStreetMap (Delta) | graf drogowy do czasów dojazdu, hydranty, punkty czerpania wody, lądowiska | ODbL, © współtwórcy OpenStreetMap |
 
 ## Architektura
