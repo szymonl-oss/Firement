@@ -109,7 +109,7 @@ export default function Infra() {
       <aside className="delta-right">
         {sel ? <ObjectPanel sel={sel} kind={byId[sel.kind]} onClose={() => setSel(null)}
           onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 13 })} /> : (
-          <HotList rows={hot} onPick={(h) => { setSel({ id: h.id, kind: h.kind }); setFocus({ lat: h.lat, lon: h.lon, zoom: 12 }); }} />
+          <HotList rows={hot} onPick={(h) => setSel({ id: h.id, kind: h.kind, name: h.name })} />
         )}
       </aside>
     </div>
@@ -263,39 +263,53 @@ function InfraMap({ kinds, on, data, onlyQ1, onlyHot, hotIds, sel, focus, onSele
     if (!html) { el.style.display = "none"; return; }
     el.innerHTML = html; el.style.display = "block"; el.style.left = `${info.x + 12}px`; el.style.top = `${info.y + 12}px`;
   };
-  const layers = useMemo(() => {
-    const L: any[] = [];
-    const ids = Object.keys(kinds).filter((k) => on.has(k) && data[k]);
-    // linie pod punktami; drogi najniżej
-    const lineIds = ids.filter((k) => kinds[k].geom === "line").sort((a, b) => (kinds[a].sector === "drogi" ? -1 : 0) - (kinds[b].sector === "drogi" ? -1 : 0));
-    for (const k of lineIds) {
-      if (k === "droga_glowna" && zoom < 7) continue;
-      const kd = kinds[k];
+  // dane warstw niezależne od powiększenia i zaznaczenia — inaczej deck.gl przelicza geometrię przy każdym ruchu
+  const dense = zoom >= 8;
+  const lineData = useMemo(() => {
+    const out: Record<string, any> = {};
+    for (const k of Object.keys(kinds)) {
+      if (kinds[k].geom !== "line" || !on.has(k) || !data[k]) continue;
       let feats = data[k].features || [];
       if (onlyQ1) feats = feats.filter((f: any) => f.properties.q);
       if (onlyHot) feats = [];                       // zagrożenia liczone dla obiektów punktowych
-      const rgb = hexToRgb(SECTOR_COLOR[kd.sector], k === "droga_glowna" ? 140 : 220);
-      L.push(new GeoJsonLayer({
-        id: `l-${k}`, data: { type: "FeatureCollection", features: feats } as any, stroked: true, filled: false, pickable: true,
-        lineWidthUnits: "pixels",
-        getLineWidth: (f: any) => (LINE_WIDTH[k] ?? 1.2) * (k === "linia_wn" && f.properties.c >= 3 ? 1.7 : 1) * (zoom >= 10 ? 1.5 : 1),
-        getLineColor: (f: any) => (sel?.id === f.properties.id ? [255, 255, 255, 255] : rgb),
-        updateTriggers: { getLineColor: [sel?.id], getLineWidth: [zoom] },
-        onClick: (i: any) => i.object && onSelect({ id: i.object.properties.id, kind: k, props: i.object.properties, at: i.coordinate }),
-        onHover: (i: any) => tip(i.object ? `<b>${i.object.properties.n || kd.label}</b><br/>${kd.label}` +
-          (i.object.properties.v ? ` · ${i.object.properties.v.split(";").map((x: string) => Math.round(+x / 1000) + " kV").join("/")}` : "") +
-          `<br/>odcinek ${i.object.properties.km} km` + (i.object.properties.q ? " · przecina strefę zalewową ISOK Q 1%" : "") : null, i),
-      }));
+      out[k] = { type: "FeatureCollection", features: feats };
     }
+    return out;
+  }, [kinds, on, data, onlyQ1, onlyHot]);
+  const ptsData = useMemo(() => {
     const pts: any[] = [];
-    for (const k of ids.filter((k) => kinds[k].geom === "point")) {
-      if (DENSE.has(k) && zoom < 8) continue;
+    for (const k of Object.keys(kinds)) {
+      if (kinds[k].geom !== "point" || !on.has(k) || !data[k] || (DENSE.has(k) && !dense)) continue;
       for (const r of data[k].rows || []) {
         if (onlyQ1 && !(r[5] >= 2)) continue;
         if (onlyHot && !hotIds.has(r[0])) continue;
         pts.push({ id: r[0], kind: k, lon: r[1], lat: r[2], name: r[3], crit: r[4], isok: r[5] });
       }
     }
+    return pts;
+  }, [kinds, on, data, onlyQ1, onlyHot, hotIds, dense]);
+  const layers = useMemo(() => {
+    const L: any[] = [];
+    const ids = Object.keys(lineData);
+    // linie pod punktami; drogi najniżej
+    const lineIds = ids.filter((k) => kinds[k].geom === "line").sort((a, b) => (kinds[a].sector === "drogi" ? -1 : 0) - (kinds[b].sector === "drogi" ? -1 : 0));
+    for (const k of lineIds) {
+      if (k === "droga_glowna" && zoom < 7) continue;
+      const kd = kinds[k];
+      const rgb = hexToRgb(SECTOR_COLOR[kd.sector], k === "droga_glowna" ? 140 : 220);
+      L.push(new GeoJsonLayer({
+        id: `l-${k}`, data: lineData[k], stroked: true, filled: false, pickable: true,
+        lineWidthUnits: "pixels",
+        getLineWidth: (f: any) => (LINE_WIDTH[k] ?? 1.2) * (k === "linia_wn" && f.properties.c >= 3 ? 1.7 : 1) * (zoom >= 10 ? 1.5 : 1),
+        getLineColor: (f: any) => (sel?.id === f.properties.id ? [255, 255, 255, 255] : rgb),
+        updateTriggers: { getLineColor: [sel?.id], getLineWidth: [zoom >= 10] },
+        onClick: (i: any) => i.object && onSelect({ id: i.object.properties.id, kind: k, props: i.object.properties, at: i.coordinate }),
+        onHover: (i: any) => tip(i.object ? `<b>${i.object.properties.n || kd.label}</b><br/>${kd.label}` +
+          (i.object.properties.v ? ` · ${i.object.properties.v.split(";").map((x: string) => Math.round(+x / 1000) + " kV").join("/")}` : "") +
+          `<br/>odcinek ${i.object.properties.km} km` + (i.object.properties.q ? " · przecina strefę zalewową ISOK Q 1%" : "") : null, i),
+      }));
+    }
+    const pts = ptsData;
     if (pts.length) {
       L.push(new ScatterplotLayer({
         id: "pts", data: pts, getPosition: (d: any) => [d.lon, d.lat], radiusUnits: "pixels", pickable: true,
@@ -303,14 +317,14 @@ function InfraMap({ kinds, on, data, onlyQ1, onlyHot, hotIds, sel, focus, onSele
         stroked: zoom >= 6.5 || !!sel, lineWidthUnits: "pixels", getLineWidth: (d: any) => (sel?.id === d.id ? 3 : 1),
         getFillColor: (d: any) => hexToRgb(SECTOR_COLOR[kinds[d.kind].sector], 235),
         getLineColor: (d: any) => (sel?.id === d.id ? [255, 255, 255, 255] : [17, 19, 23, 255]),
-        updateTriggers: { getLineColor: [sel?.id], getLineWidth: [sel?.id], getRadius: [Math.round(zoom * 2)] },
+        updateTriggers: { getLineColor: [sel?.id], getLineWidth: [sel?.id], getRadius: [zoom < 6.5 ? 0 : zoom < 8 ? 1 : zoom >= 10 ? 3 : 2] },
         onClick: (i: any) => i.object && onSelect({ id: i.object.id, kind: i.object.kind, name: i.object.name }),
         onHover: (i: any) => tip(i.object ? `<b>${i.object.name || kinds[i.object.kind].label}</b><br/>${kinds[i.object.kind].label}` +
           `<br/>krytyczność ${i.object.crit}` + (i.object.isok >= 2 ? " · w strefie zalewowej ISOK" : "") : null, i),
       }));
     }
     return L;
-  }, [kinds, on, data, onlyQ1, onlyHot, hotIds, sel, zoom]);
+  }, [kinds, lineData, ptsData, sel, zoom]);
   useEffect(() => { overlay.current?.setProps({ layers }); }, [layers]);
   return (
     <div className="map-wrap">
