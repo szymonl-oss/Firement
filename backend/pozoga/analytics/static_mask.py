@@ -52,12 +52,14 @@ def build() -> int:
     df = pd.DataFrame(rows.values())
     df = df.merge(g[["years", "months", "detections"]], left_on="h3_r8", right_index=True, how="left")
     df["wkt"] = [cell_wkt(c) for c in df.h3_r8]
-    db.execute("TRUNCATE static_source")
+    db.execute("DELETE FROM static_source WHERE source = 'auto'")  # komórki dodane przez analityka zostają
     db.upsert_df(df, "static_source", key=["h3_r8"], columns=["h3_r8", "years", "months", "detections", "reason", "wkt"],
                  geom_sql={"geom": "ST_GeomFromText(wkt, 4326)"})
     db.execute("UPDATE hotspot SET is_static = false")
     db.execute("""UPDATE hotspot h SET is_static = true
                   WHERE h.firms_type = 2 OR EXISTS (SELECT 1 FROM static_source s WHERE s.h3_r8 = h.h3_r8)""")
+    from ..ops.feedback import apply_mask_feedback
+    apply_mask_feedback()
     n_static = int(db.query_df("SELECT count(*) n FROM hotspot WHERE is_static")["n"].iloc[0])
     log.info("Maska statyczna: %d komórek r8, %d hotspotów odfiltrowanych", len(df), n_static)
     db.log_job("static_mask", len(df))

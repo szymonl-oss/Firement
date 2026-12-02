@@ -145,8 +145,9 @@ def build() -> Path:
     # 9. Model
     model = json.loads((OUT / "model_metrics.json").read_text()) if (OUT / "model_metrics.json").exists() else None
     if model:
-        m = pd.DataFrame(model["metrics"])
-        fig, ax = plt.subplots(figsize=(7, 2.6))
+        m = pd.DataFrame([x for x in model["metrics"] if "bez kalibracji" not in x["model"] or "poprzednia" in x["model"]])
+        m["model"] = m.model.str.replace(r" \(.*\)", "", regex=True).str.replace(", skalibrowany", " (skalibrowany)")
+        fig, ax = plt.subplots(figsize=(7, 2.9))
         ax.barh(m.model[::-1], m.capture_top10pct[::-1] * 100, color=C["blue"], height=0.55)
         for i, v in enumerate(m.capture_top10pct[::-1] * 100):
             ax.text(v + 1, i, f"{v:.0f}%", va="center", fontsize=8, color=C["ink"])
@@ -157,6 +158,49 @@ def build() -> Path:
         fig.tight_layout()
         fig.savefig(FIG / "model.png", dpi=160)
         plt.close(fig)
+        sk = pd.DataFrame(model.get("lead_skill", []))
+        if not sk.empty:
+            fig, ax = plt.subplots(figsize=(7, 3))
+            obs = sk[(sk.lead == 0) & sk.source.str.startswith("pogoda")]
+            if not obs.empty:
+                ax.axhline(obs.capture_top10pct.iloc[0] * 100, color=C["ink2"], linestyle="--", linewidth=1)
+                ax.text(7, obs.capture_top10pct.iloc[0] * 100 + 1, "pogoda obserwowana", ha="right", fontsize=8, color=C["ink2"])
+            for src, col, lab in (("prognoza", C["uprawy"], "prognoza Open-Meteo (archiwum)"),
+                                  ("persystencja", C["ink2"], "persystencja pogody")):
+                g = sk[(sk.lead > 0) & sk.source.str.startswith(src)]
+                if not g.empty:
+                    ax.plot(g.lead, g.capture_top10pct * 100, marker="o", markersize=4, color=col, linewidth=2, label=lab)
+            g = sk[(sk.lead > 0) & sk.source.str.startswith("prognoza")]
+            if not g.empty and "capture_top10pct_observed_same_rows" in g:
+                ax.plot(g.lead, g.capture_top10pct_observed_same_rows * 100, color=C["static"], linewidth=1.5, linestyle=":",
+                        label="te same dni, pogoda obserwowana")
+            _style(ax, "Prognoza na 1–7 dni: pożary w top 10% komórko-dni [%]")
+            ax.set_xlabel("wyprzedzenie [dni]", fontsize=8, color=C["ink2"])
+            ax.set_ylim(0, 70)
+            ax.legend(frameon=False, fontsize=8, loc="lower left")
+            fig.tight_layout()
+            fig.savefig(FIG / "prognoza_wyprzedzenie.png", dpi=160)
+            plt.close(fig)
+
+    # 10. Walidacja z GUS i spalenizny Sentinel-2
+    from .analytics import validation
+    try:
+        val = validation.summary()
+    except Exception:  # noqa: BLE001 — brak tabeli GUS
+        val = {"available": False}
+    if val.get("available"):
+        fo = pd.DataFrame(val["groups"]["forest"]["national"])
+        fig, ax = plt.subplots(figsize=(7, 2.8))
+        ax.plot(fo.year, fo.gus_n / fo.gus_n.mean() * 100, color=C["blue"], linewidth=2, marker="o", markersize=3, label="GUS (PSP/LP)")
+        ax.plot(fo.year, fo.sat_n / fo.sat_n.mean() * 100, color=C["uprawy"], linewidth=2, marker="o", markersize=3, label="satelita (Pożoga)")
+        ax.axhline(100, color=C["axis"], linewidth=1, linestyle="--")
+        _style(ax, "Pożary lasów: indeks liczby zdarzeń (średnia 2012–2025 = 100)")
+        ax.legend(frameon=False, fontsize=8)
+        fig.tight_layout()
+        fig.savefig(FIG / "walidacja_gus.png", dpi=160)
+        plt.close(fig)
+    burned = q("""SELECT b.status, b.burned_ha_low, b.burned_ha, i.area_ha, i.landcover FROM burned_area b
+                  JOIN incident i ON i.id = b.incident_id""")
 
     # ---------------------------------------------------------------- Markdown
     P = lambda v, d=0: f"{v * 100:.{d}f}%".replace(".", ",")  # noqa: E731
@@ -202,6 +246,14 @@ def build() -> Path:
             f"ROC-AUC {N(lg['roc_auc'], 3)} vs {N(fwi['roc_auc'], 3)}. W 10% komórko-dni o najwyższym wyniku mieści się "
             f"{P(lg['capture_top10pct'])} pożarów (sam FWI: {P(fwi['capture_top10pct'])}). Najsilniejsze cechy to wilgotność powietrza, "
             "historia pożarów komórki w danym sezonie i FFMC: **pożary w Polsce wracają w te same miejsca**.")
+    if val.get("available"):
+        gf, go = val["groups"]["forest"], val["groups"]["open"]
+        lines.append(
+            f"9. **Satelita widzi ułamek pożarów, ale dobrze oddaje lata.** Wobec statystyki GUS (dane PSP i LP, 2012–2025) "
+            f"z orbity widać {P(gf['detect_ratio'], 1)} pożarów lasów i {P(go['detect_ratio'], 1)} pożarów upraw, łąk i nieużytków. "
+            f"Korelacja rang lat to jednak {N(gf['rho_years'], 2)} (lasy) i {N(go['rho_years'], 2)} (tereny otwarte): lata złe "
+            "według PSP są złe także z orbity. Według GUS wyładowania odpowiadają za "
+            f"{P(val['forest_causes'].get('lightning', 0), 1)} pożarów lasów, a podpalenia za {P(val['forest_causes'].get('arson', 0))}.")
     lines += ["", "![Sezonowość](fig/sezonowosc.png)", "",
               "_Źródła statyczne też mają letni szczyt, bo latem jest mniej chmur i satelita częściej widzi te same kominy. "
               "Nie mają jednak szczytu marcowo-kwietniowego, a pożary roślinności mają: to sygnatura wypalania traw._", "", "![Incydenty wg lat](fig/incydenty_lata.png)", ""]
@@ -220,6 +272,33 @@ def build() -> Path:
             "",
         ]
 
+    if val.get("available"):
+        gf, go = val["groups"]["forest"], val["groups"]["open"]
+        lines += ["## Wiarygodność: satelita a statystyka oficjalna (GUS)", "", "![Walidacja](fig/walidacja_gus.png)", "",
+                  "| Grupa | pożary GUS | incydenty satelitarne | wykrywalność | korelacja rang lat | korelacja w województwach (lata) | między województwami |",
+                  "|---|---:|---:|---:|---:|---:|---:|"]
+        lines += [f"| {g['label']} | {N(g['gus_n'])} | {N(g['sat_n'])} | {P(g['detect_ratio'], 1)} | {N(g['rho_years'], 2)} | "
+                  f"{N(g['rho_within_woj'], 2)} | {N(g['rho_between_woj'], 2)} |" for g in (gf, go)]
+        best = sorted(gf["by_woj"], key=lambda r: -r["ratio"])
+        lines += ["", f"Wykrywalność pożarów lasów jest najwyższa w województwach {', '.join(r['name'] for r in best[:3])} "
+                  f"(duże, szybkie pożary borów), a najniższa w {', '.join(r['name'] for r in best[-3:])}. "
+                  f"Ślad satelitarny jest {N(gf['area_ratio'], 1)}× większy od powierzchni z GUS, bo piksel VIIRS (375 m) zawyża mały pożar. "
+                  "Wniosek: platforma nie zastępuje ewidencji PSP, ale jest wiarygodnym wskaźnikiem *zmienności* zagrożenia "
+                  "i wykrywa duże zdarzenia w czasie bliskim rzeczywistemu.", ""]
+    if not burned.empty:
+        ok = burned[burned.status == "ok"]
+        lines += ["## Spalona powierzchnia z Sentinel-2 (dNBR)", "",
+                  f"Dla {N(len(burned))} incydentów ≥ 100 ha od 2017 r. platforma liczy różnicowy wskaźnik spalenizny (dNBR) z mozaik "
+                  f"bezchmurnych scen Sentinel-2 przed i po pożarze. Wynik wiarygodny ma {N(len(ok))} incydentów, "
+                  f"{N((burned.status == 'uncertain_cropland').sum())} leży na terenie rolniczym (żniwa i orka też obniżają NBR), "
+                  f"{N(burned.status.isin(['cloudy', 'no_scenes']).sum())} nie ma bezchmurnych scen.", "",
+                  "| Teren | incydenty | ślad VIIRS [ha] | spalone dNBR ≥ 0,10 [ha] | stosunek |", "|---|---:|---:|---:|---:|"]
+        for lc, g in ok.groupby("landcover"):
+            if len(g) >= 3:
+                lines.append(f"| {lc} | {len(g)} | {N(g.area_ha.sum())} | {N(g.burned_ha_low.sum())} | {N(g.burned_ha_low.sum() / g.area_ha.sum(), 2)} |")
+        lines += ["", "Na Biebrzy (IV 2020) dNBR daje ok. 4 tys. ha spalenizny (2,3 tys. ha o ciężkości co najmniej umiarkowanej) "
+                  "przy oficjalnych ~5,5 tys. ha: część pożaru torfowiskowego pod wodą i trzciną daje słaby sygnał NBR.", ""]
+
     lines += ["## Regiony", "", "| Województwo | incydenty 2012+ | na 100 km² | ślad [ha] |", "|---|---:|---:|---:|"]
     lines += [f"| {r.name} | {N(r.n)} | {N(r.per100, 2)} | {N(r.ha)} |" for r in reg.itertuples()]
     lines += ["", "**Nadleśnictwa z największą liczbą incydentów w lesie (2012+):** "
@@ -235,12 +314,35 @@ def build() -> Path:
                   "| Model | ROC-AUC | PR-AUC | pożary w top 5% | w top 10% |", "|---|---:|---:|---:|---:|"]
         lines += [f"| {m['model']} | {N(m['roc_auc'], 3)} | {N(m['pr_auc'], 4)} | {P(m['capture_top5pct'], 1)} | {P(m['capture_top10pct'], 1)} |"
                   for m in model["metrics"]]
+        unc = model.get("mean_predicted_valid_uncalibrated")
         lines += ["",
                   f"Etykieta: ≥ 1 wykrycie roślinne VIIRS-SNPP w komórce H3 (~36 km²) danego dnia. Trening {model['train_years'][0]}–"
-                  f"{model['train_years'][1]}, walidacja {model['valid_years'][0]}–{model['valid_years'][1]}. "
-                  f"Kalibracja: średnia prognoza na walidacji {N(model.get('mean_predicted_valid', 0) * 1e4, 2)} vs obserwowana częstość "
-                  f"{N(model.get('observed_rate_valid', 0) * 1e4, 2)} na 10 tys. komórko-dni. Model zawyża poziom, bo lata walidacyjne "
-                  "były spokojniejsze niż średnia treningowa; ranking (który komórki są groźniejsze) jest stabilny.", ""]
+                  f"{model['train_years'][1]}, kalibracja izotoniczna {'–'.join(map(str, model.get('calib_years', [])))}, test "
+                  f"{model['valid_years'][0]}–{model['valid_years'][1]}. Model v2 dodaje strukturę drzewostanów z Banku Danych o Lasach, "
+                  "wilgotność gleby i opad z reanalizy MERRA-2 (NASA POWER), NDVI z MODIS oraz czas od ostatniego pożaru w komórce. "
+                  "Wszystkie te cechy są brane z opóźnieniem ≥ 8 dni, więc nadają się do prognozy na tydzień naprzód.", "",
+                  f"**Kalibracja.** Średnia prognoza na teście: {N(model.get('mean_predicted_valid', 0) * 1e4, 2)} wobec obserwowanej częstości "
+                  f"{N(model.get('observed_rate_valid', 0) * 1e4, 2)} na 10 tys. komórko-dni"
+                  + (f" (przed kalibracją {N(unc * 1e4, 2)}, czyli {N(unc / model['observed_rate_valid'], 1)}× za dużo: lata testowe były "
+                     "spokojniejsze niż średnia treningowa)." if unc else "."), "",
+                  "**Co dały nowe cechy?** Niewiele w ROC-AUC (ranking v1 i v2 jest podobny), więcej w najwyższym przedziale ryzyka "
+                  "(top 5% komórko-dni). Najważniejszy zysk v2 to poprawnie skalibrowane prawdopodobieństwa i cechy znane z wyprzedzeniem.", ""]
+        if (FIG / "prognoza_wyprzedzenie.png").exists() and model.get("lead_skill"):
+            sk = {(r["lead"], r["source"][:8]): r for r in model["lead_skill"]}
+            arch = [r for r in model["lead_skill"] if r["lead"] > 0 and r["source"].startswith("prognoza")]
+            lines += ["### Prognoza na 1–7 dni", "", "![Wyprzedzenie](fig/prognoza_wyprzedzenie.png)", "",
+                      "Ten sam model, ta sama pogoda wolnozmienna; zmienia się tylko pogoda dnia docelowego: obserwowana (górna granica), "
+                      "z archiwalnych przebiegów prognoz Open-Meteo albo z dnia wydania (persystencja, dolna granica).", ""]
+            if arch:
+                a1, a7 = arch[0], arch[-1]
+                lines += [f"Z prawdziwą prognozą pogody model łapie {P(a1['capture_top10pct'])} pożarów w top 10% przy wyprzedzeniu "
+                          f"{a1['lead']} dnia i {P(a7['capture_top10pct'])} przy {a7['lead']} dniach (te same dni z pogodą obserwowaną: "
+                          f"{P(a1['capture_top10pct_observed_same_rows'])}). Archiwum prognoz obejmuje wiosnę 2024–2025 "
+                          f"(pokrycie {P(a1.get('coverage', 0))} wierszy testowych sezonu III–X).", ""]
+            p1 = sk.get((1, "persyste"))
+            p7 = sk.get((7, "persyste"))
+            if p1 and p7:
+                lines += [f"Persystencja pogody traci szybko: {P(p1['capture_top10pct'])} przy 1 dniu, {P(p7['capture_top10pct'])} przy 7 dniach.", ""]
 
     lines += [
         "## Ograniczenia",

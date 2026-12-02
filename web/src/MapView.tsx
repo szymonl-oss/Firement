@@ -13,9 +13,9 @@ export type Selection = { type: string; id: string; lat?: number; lon?: number }
 
 const STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 
-export default function MapView({ day, windowDays, layers, selection, onSelect, scenario, focus }: {
+export default function MapView({ day, windowDays, layers, selection, onSelect, scenario, focus, burned }: {
   day: string; windowDays: number; layers: Layers; selection: Selection; onSelect: (s: Selection) => void;
-  scenario: any | null; focus: { lat: number; lon: number; zoom?: number } | null;
+  scenario: any | null; burned?: any | null; focus: { lat: number; lon: number; zoom?: number } | null;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
@@ -153,6 +153,10 @@ export default function MapView({ day, windowDays, layers, selection, onSelect, 
       L.push(new GeoJsonLayer({ id: "hull", data: hull, filled: true, stroked: true,
         getFillColor: [255, 197, 138, 60], getLineColor: [255, 197, 138, 255], lineWidthMinPixels: 2 }));
     }
+    if (burned) {
+      L.push(new GeoJsonLayer({ id: "burned", data: { type: "Feature", geometry: burned, properties: {} } as any, filled: true, stroked: true,
+        getFillColor: [226, 77, 139, 90], getLineColor: [226, 77, 139, 255], lineWidthMinPixels: 1.5 }));
+    }
     if (scenario) {
       L.push(new GeoJsonLayer({ id: "scenario", data: scenario, filled: true, stroked: true,
         getFillColor: (f: any) => [236, 70, 71, f.properties.hours <= 1 ? 70 : f.properties.hours <= 3 ? 45 : 25],
@@ -173,7 +177,7 @@ export default function MapView({ day, windowDays, layers, selection, onSelect, 
       }));
     }
     return L;
-  }, [layers, risk, incidents, hotspots, staticSrc, stations, bounds, weather, hull, scenario, selection]);
+  }, [layers, risk, incidents, hotspots, staticSrc, stations, bounds, weather, hull, scenario, burned, selection]);
 
   useEffect(() => { overlay.current?.setProps({ layers: deckLayers }); }, [deckLayers]);
 

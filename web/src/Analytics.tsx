@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { get, fmt, pct } from "./api";
 import { BarChart, HBar, LineChart } from "./charts";
+import { BurnedCard, ValidationCard } from "./Ops";
 
 const MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 const DOW = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"];
@@ -67,15 +68,18 @@ export default function Analytics({ onSelectRegion }: { onSelectRegion: (id: str
           <h3>Nadleśnictwa z największą liczbą incydentów leśnych</h3>
           <HBar rows={nadl.slice().sort((a, b) => b.forest - a.forest)} label="name" value="forest" color="#0aac23" />
         </div>
+        <ValidationCard />
+        <BurnedCard />
         {model && (
           <div className="card wide">
             <h3>Model ryzyka — walidacja na latach {model.valid_years.join("–")} (dane niewidziane w treningu)</h3>
             <table className="table">
-              <thead><tr><th>Model</th><th>ROC-AUC</th><th>PR-AUC</th><th>Pożary w top 5% komórko-dni</th><th>w top 10%</th></tr></thead>
+              <thead><tr><th>Model</th><th>ROC-AUC</th><th>PR-AUC</th><th>Pożary w top 5% komórko-dni</th><th>w top 10%</th><th title="Błąd kwadratowy prawdopodobieństwa; niższy = lepiej skalibrowany">Brier ×10⁴</th></tr></thead>
               <tbody>
                 {model.metrics.map((m: any) => (
                   <tr key={m.model}><td>{m.model}</td><td>{fmt(m.roc_auc, 3)}</td><td>{fmt(m.pr_auc, 4)}</td>
-                    <td>{pct(m.capture_top5pct, 1)}</td><td>{pct(m.capture_top10pct, 1)}</td></tr>
+                    <td>{pct(m.capture_top5pct, 1)}</td><td>{pct(m.capture_top10pct, 1)}</td>
+                    <td>{m.brier != null ? fmt(m.brier * 1e4, 3) : "—"}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -86,11 +90,23 @@ export default function Analytics({ onSelectRegion }: { onSelectRegion: (id: str
                   label="k" value="v" color="#338ced" format={(v) => pct(v, 1)} />
               </div>
               <div>
-                <h4>Kalibracja (decyle prognozy)</h4>
-                <LineChart data={model.calibration_deciles.map((c: any) => ({ ...c, p: c.p_mean * 100, y: c.y_rate * 100, b: c.bin + 1 }))}
-                  x="b" series={[{ key: "p", label: "prognoza %", color: "#f28c3e" }, { key: "y", label: "obserwacja %", color: "#338ced" }]} />
+                <h4>Kalibracja: prognoza a obserwacja (decyle, na 10 000 komórko-dni)</h4>
+                <LineChart data={model.calibration_deciles.map((c: any, k: number) => ({
+                  b: c.bin + 1, p: c.p_mean * 1e4, y: c.y_rate * 1e4,
+                  r: (model.calibration_deciles_uncalibrated?.[k]?.p_mean ?? NaN) * 1e4 }))}
+                  x="b" series={[
+                    { key: "y", label: "obserwacja", color: "#338ced" },
+                    { key: "p", label: "model skalibrowany", color: "#f28c3e" },
+                    ...(model.calibration_deciles_uncalibrated ? [{ key: "r", label: "przed kalibracją", color: "#9c9c9c" }] : []),
+                  ]} />
+                {model.mean_predicted_valid_uncalibrated && (
+                  <p className="muted small">Średnia prognoza {fmt(model.mean_predicted_valid * 1e4, 2)} vs obserwowana częstość {fmt(model.observed_rate_valid * 1e4, 2)} na
+                    10 000 komórko-dni (przed kalibracją {fmt(model.mean_predicted_valid_uncalibrated * 1e4, 2)}, czyli {fmt(model.mean_predicted_valid_uncalibrated / model.observed_rate_valid, 1)}×).
+                    Kalibracja izotoniczna na latach {model.calib_years?.join("–")}.</p>
+                )}
               </div>
             </div>
+            {model.lead_skill && <LeadSkill rows={model.lead_skill} />}
           </div>
         )}
       </div>
@@ -98,7 +114,40 @@ export default function Analytics({ onSelectRegion }: { onSelectRegion: (id: str
   );
 }
 
+function LeadSkill({ rows }: { rows: any[] }) {
+  const obs = rows.find((r) => r.lead === 0 && r.source.startsWith("pogoda"));
+  const fwi = rows.find((r) => r.lead === 0 && r.source.startsWith("sam FWI"));
+  const by = (src: string) => Object.fromEntries(rows.filter((r) => r.lead > 0 && r.source.startsWith(src)).map((r) => [r.lead, r]));
+  const arch = by("prognoza"), pers = by("persystencja");
+  const hasArch = Object.keys(arch).length > 0;
+  const data = [1, 2, 3, 4, 5, 6, 7].map((l) => ({ l: `+${l} d`,
+    a: arch[l] ? arch[l].capture_top10pct * 100 : NaN, ao: arch[l] ? arch[l].capture_top10pct_observed_same_rows * 100 : NaN,
+    p: pers[l] ? pers[l].capture_top10pct * 100 : NaN }));
+  return (
+    <div>
+      <h4>Prognoza na 1–7 dni: odsetek pożarów w 10% komórko-dni o najwyższym ryzyku (sezony III–X {""}2024–2025)</h4>
+      <LineChart data={data} x="l" height={190}
+        refLines={[...(obs ? [{ y: obs.capture_top10pct * 100, label: "pogoda obserwowana" }] : []),
+          ...(fwi ? [{ y: fwi.capture_top10pct * 100, label: "sam FWI" }] : [])]}
+        series={[
+          ...(hasArch ? [{ key: "a", label: "prognoza Open-Meteo (archiwum przebiegów)", color: "#f28c3e" },
+            { key: "ao", label: "te same dni z pogodą obserwowaną", color: "#9887ef" }] : []),
+          { key: "p", label: "persystencja (pogoda z dnia wydania)", color: "#9c9c9c" }]} />
+      <p className="muted small">
+        Cechy wolnozmienne (wilgotność gleby z MERRA-2, NDVI, czas od ostatniego pożaru) mają opóźnienie co najmniej 8 dni, więc są znane
+        w dniu wydania prognozy; zmienia się tylko pogoda. Pogoda obserwowana to górna granica (prognoza doskonała), persystencja to dolna.
+        {hasArch ? " Archiwum prognoz obejmuje wiosnę (III–V), czyli szczyt sezonu; porównanie z pogodą obserwowaną liczone na tych samych dniach."
+          : " Ocena na archiwalnych prognozach Open-Meteo jest w przygotowaniu."}
+      </p>
+    </div>
+  );
+}
+
 const FEATURE_PL: Record<string, string> = {
+  gwettop: "wilgotność gleby (wierzchnia)", gwetroot: "wilgotność gleby (strefa korzeni)", gwettop_anom: "anomalia wilg. gleby",
+  prec30_power: "opad 30 dni (MERRA-2)", t2m_max_anom: "anomalia temp. maks.", ndvi: "NDVI (zieloność)", ndvi_anom: "anomalia NDVI",
+  days_since_fire: "dni od ostatniego pożaru", fire_days_365: "dni z pożarem w roku", bdl_pine: "sosna (BDL)",
+  bdl_conif: "iglaste (BDL)", bdl_young: "młode iglaste (BDL)", bdl_dry_site: "siedliska suche (BDL)", bdl_age: "wiek drzewostanu (BDL)",
   hist_rate_season: "historia pożarów (sezon)", hist_rate: "historia pożarów", doy_sin: "pora roku (sin)",
   doy_cos: "pora roku (cos)", lc_crop: "udział upraw", lc_grass: "udział traw/nieużytków", lc_forest: "udział drzew",
   lc_wetland: "udział mokradeł", lc_urban: "udział zabudowy", lc_water: "udział wód", ffmc: "FFMC (wilg. ściółki)",

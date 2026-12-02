@@ -13,7 +13,8 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from . import db
 from .analytics import incidents, static_mask
-from .ingest import danger_ibl, firms, landcover, weather
+from .ingest import danger_ibl, firms, landcover, ndvi, power, weather
+from .ops import alerts
 from .model import predict
 from .ontology import links
 
@@ -35,10 +36,12 @@ def fires_job():
     year = date.today().year
     _safe("incidents", incidents.build, [year])
     _safe("links", links.build, year)
+    _safe("alerts", alerts.run)
 
 
 def weather_job():
     _safe("weather_forecast", weather.update_forecast)
+    _safe("power", power.update)
     _safe("predict", predict.predict, date.today() - timedelta(days=30), None)
     _safe("enrich", incidents.enrich, date.today().year)
 
@@ -57,6 +60,9 @@ def main():
     s.add_job(fires_job, "interval", minutes=30, id="fires")
     s.add_job(weather_job, "interval", hours=3, id="weather")
     s.add_job(lambda: _safe("ibl_danger", danger_ibl.update), "cron", hour="8,13", minute=15, id="ibl")
+    # nowe kompozyty NDVI (MODIS, co 16 dni) — cecha modelu v2
+    s.add_job(lambda: _safe("ndvi", lambda: ndvi.update((date.today() - timedelta(days=60)).isoformat())),
+              "cron", day_of_week="mon", hour=4, id="ndvi")
     log.info("Harmonogram uruchomiony")
     s.start()
 

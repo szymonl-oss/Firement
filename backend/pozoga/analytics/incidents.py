@@ -66,7 +66,7 @@ def build(years: list[int]) -> int:
             SELECT id, source, acq_ts, lat, lon, frp, h3_r6,
                    COALESCE(lc_forest,0) lc_forest, COALESCE(lc_grass,0) lc_grass, COALESCE(lc_crop,0) lc_crop,
                    COALESCE(lc_wetland,0) lc_wetland, COALESCE(lc_urban,0) lc_urban
-            FROM hotspot WHERE NOT is_static AND acq_date BETWEEN %s AND %s""",
+            FROM hotspot WHERE NOT is_static AND NOT excluded AND acq_date BETWEEN %s AND %s""",
                          (date(year, 1, 1), date(year, 12, 31)))
         if hs.empty:
             continue
@@ -116,6 +116,8 @@ def build(years: list[int]) -> int:
                 ELSE 'niski' END
             WHERE extract(year FROM start_ts) = %s""", (year,))
         enrich(year)
+        from ..ops.feedback import apply_incident_feedback
+        apply_incident_feedback(year)
         log.info("Incydenty %d: %d (z %d hotspotów)", year, len(agg), len(hs))
         total += len(agg)
     db.execute("UPDATE incident SET is_active = (end_ts >= now() - interval '36 hours')")

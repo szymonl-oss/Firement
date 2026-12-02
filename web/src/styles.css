@@ -138,3 +138,60 @@ h4 { font-size: 12px; color: var(--text-secondary); margin: 12px 0 6px; font-wei
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .maplibregl-ctrl-attrib { background: rgba(17,19,23,.8) !important; color: var(--text-secondary); }
 .maplibregl-ctrl-attrib a { color: var(--text-secondary) !important; }
+
+/* ---- operacje: uwagi analityka, Sentinel-2, alerty ---- */
+.stat-row.three { grid-template-columns: repeat(3, 1fr); }
+.stat-row.four { grid-template-columns: repeat(4, 1fr); margin: 10px 0 14px; }
+.fb-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.fb-options button, .fb-form button, .sub-row button, section > button { border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; background: transparent; color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 12px; }
+.fb-options button.on { background: #2a2e35; color: var(--text-primary); border-color: var(--text-secondary); }
+.fb-form { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.fb-form textarea, .fb-form input, .fb-form select, label select { background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 12.5px; }
+.fb-form textarea { min-height: 56px; resize: vertical; }
+button.primary { background: #f28c3e !important; color: #111317 !important; border-color: #f28c3e !important; font-weight: 600; }
+button.primary:disabled { opacity: .5; }
+button.link { background: none; border: 0; color: #8cb8ff; cursor: pointer; padding: 0 0 0 8px; font: inherit; font-size: 12px; }
+.fb-hist { list-style: none; padding: 0; margin: 10px 0 0; font-size: 12.5px; }
+.fb-hist li { padding: 6px 0; border-top: 1px solid var(--line); }
+.fb-hist li.revoked { opacity: .45; text-decoration: line-through; }
+.sub-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.sevbar { display: flex; gap: 2px; height: 10px; margin: 10px 0 6px; }
+.sevbar span { border-radius: 2px; min-width: 2px; }
+.table.small { font-size: 12px; margin-top: 10px; }
+.table tr.clickable { cursor: pointer; }
+.table tr.clickable:hover td { background: var(--surface-2); }
+
+/* ---- raport jednostki (jasny, do druku) ---- */
+.report { min-height: 100vh; background: #f4f4f2; color: #1d1f23; overflow: auto; height: 100vh; }
+.report-bar { position: sticky; top: 0; display: flex; gap: 8px; padding: 10px 24px; background: #fff; border-bottom: 1px solid #ddd; z-index: 2; }
+.report-bar button { border: 1px solid #ccc; background: #fff; border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
+.report article { max-width: 980px; margin: 24px auto 60px; background: #fff; padding: 36px 44px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.report h1 { margin: 4px 0 2px; font-size: 26px; }
+.report h2 { font-size: 14px; margin: 22px 0 8px; color: #1d1f23; }
+.report .eyebrow { color: #a8481c; }
+.report .muted { color: #5d6066; }
+.report .summary p { font-size: 14.5px; line-height: 1.6; }
+.report .kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1px; background: #ddd; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; margin: 14px 0; }
+.report .kpi-grid div { background: #fff; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.report .kpi-grid b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.report .kpi-grid span { font-size: 11.5px; color: #5d6066; }
+.report-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
+.report .table th, .report .table td { border-bottom: 1px solid #e3e3e3; }
+.report .table th { color: #5d6066; }
+.report .tick, .report text { fill: #5d6066; }
+.report .grid line, .report line.grid { stroke: #e6e6e6; }
+.report .legend { color: #5d6066; }
+.report .list { color: #1d1f23; }
+.report footer { margin-top: 26px; border-top: 1px solid #e3e3e3; padding-top: 10px; line-height: 1.6; }
+.report .sw i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 3px 0 6px; }
+@media print {
+  .no-print { display: none !important; }
+  .report { background: #fff; height: auto; overflow: visible; }
+  .report article { box-shadow: none; margin: 0; padding: 0; max-width: none; }
+  .report section, .report .report-grid > section { break-inside: avoid; }
+  @page { size: A4; margin: 14mm; }
+}
+@media (max-width: 760px) { .report-grid, .two-col { grid-template-columns: 1fr; } .report .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+.report .chart .grid { stroke: #e6e6e6; }
+.report .chart .axis { stroke: #b5b5b5; }
+.report .tooltip { color: #1d1f23; }

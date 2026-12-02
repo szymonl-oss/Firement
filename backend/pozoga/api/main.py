@@ -413,6 +413,12 @@ def alerts(day: date | None = None):
     return out
 
 
+# ------------------------------------------------------------------ warstwa operacyjna
+from .ops import router as ops_router  # noqa: E402
+
+app.include_router(ops_router)
+
+
 # ------------------------------------------------------------------ frontend (build produkcyjny)
 if WEB_DIST.exists():
     app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")

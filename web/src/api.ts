@@ -50,6 +50,20 @@ export async function get<T = any>(path: string): Promise<T> {
   return r.json();
 }
 
+async function send(method: string, path: string, body?: any): Promise<any> {
+  if (STATIC) throw new Error("wersja demonstracyjna jest tylko do odczytu");
+  const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) {
+    let detail = `${r.status}`;
+    try { const j = await r.json(); detail = typeof j.detail === "string" ? j.detail : (j.detail?.[0]?.msg || detail); } catch { /* */ }
+    throw new Error(detail);
+  }
+  return r.json();
+}
+export const post = (path: string, body: any) => send("POST", path, body);
+export const del = (path: string) => send("DELETE", path);
+
 export const RISK_COLORS = ["#7a3518", "#a8481c", "#d26326", "#f28c3e", "#ffc58a"]; // walidowana rampa (ciemne tło)
 export const RISK_NAMES = ["niskie", "umiarkowane", "podwyższone", "wysokie", "bardzo wysokie"];
 // kategorie pokrycia terenu (sloty 1–5 palety kategorycznej, tryb ciemny)

@@ -1,121 +1,309 @@
 {
-  "mean_predicted_valid": 0.0003703,
-  "observed_rate_valid": 0.0001724,
+  "version": 2,
   "train_years": [
     2012,
+    2021
+  ],
+  "calib_years": [
+    2022,
     2023
   ],
   "valid_years": [
     2024,
     2025
   ],
-  "n_train": 426427,
-  "n_valid": 70205,
+  "production": {
+    "train_years": [
+      2012,
+      2023
+    ],
+    "calib_years": [
+      2024,
+      2025
+    ],
+    "iterations": 523
+  },
+  "n_train": 355933,
+  "n_valid": 70259,
   "positives_valid": 1190,
-  "best_iteration": 215,
+  "best_iteration": 476,
+  "observed_rate_valid": 0.0001723,
+  "mean_predicted_valid": 0.0001793,
+  "mean_predicted_valid_uncalibrated": 0.0004346,
   "metrics": [
     {
-      "model": "LightGBM (pogoda + teren + historia)",
-      "roc_auc": 0.8694,
-      "pr_auc": 0.01017,
-      "capture_top5pct": 0.4429,
-      "capture_top10pct": 0.5992,
-      "brier": 0.000184
+      "model": "LightGBM v2 (+ las BDL, gleba MERRA-2, NDVI, czas od pożaru), skalibrowany",
+      "roc_auc": 0.865,
+      "pr_auc": 0.00274,
+      "capture_top5pct": 0.4672,
+      "capture_top10pct": 0.5975,
+      "brier": 0.0001862,
+      "mean_pred": 0.0001793
+    },
+    {
+      "model": "LightGBM v2 bez kalibracji",
+      "roc_auc": 0.865,
+      "pr_auc": 0.00274,
+      "capture_top5pct": 0.4672,
+      "capture_top10pct": 0.5975,
+      "brier": 0.0002265,
+      "mean_pred": 0.0004346
+    },
+    {
+      "model": "LightGBM v1 (pogoda + teren + historia), skalibrowany",
+      "roc_auc": 0.866,
+      "pr_auc": 0.00308,
+      "capture_top5pct": 0.4319,
+      "capture_top10pct": 0.5832,
+      "brier": 0.0001865,
+      "mean_pred": 0.0001866
+    },
+    {
+      "model": "LightGBM v1 bez kalibracji (poprzednia wersja)",
+      "roc_auc": 0.866,
+      "pr_auc": 0.00308,
+      "capture_top5pct": 0.4319,
+      "capture_top10pct": 0.5832,
+      "brier": 0.0002079,
+      "mean_pred": 0.0004544
     },
     {
       "model": "Sam FWI",
-      "roc_auc": 0.7515,
-      "pr_auc": 0.0013,
-      "capture_top5pct": 0.1546,
+      "roc_auc": 0.7532,
+      "pr_auc": 0.00047,
+      "capture_top5pct": 0.1571,
       "capture_top10pct": 0.2773
     },
     {
       "model": "FWI × historia komórki",
-      "roc_auc": 0.8035,
-      "pr_auc": 0.00449,
+      "roc_auc": 0.8045,
+      "pr_auc": 0.00109,
       "capture_top5pct": 0.3269,
-      "capture_top10pct": 0.4672
+      "capture_top10pct": 0.4714
     },
     {
       "model": "Sama historia komórki (sezonowa)",
-      "roc_auc": 0.7717,
-      "pr_auc": 0.00105,
-      "capture_top5pct": 0.2681,
+      "roc_auc": 0.7725,
+      "pr_auc": 0.00345,
+      "capture_top5pct": 0.2571,
       "capture_top10pct": 0.4
     }
   ],
+  "lead_skill": [
+    {
+      "lead": 0,
+      "source": "pogoda obserwowana (górna granica)",
+      "roc_auc": 0.8301,
+      "pr_auc": 0.00284,
+      "capture_top10pct": 0.5395
+    },
+    {
+      "lead": 0,
+      "source": "sam FWI (obserwowany)",
+      "roc_auc": 0.6964,
+      "pr_auc": 0.0005,
+      "capture_top10pct": 0.2074
+    },
+    {
+      "lead": 1,
+      "source": "persystencja (pogoda z dnia wydania)",
+      "coverage": 1.0,
+      "roc_auc": 0.7745,
+      "pr_auc": 0.00289,
+      "capture_top10pct": 0.4578,
+      "roc_auc_observed_same_rows": 0.8301,
+      "capture_top10pct_observed_same_rows": 0.5395
+    },
+    {
+      "lead": 2,
+      "source": "persystencja (pogoda z dnia wydania)",
+      "coverage": 1.0,
+      "roc_auc": 0.7365,
+      "pr_auc": 0.00155,
+      "capture_top10pct": 0.4077,
+      "roc_auc_observed_same_rows": 0.8301,
+      "capture_top10pct_observed_same_rows": 0.5395
+    },
+    {
+      "lead": 3,
+      "source": "persystencja (pogoda z dnia wydania)",
+      "coverage": 1.0,
+      "roc_auc": 0.7224,
+      "pr_auc": 0.00126,
+      "capture_top10pct": 0.3699,
+      "roc_auc_observed_same_rows": 0.8301,
+      "capture_top10pct_observed_same_rows": 0.5395
+    },
+    {
+      "lead": 4,
+      "source": "persystencja (pogoda z dnia wydania)",
+      "coverage": 1.0,
+      "roc_auc": 0.7033,
+      "pr_auc": 0.00089,
+      "capture_top10pct": 0.3304,
+      "roc_auc_observed_same_rows": 0.8301,
+      "capture_top10pct_observed_same_rows": 0.5395
+    },
+    {
+      "lead": 5,
+      "source": "persystencja (pogoda z dnia wydania)",
+      "coverage": 1.0,
+      "roc_auc": 0.6668,
+      "pr_auc": 0.00064,
+      "capture_top10pct": 0.2768,
+      "roc_auc_observed_same_rows": 0.8301,
+      "capture_top10pct_observed_same_rows": 0.5395
+    },
+    {
+      "lead": 6,
+      "source": "persystencja (pogoda z dnia wydania)",
+      "coverage": 1.0,
+      "roc_auc": 0.6182,
+      "pr_auc": 0.00057,
+      "capture_top10pct": 0.2566,
+      "roc_auc_observed_same_rows": 0.8301,
+      "capture_top10pct_observed_same_rows": 0.5395
+    },
+    {
+      "lead": 7,
+      "source": "persystencja (pogoda z dnia wydania)",
+      "coverage": 1.0,
+      "roc_auc": 0.6053,
+      "pr_auc": 0.00141,
+      "capture_top10pct": 0.2566,
+      "roc_auc_observed_same_rows": 0.8301,
+      "capture_top10pct_observed_same_rows": 0.5395
+    }
+  ],
   "feature_importance": {
-    "rh_noon": 0.2445,
-    "hist_rate_season": 0.1824,
-    "ffmc": 0.0836,
-    "hist_rate": 0.0646,
-    "doy_sin": 0.052,
-    "doy_cos": 0.0415,
-    "dc": 0.0315,
-    "t_noon": 0.0311,
-    "lat": 0.0242,
-    "lon": 0.0231,
-    "isi": 0.0225,
-    "lc_grass": 0.0177,
-    "lc_urban": 0.0149,
-    "fwi": 0.0147,
-    "lc_forest": 0.0145,
-    "buildings": 0.0136,
-    "lc_crop": 0.0133,
-    "rail_km": 0.0123,
-    "dry_days": 0.0122,
-    "lc_water": 0.0109
+    "rh_noon": 0.1966,
+    "hist_rate_season": 0.109,
+    "ffmc": 0.0675,
+    "hist_rate": 0.0489,
+    "days_since_fire": 0.0419,
+    "doy_sin": 0.0387,
+    "ndvi": 0.0354,
+    "t_noon": 0.0288,
+    "doy_cos": 0.0233,
+    "dc": 0.0219,
+    "lat": 0.0207,
+    "lc_grass": 0.0197,
+    "fire_days_365": 0.0196,
+    "prec30_power": 0.0192,
+    "gwettop_anom": 0.0189,
+    "t2m_max_anom": 0.0187,
+    "lon": 0.0186,
+    "month": 0.0164,
+    "isi": 0.0144,
+    "lc_crop": 0.014,
+    "fwi": 0.0139,
+    "bdl_age": 0.0134,
+    "lc_forest": 0.0128,
+    "dmc": 0.0123,
+    "buildings": 0.0123
   },
   "calibration_deciles": [
     {
       "bin": 0,
-      "p_mean": 7e-06,
-      "y_rate": 3e-06
+      "p_mean": 7e-07,
+      "y_rate": 8.5e-06
     },
     {
       "bin": 1,
-      "p_mean": 1.2e-05,
-      "y_rate": 4e-06
+      "p_mean": 2.5e-06,
+      "y_rate": 1.57e-05
     },
     {
       "bin": 2,
-      "p_mean": 2e-05,
-      "y_rate": 2.4e-05
+      "p_mean": 9e-06,
+      "y_rate": 1e-05
     },
     {
       "bin": 3,
-      "p_mean": 3.2e-05,
-      "y_rate": 2.4e-05
+      "p_mean": 1.38e-05,
+      "y_rate": 4.72e-05
     },
     {
       "bin": 4,
-      "p_mean": 5.1e-05,
-      "y_rate": 2e-05
+      "p_mean": 1.56e-05,
+      "y_rate": 1.85e-05
     },
     {
       "bin": 5,
-      "p_mean": 8e-05,
-      "y_rate": 5.3e-05
+      "p_mean": 4.29e-05,
+      "y_rate": 6.45e-05
     },
     {
       "bin": 6,
-      "p_mean": 0.000124,
-      "y_rate": 0.000121
+      "p_mean": 7.73e-05,
+      "y_rate": 0.0001811
     },
     {
       "bin": 7,
-      "p_mean": 0.000201,
-      "y_rate": 0.000152
+      "p_mean": 0.0001272,
+      "y_rate": 0.0001283
     },
     {
       "bin": 8,
-      "p_mean": 0.000377,
-      "y_rate": 0.000325
+      "p_mean": 0.0002397,
+      "y_rate": 0.0002764
     },
     {
       "bin": 9,
-      "p_mean": 0.00305,
-      "y_rate": 0.001089
+      "p_mean": 0.0013744,
+      "y_rate": 0.0010565
+    }
+  ],
+  "calibration_deciles_uncalibrated": [
+    {
+      "bin": 0,
+      "p_mean": 4.1e-06,
+      "y_rate": 2.8e-06
+    },
+    {
+      "bin": 1,
+      "p_mean": 8.8e-06,
+      "y_rate": 1.43e-05
+    },
+    {
+      "bin": 2,
+      "p_mean": 1.53e-05,
+      "y_rate": 1.43e-05
+    },
+    {
+      "bin": 3,
+      "p_mean": 2.6e-05,
+      "y_rate": 2.57e-05
+    },
+    {
+      "bin": 4,
+      "p_mean": 4.27e-05,
+      "y_rate": 3.86e-05
+    },
+    {
+      "bin": 5,
+      "p_mean": 6.82e-05,
+      "y_rate": 6.3e-05
+    },
+    {
+      "bin": 6,
+      "p_mean": 0.0001082,
+      "y_rate": 0.0001035
+    },
+    {
+      "bin": 7,
+      "p_mean": 0.0001803,
+      "y_rate": 0.0001649
+    },
+    {
+      "bin": 8,
+      "p_mean": 0.0003495,
+      "y_rate": 0.000305
+    },
+    {
+      "bin": 9,
+      "p_mean": 0.0038568,
+      "y_rate": 0.0010791
     }
   ]
 }

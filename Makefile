@@ -2,7 +2,7 @@
 PY ?= .venv/bin/python
 RUN = cd backend && ../$(PY) -m
 
-.PHONY: up down setup reference fires weather model incidents links report static backfill update api web test
+.PHONY: up down setup reference fires weather enrich burned model skill incidents links report static backfill update api web test
 
 up:            ## baza + API + worker + frontend w kontenerach
 	docker compose up -d --build
@@ -31,12 +31,25 @@ weather:       ## archiwum IMGW -> FWI, prognoza met.no, zagrożenie IBL
 	$(RUN) pozoga.ingest.weather forecast
 	$(RUN) pozoga.ingest.danger_ibl
 
+enrich:        ## GUS (walidacja), BDL (drzewostany), NASA POWER (gleba), MODIS NDVI — dane do modelu v2
+	$(RUN) pozoga.ingest.gus
+	$(RUN) pozoga.ingest.bdl
+	$(RUN) pozoga.ingest.power
+	$(RUN) pozoga.ingest.ndvi
+
+burned:        ## spalona powierzchnia z Sentinel-2 (dNBR) dla incydentów >= 100 ha od 2017 r.
+	$(RUN) pozoga.analytics.burned_area 100
+
 incidents:     ## klasteryzacja incydentów (YEAR=2020 dla jednego roku)
 	$(RUN) pozoga.analytics.incidents $(YEAR)
 
-model:         ## trening i predykcja ryzyka
+model:         ## trening (v1 vs v2, kalibracja), ocena wyprzedzenia, predykcja ryzyka
 	$(RUN) pozoga.model.train
 	$(RUN) pozoga.model.predict 2024-01-01
+
+skill:         ## archiwalne prognozy Open-Meteo (wiosna 2024–2025) i ocena prognozy na 1–7 dni
+	$(RUN) pozoga.ingest.forecast_archive
+	$(RUN) pozoga.model.train skill
 
 links:
 	cd backend && ../$(PY) -c "from pozoga.analytics.incidents import enrich; from pozoga.ontology.links import build; enrich(); build()"
@@ -47,7 +60,7 @@ report:        ## raport analityczny reports/raport_polska.md + wykresy
 static:        ## zrzut API do web/public/data (wersja demo bez bazy, np. Vercel)
 	$(RUN) pozoga.export_static
 
-backfill: reference fires weather incidents model links report   ## pełne zasilenie od zera
+backfill: reference fires weather enrich incidents model links burned report   ## pełne zasilenie od zera
 
 update:        ## jednorazowe odświeżenie operacyjne
 	cd backend && ../$(PY) -c "from pozoga.scheduler import run_once; run_once()"

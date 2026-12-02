@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import MapView, { Layers, Selection } from "./MapView";
 import ObjectPanel from "./ObjectPanel";
 import Analytics from "./Analytics";
-import { get, fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "./api";
+import { ReportView } from "./Ops";
+import { get, STATIC, fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "./api";
 
 const PRESETS: { label: string; day: string; window: number; focus?: { lat: number; lon: number; zoom: number } }[] = [
   { label: "Bieżąca sytuacja", day: "", window: 7 },
@@ -18,6 +19,8 @@ export default function App() {
   const [view, setView] = useState<"map" | "analytics">("map");
   const [selection, setSelection] = useState<Selection>(null);
   const [scenario, setScenario] = useState<any>(null);
+  const [burned, setBurned] = useState<any>(null);
+  const [report, setReport] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
   const [summary, setSummary] = useState<any>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
@@ -27,8 +30,27 @@ export default function App() {
     boundaries: "woj", effis: false, weather: false,
   });
 
+  // trasy w adresie: #/raport/{jednostka}, #/incident/{id} (linki z alertów)
   useEffect(() => {
-    get("/api/meta").then((m) => { setMeta(m); if (m.default_day) setDay(m.default_day); });
+    const onHash = () => {
+      const h = decodeURIComponent(location.hash);
+      const rep = h.match(/^#\/raport\/(.+)$/), inc = h.match(/^#\/incident\/(\d+)$/);
+      setReport(rep ? rep[1] : null);
+      if (inc) {
+        setSelection({ type: "incident", id: inc[1] }); setView("map");
+        get(`/api/ontology/incident/${inc[1]}`).then((d) => {
+          const i = d.incident;
+          setFocus({ lat: i.lat, lon: i.lon, zoom: 11 });
+          if (!STATIC) setDay(i.start_ts.slice(0, 10));
+        }).catch(() => undefined);
+      }
+    };
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    get("/api/meta").then((m) => { setMeta(m); if (m.default_day) setDay((d) => d || m.default_day); });
   }, []);
   useEffect(() => {
     if (!day) return;
@@ -46,6 +68,11 @@ export default function App() {
   const isForecast = meta?.weather_obs_to && day > meta.weather_obs_to;
 
   const toggle = (k: keyof Layers) => setLayers((l) => ({ ...l, [k]: !l[k] as any }));
+
+  if (report) {
+    return <ReportView unitId={report} onClose={() => { history.pushState(null, "", location.pathname); setReport(null); }}
+      onOpenIncident={(id) => { location.hash = `#/incident/${id}`; }} />;
+  }
 
   return (
     <div className="app">
@@ -135,11 +162,11 @@ export default function App() {
             </aside>
 
             {day && <MapView day={day} windowDays={windowDays} layers={layers} selection={selection}
-              onSelect={(s) => { setSelection(s); }} scenario={scenario} focus={focus} />}
+              onSelect={(s) => { setSelection(s); }} scenario={scenario} burned={burned} focus={focus} />}
 
             {selection && (
-              <ObjectPanel selection={selection} onSelect={setSelection} onScenario={setScenario}
-                onFocus={setFocus} onClose={() => { setSelection(null); setScenario(null); }} />
+              <ObjectPanel selection={selection} onSelect={setSelection} onScenario={setScenario} onBurned={setBurned}
+                onFocus={setFocus} onClose={() => { setSelection(null); setScenario(null); setBurned(null); }} />
             )}
 
             {meta?.static_days && (

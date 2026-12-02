@@ -7,3 +7,7 @@ web/dist/
 .env
 .vercel/
 web/public/data/.DS_Store
+# symlinki lokalnego środowiska (bez ukośnika, żeby pasowały też do linków)
+/.venv
+/data
+/web/node_modules

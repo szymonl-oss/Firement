@@ -87,6 +87,7 @@ class Exporter:
 
 
 MAX_ADMIN_INCIDENT_LINKS = 40
+STATIC_REPORT_LEVELS = ("woj", "rdlp", "nadl", "kppsp", "pow")  # musi odpowiadać REPORT_LEVELS w ObjectPanel.tsx
 
 
 def _simplify_admin(d):
@@ -111,13 +112,14 @@ def run(out: Path = OUT_DEFAULT) -> None:
 
     meta = ex.fetch("/api/meta")
     days = PRESET_DAYS + [meta["default_day"]]
-    meta.update(static=True, static_days=days, static_windows=WINDOWS,
+    meta.update(static=True, static_days=days, static_windows=WINDOWS, static_report_levels=list(STATIC_REPORT_LEVELS),
                 snapshot_at=date.today().isoformat(), jobs=[])
     ex.write("meta.json", meta)
 
     # analityka i warstwy stałe
     for u in ["/api/stats/yearly", "/api/stats/seasonality", "/api/stats/weekday", "/api/stats/regions?level=woj",
-              "/api/stats/regions?level=nadl&order=forest", "/api/report/model", "/api/static_sources", "/api/stations"]:
+              "/api/stats/regions?level=nadl&order=forest", "/api/report/model", "/api/static_sources", "/api/stations",
+              "/api/stats/validation", "/api/stats/burned", "/api/feedback/options"]:
         ex.save(u)
     for lvl in ("woj", "nadl", "kppsp"):
         ex.save(f"/api/admin?level={lvl}")
@@ -140,9 +142,15 @@ def run(out: Path = OUT_DEFAULT) -> None:
 
     # incydenty + scenariusze, obiekty z nimi powiązane
     linked: dict[str, set[str]] = {"admin_unit": set(), "fire_station": set(), "weather_point": set()}
+    # największe spalenizny z Sentinel-2 też trafiają do demo
+    incident_ids |= {r["incident_id"] for r in db.query_rows(
+        "SELECT incident_id FROM burned_area WHERE status = 'ok' ORDER BY burned_ha_low DESC LIMIT 40")}
+    burned = {r["incident_id"] for r in db.query_rows("SELECT incident_id FROM burned_area")}
     for iid in sorted(incident_ids):
         d = ex.save(f"/api/ontology/incident/{iid}")
         ex.save(f"/api/scenario/{iid}")
+        if iid in burned:
+            ex.save(f"/api/burned/{iid}")
         for l in (d or {}).get("links", []):
             if l["type"] in linked:
                 linked[l["type"]].add(l["id"])
@@ -152,6 +160,12 @@ def run(out: Path = OUT_DEFAULT) -> None:
     for uid in [r["id"] for r in db.query_rows("SELECT id FROM admin_unit ORDER BY id")]:
         ex.save(f"/api/ontology/admin_unit/{uid}", _simplify_admin)
     log.info("jednostki: razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+    # raporty jednostek (bez gmin — ~2,5 tys. raportów to za dużo na demo)
+    for uid in [r["id"] for r in db.query_rows("SELECT id FROM admin_unit WHERE level = ANY(%s) ORDER BY id",
+                                               (list(STATIC_REPORT_LEVELS),))]:
+        ex.save(f"/api/report/unit/{uid}")
+    log.info("raporty: razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
 
     for sid in sorted(linked["fire_station"]):
         ex.save(f"/api/ontology/fire_station/{sid}")
