@@ -103,6 +103,53 @@ def _simplify_admin(d):
     return d
 
 
+DELTA_CELL_CAP = 2500  # szczegóły komórek Delta na scenariusz (poziom ≥ 3 i komórki rekomendacji)
+
+
+def export_delta(ex: "Exporter") -> None:
+    """Delta: obraz sytuacji, rekomendacje, ostrzeżenia, siły — stan rzeczywisty i każdy scenariusz ćwiczebny.
+    Szczegóły komórek w shardach H3 r3 (delta/cell/{rodzic}[__scenario-x].json), jak ontologia komórek."""
+    meta = ex.save("/api/delta/meta")
+    if meta is None:
+        log.warning("Delta: brak danych — pomijam")
+        return
+    for u in ("/api/delta/units", "/api/delta/points"):
+        ex.save(u)
+    for scn in [""] + [x["id"] for x in meta["scenarios"]]:
+        def url(path: str, extra: str = "") -> str:
+            parts = [p for p in (extra, f"scenario={scn}" if scn else "") if p]
+            return path + ("?" + "&".join(parts) if parts else "")
+        for path in ("/api/delta/summary", "/api/delta/warnings", "/api/delta/hydro", "/api/delta/briefing"):
+            ex.save(url(path))
+        recs = ex.save(url("/api/delta/recommendations")) or []
+        for k in range(len(meta["days"])):
+            ex.save(url("/api/delta/hazards", f"k={k}"))
+        hot = [r["h3"] for r in db.query_rows("""SELECT h3 FROM hazard_cell WHERE scenario = %s AND date >= %s
+                                                 GROUP BY h3 HAVING max(level) >= 3 ORDER BY max(score) DESC""",
+                                              (scn, meta["issued"]))]
+        cells = list(dict.fromkeys([c for r in recs[:80] for c in r.get("cells", [])[:60]] + hot))[:DELTA_CELL_CAP]
+        shards: dict[str, dict] = {}
+        for c in cells:
+            d = ex.fetch(url(f"/api/delta/cell/{c}"))
+            if d is not None:
+                shards.setdefault(h3.cell_to_parent(c, CELL_SHARD_RES), {})[c] = d
+        for parent, v in shards.items():
+            ex.write(f"delta/cell/{parent}{'__scenario-' + scn if scn else ''}.json", v)
+        log.info("Delta %s: %d rekomendacji, %d komórek; razem %d plików, %.1f MB",
+                 scn or "stan rzeczywisty", len(recs), len(cells), ex.n, ex.bytes / 1e6)
+
+
+def run_delta(out: Path = OUT_DEFAULT) -> None:
+    """Tylko część Delta (bez pełnego eksportu): python -m pozoga.export_static delta"""
+    d = out / "delta"
+    if d.exists():
+        for f in sorted(d.rglob("*"), reverse=True):
+            f.unlink() if f.is_file() else f.rmdir()
+    ex = Exporter(out)
+    export_delta(ex)
+    log.info("GOTOWE (Delta): %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+
 def run(out: Path = OUT_DEFAULT) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     if out.exists():
@@ -193,8 +240,14 @@ def run(out: Path = OUT_DEFAULT) -> None:
                                        round(ST_Y(geom)::numeric, 5) lat, round(ST_X(geom)::numeric, 5) lon
                                 FROM fire_station WHERE id = ANY(%s)""", ([int(s) for s in linked["fire_station"]],))
     ex.write("search_index.json", idx)
+    export_delta(ex)
     log.info("GOTOWE: %d plików, %.1f MB w %s", ex.n, ex.bytes / 1e6, out)
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]) if len(sys.argv) > 1 else OUT_DEFAULT)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    args = sys.argv[1:]
+    if args[:1] == ["delta"]:
+        run_delta(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    else:
+        run(Path(args[0]) if args else OUT_DEFAULT)

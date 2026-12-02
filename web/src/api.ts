@@ -27,6 +27,12 @@ function fetchJson(url: string): Promise<any> {
 }
 
 async function staticGet(path: string): Promise<any> {
+  const dcell = path.match(/^\/api\/delta\/cell\/([0-9a-f]+)(?:\?scenario=([\w-]+))?$/);
+  if (dcell) {  // szczegóły komórek Delta: shardy H3 r3 (export_static.export_delta)
+    const shard = await fetchJson(`/data/delta/cell/${cellToParent(dcell[1], 3)}${dcell[2] ? "__scenario-" + dcell[2] : ""}.json`);
+    if (!shard[dcell[1]]) throw new Error(NOT_IN_DEMO);
+    return shard[dcell[1]];
+  }
   const cell = path.match(/^\/api\/ontology\/grid_cell\/([0-9a-f]+)/);
   if (cell) {
     const shard = await fetchJson(`/data/ontology/grid_cell/${cellToParent(cell[1], 3)}.json`);
@@ -50,7 +56,7 @@ export async function get<T = any>(path: string): Promise<T> {
   return r.json();
 }
 
-async function send(method: string, path: string, body?: any): Promise<any> {
+export async function send(method: string, path: string, body?: any): Promise<any> {
   if (STATIC) throw new Error("wersja demonstracyjna jest tylko do odczytu");
   const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined });

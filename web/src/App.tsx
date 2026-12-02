@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import MapView, { Layers, Selection } from "./MapView";
 import ObjectPanel from "./ObjectPanel";
 import Analytics from "./Analytics";
+import Delta from "./Delta";
 import { ReportView } from "./Ops";
 import { get, STATIC, fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "./api";
 
@@ -16,7 +17,7 @@ export default function App() {
   const [meta, setMeta] = useState<any>(null);
   const [day, setDay] = useState("");  // ustawiany z /api/meta (default_day)
   const [windowDays, setWindowDays] = useState(7);
-  const [view, setView] = useState<"map" | "analytics">("map");
+  const [view, setView] = useState<"map" | "analytics" | "delta">(() => (location.hash.startsWith("#/delta") ? "delta" : "map"));
   const [selection, setSelection] = useState<Selection>(null);
   const [scenario, setScenario] = useState<any>(null);
   const [burned, setBurned] = useState<any>(null);
@@ -83,6 +84,7 @@ export default function App() {
         </div>
         <nav className="tabs">
           <button className={view === "map" ? "on" : ""} onClick={() => setView("map")}>Mapa operacyjna</button>
+          <button className={view === "delta" ? "on" : ""} onClick={() => setView("delta")} title="Wszystkie zagrożenia, siły i środki, rekomendacje na 72 h">Delta</button>
           <button className={view === "analytics" ? "on" : ""} onClick={() => setView("analytics")}>Analityka</button>
         </nav>
         <Search onPick={(r) => { setSelection({ type: r.type, id: r.id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 }); setView("map"); }} />
@@ -195,6 +197,8 @@ export default function App() {
               </div>
             )}
           </>
+        ) : view === "delta" ? (
+          <Delta />
         ) : (
           <Analytics onSelectRegion={(id) => { setSelection({ type: "admin_unit", id }); setView("map"); }} />
         )}
