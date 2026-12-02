@@ -81,6 +81,7 @@ def test_exposure_recommendation_rules():
     assert [o["id"] for o in by["kp1"]["infra"]] == ["n2:dps"]
     assert by["kp2"]["infra"] == [] and by["kp2"]["evidence"]["km_linii"] == {"Linia elektroenergetyczna ≥ 110 kV": 12.0}
     assert all(r["kind"] == "infrastruktura" for r in out)
+    assert by["kp1"]["level_name"] == "wysokie" and by["kp1"]["hazard_name"] and "km_linii" not in by["kp1"]["evidence"]
 
 
 def test_exposure_missing_name_is_null():

@@ -67,6 +67,7 @@ def recommendations(hz: pd.DataFrame, d0: date, names: dict, ex: pd.DataFrame,
                     data: tuple[pd.DataFrame, pd.DataFrame] | None = None) -> list[dict]:
     """hz: h3, day, hazard, level, reasons (+ kppsp_id, woj_id). ex: grid_cell po h3."""
     from ..ingest.infra import KINDS
+    from .engine import HAZARDS, LEVELS
     pts, lines = data if data is not None else load()
     if pts.empty and lines.empty:
         return []
@@ -107,6 +108,7 @@ def recommendations(hz: pd.DataFrame, d0: date, names: dict, ex: pd.DataFrame,
         prio = mx * 10 - 1.5 + min(4.0, (3 * n3 + n2) / 3) + min(2.0, math.log10(1 + km_tot))
         out.append({
             "area_id": area, "area_name": names.get(area, area), "woj": names.get(woj), "woj_id": woj, "hazard": hazard,
+            "hazard_name": HAZARDS.get(hazard, hazard), "level_name": LEVELS[mx],
             "level": mx, "day": first, "date": (d0 + timedelta(days=first)).isoformat(),
             "lat": round(lat, 4), "lon": round(lon, 4),
             "cells": sorted(set(top.h3) | set(ln.h3))[:200] or sorted(cells)[:200],
@@ -116,7 +118,7 @@ def recommendations(hz: pd.DataFrame, d0: date, names: dict, ex: pd.DataFrame,
             "reasons": reasons + (["obiekty w strefie zalewowej ISOK Q 1%"] if hazard == "flood" else []),
             "evidence": {"obiekty_krytyczność_3": n3, "obiekty_krytyczność_2": n2,
                          "obiekty": {KINDS[k][0]: int(n) for k, n in counts.items()},
-                         "km_linii": {KINDS[k][0]: float(v) for k, v in km.items()}},
+                         **({"km_linii": {KINDS[k][0]: float(v) for k, v in km.items()}} if len(km) else {})},
             "infra": [{"id": r.id, "kind": r.kind, "label": KINDS[r.kind][0], "name": r.name if isinstance(r.name, str) else None, "crit": int(r.crit),
                        "lat": round(float(r.lat), 5), "lon": round(float(r.lon), 5)} for r in top.itertuples()],
             "units": [],
