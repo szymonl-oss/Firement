@@ -429,7 +429,8 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
 
     return {"area": {k: v for k, v in u.items() if k != "cells"}, "n_cells": len(u["cells"]), "issued": d0.isoformat(),
             "scenario": scenario, "status": status, "hazards": hazards, "nowcast": nowcast,
-            "recommendations": {"total": len(recs), "open": len(open_recs), "by_status": dict(by_status), "top": open_recs[:5]},
+            "recommendations": {"total": len(recs), "open": len(open_recs), "by_status": dict(by_status), "top": open_recs[:5],
+                                "open_ids": [r["id"] for r in open_recs]},
             "infra": {"total": len(hot), "crit3": sum(r["crit"] >= 3 for r in hot), "by_sector": dict(sectors.most_common()),
                       "top": hot[:8], "crit3_in_q1": q1},
             "forces": forces, "fires": fires, "stations": stations, "outline": outline,

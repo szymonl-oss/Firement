@@ -490,3 +490,25 @@ i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; mar
 .txt-critical { color: #ff8a8a; }
 .table.vuln td:not(:first-child), .table.vuln th:not(:first-child) { text-align: right; }
 @media (max-width: 1000px) { .pulpit-row.cols-2 { grid-template-columns: 1fr; } .mini-map { height: 260px; } }
+/* co się zmieniło */
+.changes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: -2px 0 12px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); font-size: 12.5px; }
+.changes.has { border-color: #5a4a2a; }
+.changes .eyebrow { flex-basis: 100%; }
+.change-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; flex: 1; }
+.change-list button.link { padding: 0; color: var(--text-primary); text-align: left; }
+.ch-mark { display: inline-block; width: 14px; color: var(--text-secondary); }
+.ch-up .ch-mark { color: #ff9b5e; }
+.ch-down .ch-mark { color: #6fcf86; }
+.status-strip .ss-report { color: var(--text-primary); border: 1px solid var(--line); border-radius: 5px; padding: 1px 8px !important; margin-left: auto; }
+.status-strip .ss-report + button.ss-item:last-child { margin-left: 0; }
+/* meldunek */
+.print-tag { padding: 6px 10px; margin-bottom: 10px; font-weight: 700; border: 2px solid #c2410c; color: #9a3412; }
+.print-tag.replay { border-color: #1d4ed8; color: #1e3a8a; }
+.meldunek .m-lead { font-size: 11.5pt; }
+.meldunek .m-two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.meldunek figure { margin: 0; }
+.meldunek figure img { width: 100%; border: 1px solid #ccc; }
+.meldunek .m-grid td.m-l2 { background: #fde7c8; } .meldunek .m-grid td.m-l3 { background: #f9c08f; font-weight: 600; } .meldunek .m-grid td.m-l4 { background: #f08a5d; font-weight: 700; }
+.meldunek .m-sign { display: flex; justify-content: space-between; margin-top: 18px; padding-top: 12px; }
+.meldunek ul { margin: 4px 0; padding-left: 18px; }
+.meldunek { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

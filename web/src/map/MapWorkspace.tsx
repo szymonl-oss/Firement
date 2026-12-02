@@ -6,6 +6,7 @@ import { PrintBriefing } from "../RecCard";
 import { Registry, q } from "../Delta";
 import type { Kind } from "../Infra";
 import TimeBar from "../TimeBar";
+import Meldunek from "../Meldunek";
 import SituationMap, { type MapApi } from "./SituationMap";
 import LayerPanel from "./LayerPanel";
 import Inspector from "./Inspector";
@@ -45,6 +46,7 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
   const [whole, setWhole] = useState(false);
   const [registry, setRegistry] = useState(params.get("rejestr") === "1");
   const [printing, setPrinting] = useState(false);
+  const [report, setReport] = useState<string | null | false>(false);
   const [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 760);
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
   const mapApi = useRef<MapApi | null>(null);
@@ -196,6 +198,7 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
             <span className="ss-item muted">wydanie {status.issued}{m.kind !== "live" ? ` · ${m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}` : ""}</span>
           </>
         ) : <span className="muted small">{ready ? "…" : "wybierz dzień wydania"}</span>}
+        <button className="ss-item link ss-report" onClick={() => setReport(mapApi.current?.snapshot() ?? null)} title="Meldunek sytuacyjny dla obszaru do druku / PDF">Meldunek</button>
         <button className="ss-item link" onClick={() => go("pulpit")}>Pulpit →</button>
       </div>
       <div className={`map-area${leftOpen ? " left-open" : ""}${rightOpen ? " right-open" : ""}`}>
@@ -218,6 +221,7 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
       {printing && <PrintBriefing brief={brief} recs={shownRecs.slice(0, 15)} summary={hz.summary}
         label={[scope ? area.name : null, m.kind === "exercise" ? `ĆWICZENIE · ${m.name}` : m.kind === "replay" ? `ODTWORZENIE · ${m.name.split(" — ").pop()}${rday ? ` · wydanie ${rday}` : ""}` : null].filter(Boolean).join(" · ") || null}
         issued={status?.issued ?? deltaMeta?.issued} map={mapApi.current?.snapshot() ?? null} onClose={() => setPrinting(false)} />}
+      {report !== false && <Meldunek map={report} onClose={() => setReport(false)} />}
       {registry && <Registry meta={deltaMeta} units={forces.units} onClose={() => setRegistry(false)} onChanged={forces.reloadUnits} />}
     </div>
   );

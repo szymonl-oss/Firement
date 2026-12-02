@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from "react";
 import { get, STATIC, fmt, RISK_NAMES } from "./api";
 import { useApp, modeInfo } from "./context";
 import { AreaBreadcrumb, AreaPicker, HZ_ICON, LevelChip, LevelDot, LEVEL_NAMES } from "./ui";
-import { RecCard, PrintBriefing } from "./RecCard";
+import { RecCard } from "./RecCard";
+import Meldunek from "./Meldunek";
+import { snapshot, loadSnap, saveSnap, diff, whenPl, type Snap } from "./changes";
+import type { MapApi } from "./map/SituationMap";
 import { SubscribeBox } from "./Ops";
 import { SECTOR_COLOR } from "./Infra";
 import { WarnCard, VulnerableCard, MiniMap } from "./PulpitCards";
@@ -25,7 +28,8 @@ export default function Pulpit() {
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [picker, setPicker] = useState(false);
-  const [printing, setPrinting] = useState<any>(null);
+  const [printing, setPrinting] = useState<string | null | false>(false);
+  const miniApi = useRef<MapApi | null>(null);
   const [subscribe, setSubscribe] = useState(false);
   const replayWaiting = !!mode && deltaMeta?.replays?.some((r: any) => r.id === mode) && !rday;
 
@@ -43,17 +47,6 @@ export default function Pulpit() {
   };
   useEffect(() => { setD(null); setKids(null); setOpen(null); load(); }, [areaId, scenario]);
 
-  const print = async () => {
-    const p = [scenario ? `scenario=${encodeURIComponent(scenario)}` : "", areaId !== "pl" ? `scope=${areaId}` : ""].filter(Boolean).join("&");
-    const [brief, recs] = await Promise.all([
-      get(`/api/delta/briefing${p ? "?" + p : ""}`).catch(() => null),
-      get(`/api/delta/recommendations${p ? "?" + p : ""}`).catch(() => []),
-    ]);
-    const m = modeInfo(mode, deltaMeta);
-    setPrinting({ brief, recs: (recs || []).slice(0, 15),
-      summary: { hazards: (d?.hazards || []).map((h: any) => ({ ...h, max_level: h.level, peak_date: h.date })) },
-      label: [area.name, mode ? `${m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}: ${m.name}` : null].filter(Boolean).join(" · ") });
-  };
 
 
   const card = (c: string): React.ReactNode => {
@@ -143,7 +136,7 @@ export default function Pulpit() {
           </div>
           <button className="link" onClick={() => go("pozary")}>pożary na mapie →</button>
         </section>);
-      case "map": return <MiniMap d={d} />;
+      case "map": return <MiniMap d={d} apiRef={miniApi} />;
       case "children": return !d.child_level ? null : (
         <section className="card">
           <div className="card-head">
@@ -212,6 +205,8 @@ export default function Pulpit() {
             </div>
           </section>
 
+          <Changes d={d} kids={kids} />
+
           {LAYOUT[area.level].map((row, i) => (
             <div key={i} className={`pulpit-row cols-${row.length}`}>
               {row.map((col, j) => <div key={j} className="pulpit-col">{col.map((c) => <React.Fragment key={c}>{card(c)}</React.Fragment>)}</div>)}
@@ -219,8 +214,8 @@ export default function Pulpit() {
           ))}
 
           <section className="card wide actions-card">
-            <button className="btn primary" onClick={print}>Briefing do druku</button>
-            {areaId !== "pl" && !(STATIC && area.level === "gmi") && <a className="btn" href={`#/raport/${areaId}`}>Raport obszaru (historia, sezonowość, ekspozycja)</a>}
+            <button className="btn primary" onClick={() => setPrinting(miniApi.current?.snapshot() ?? null)}>Meldunek (druk / PDF)</button>
+            {areaId !== "pl" && !(STATIC && area.level === "gmi") && <a className="btn" href={`#/raport/${areaId}`}>Analiza historyczna obszaru (pożary, sezonowość, ekspozycja)</a>}
             {!STATIC && live && areaId !== "pl" && <button className="btn" onClick={() => setSubscribe(!subscribe)}>Powiadamiaj mnie</button>}
             {subscribe && <div className="subscribe-wrap"><SubscribeBox areaId={areaId} areaName={area.name} defaultTopic="delta" /></div>}
           </section>
@@ -237,8 +232,7 @@ export default function Pulpit() {
           </details>
         </>
       )}
-      {printing && <PrintBriefing brief={printing.brief} recs={printing.recs} summary={printing.summary} label={printing.label}
-        issued={d?.issued} map={null} onClose={() => setPrinting(null)} />}
+      {printing !== false && <Meldunek map={printing} onClose={() => setPrinting(false)} />}
     </div>
   );
 }
@@ -267,4 +261,40 @@ function groupUnits(units: any[]): [string, Record<string, number>][] {
 
 function hourPl(iso: string) {
   return new Date(iso).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw" });
+}
+
+/** „Od Twojej ostatniej wizyty…” — różnice względem migawki zapisanej w tej przeglądarce. */
+function Changes({ d, kids }: { d: any; kids: any[] | null }) {
+  const { areaId, mode, go } = useApp();
+  const [prev, setPrev] = useState<Snap | null | undefined>(undefined);
+  useEffect(() => {
+    if (!kids) return;
+    const p = loadSnap(areaId, mode);
+    setPrev(p);
+    if (!p) saveSnap(areaId, mode, snapshot(d, kids));   // pierwsza wizyta: punkt odniesienia na następny raz
+  }, [areaId, mode, d, kids]);
+  if (prev === undefined || !kids) return null;
+  if (!prev) return (
+    <section className="changes first"><span className="eyebrow">co się zmieniło</span>
+      <span>Wydanie z {d.issued}: {d.recommendations.open} otwartych zadań. Przy następnej wizycie pokażemy tu zmiany od teraz.</span></section>
+  );
+  const cur = snapshot(d, kids);
+  const ch = diff(prev, cur, d);
+  const mark = () => { saveSnap(areaId, mode, cur); setPrev(cur); };
+  return (
+    <section className={`changes ${ch.length ? "has" : ""}`}>
+      <span className="eyebrow">od Twojej ostatniej wizyty · {whenPl(prev.at)}</span>
+      {!ch.length ? <span className="muted">Bez zmian.</span> : (
+        <ul className="change-list">
+          {ch.map((c, i) => (
+            <li key={i} className={`ch-${c.dir}`}>
+              <span className="ch-mark" aria-hidden>{c.dir === "up" ? "▲" : c.dir === "down" ? "▼" : c.dir === "new" ? "+" : "•"}</span>
+              {c.go ? <button className="link" onClick={() => c.go!.area ? go("pulpit", { area: c.go!.area }) : c.go!.rec ? go("zagrozenia", { params: { rec: c.go!.rec } }) : go(c.go!.view!)}>{c.text}</button> : c.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      {ch.length > 0 && <button className="btn" onClick={mark}>Oznacz jako przejrzane</button>}
+    </section>
+  );
 }

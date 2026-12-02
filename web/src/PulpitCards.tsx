@@ -4,7 +4,7 @@ import { get, fmt, RISK_COLORS } from "./api";
 import { useApp } from "./context";
 import { LEVEL_NAMES } from "./ui";
 import { levelColor, q } from "./Delta";
-import SituationMap from "./map/SituationMap";
+import SituationMap, { type MapApi } from "./map/SituationMap";
 
 /** Karty Pulpitu dodane z jedną mapą: ostrzeżenia i wodowskazy, obiekty wrażliwe, mini-mapa obszaru. */
 
@@ -78,7 +78,7 @@ export function VulnerableCard({ v, level, onPick }: { v: any; level: string; on
 }
 
 /** Mini-mapa obszaru: najwyższy poziom zagrożenia w 72 h w komórkach obszaru; klik w heks → pulpit szczebla niżej. */
-export function MiniMap({ d }: { d: any }) {
+export function MiniMap({ d, apiRef }: { d: any; apiRef?: React.MutableRefObject<MapApi | null> }) {
   const { area, scenario, go } = useApp();
   const [cells, setCells] = useState<any[]>([]);
   const tipRef = useRef<HTMLDivElement>(null);
@@ -117,7 +117,7 @@ export function MiniMap({ d }: { d: any }) {
     <section className="card mini-map-card">
       <div className="card-head"><h2>Mapa obszaru</h2><span className="small muted">najwyższy poziom w 72 h</span></div>
       <div className="mini-map">
-        <SituationMap compact layers={layers} area={area} tipRef={tipRef} />
+        <SituationMap compact layers={layers} area={area} tipRef={tipRef} apiRef={apiRef} />
       </div>
       <div className="mini-legend small">
         {[2, 3, 4].map((l) => <span key={l}><i style={{ background: `rgb(${levelColor(l).slice(0, 3).join(",")})` }} />{LEVEL_NAMES[l]}: {n(l)}</span>)}
