@@ -336,8 +336,8 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
                       "top": hot[:8], "crit3_in_q1": q1},
             "forces": forces, "fires": fires, "stations": stations, "outline": outline,
             "child_level": CHILD[lv], "child_label": LEVEL_LABEL.get(CHILD[lv] or "", None),
-            # małe gminy: wg komórki zawierającej punkt; komórki gmin (do zawężania rekomendacji w demo statycznym)
-            "cells": u["cells"] if lv == "gmi" else None}
+            # komórki obszaru — do zawężania list w demo statycznym (bez serwera)
+            "cells": u["cells"] if lv != "pl" else None}
 
 
 def build_children(aid: str, scenario: str, d0: date, day: date | None = None) -> list[dict]:

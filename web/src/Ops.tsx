@@ -129,14 +129,14 @@ export function BurnedBox({ incidentId, footprint, onGeom }: { incidentId: strin
 
 /* ---------------------------------------------------------------- subskrypcje */
 
-export function SubscribeBox({ areaId, areaName }: { areaId: string; areaName: string }) {
+export function SubscribeBox({ areaId, areaName, defaultTopic }: { areaId: string; areaName: string; defaultTopic?: "incident" | "delta" }) {
   const [subs, setSubs] = useState<any[]>([]);
   const [open, setOpen] = useState(false);
   const [channel, setChannel] = useState<"email" | "webhook">("email");
   const [target, setTarget] = useState("");
   const [sev, setSev] = useState("średni");
   const [nearB, setNearB] = useState(false);
-  const [topic, setTopic] = useState<"incident" | "delta">("incident");
+  const [topic, setTopic] = useState<"incident" | "delta">(defaultTopic ?? "incident");
   const [minLevel, setMinLevel] = useState(3);
   const [msg, setMsg] = useState<string | null>(null);
   const load = () => { if (!STATIC) get(`/api/subscriptions?area_id=${areaId}`).then(setSubs).catch(() => setSubs([])); };

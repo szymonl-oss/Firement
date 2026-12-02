@@ -6,6 +6,7 @@ import { GeoJsonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
 import { latLngToCell, cellToLatLng } from "h3-js";
 import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS } from "./api";
+import { RecCard, PrintBriefing, REC_STATUS, KIND_LABEL } from "./RecCard";
 
 /** Delta — wspólny obraz sytuacji (wszystkie zagrożenia, siły, ostrzeżenia) i rekomendacje wyprzedzające. */
 
@@ -17,9 +18,7 @@ const HZ_ICON: Record<string, string> = { wildfire: "🔥", flood: "🌊", wind:
 const STATUS_CLASS: Record<string, string> = { "gotowa": "good", "w akcji": "critical", "ograniczona": "warning", "wyłączona": "off" };
 const STATUS_RGB: Record<string, [number, number, number]> = {
   "gotowa": [10, 172, 35], "w akcji": [220, 60, 61], "ograniczona": [251, 179, 21], "wyłączona": [120, 120, 120] };
-const REC_STATUS = ["nowa", "przyjęta", "odrzucona", "zrealizowana"];
 const LIST_LIMIT = 60;
-const KIND_LABEL: Record<string, string> = { "gotowość": "gotowość", "sprzęt": "sprzęt / przesunięcie", "luka pokrycia": "luka pokrycia", "woda": "zaopatrzenie wodne", "infrastruktura": "ochrona infrastruktury" };
 
 type Unit = [string, string, string, boolean, string, number, number, Record<string, number>];
 type Sel = { type: "cell"; id: string } | { type: "unit"; id: string } | { type: "rec"; id: string } | null;
@@ -407,59 +406,6 @@ function DeltaMap({ apiRef, cells, hazard, warn, hydro, units, points, zones, re
 }
 
 // ------------------------------------------------------------------ panele
-function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean; onClick: () => void; onStatus: () => void }) {
-  const st = r.status || "nowa";
-  return (
-    <div className={`rec ${open ? "open" : ""} rs-${REC_STATUS.indexOf(st)}`} onClick={onClick}>
-      <div className="rec-head">
-        <span className="rank">{r.rank}</span>
-        <span className={`chip rec-status rs-chip-${REC_STATUS.indexOf(st)}`} title={r.status_info ? `${r.status_info.author || "—"} · ${r.status_info.at?.slice(0, 16).replace("T", " ")}` : "bez decyzji"}>{st}</span>
-        <span className={`chip lvl-chip lvl-${r.level}`}>{HZ_ICON[r.hazard]} {r.level_name}</span>
-        <span className="chip">{KIND_LABEL[r.kind] ?? r.kind}</span>
-        <span className="small muted">{r.date.slice(5)}</span>
-      </div>
-      <div className="rec-title">{r.title}</div>
-      <div className="small muted">{r.area_name}{r.woj && !r.regional ? ` · ${r.woj}` : ""}
-        {r.prev_status && <> · <span title="decyzja dla tej samej komendy, zagrożenia i rodzaju w poprzednim wydaniu">poprzednio ({r.prev_status.issued?.slice(5)}): {r.prev_status.status}</span></>}
-      </div>
-      {open && (
-        <div className="rec-body" onClick={(e) => e.stopPropagation()}>
-          <StatusEditor r={r} onSaved={onStatus} />
-          {r.infra?.length > 0 && (
-            <>
-              <h4>Obiekty w strefie ({r.infra.length})</h4>
-              <ul className="small infra-list">
-                {r.infra.map((o: any) => (
-                  <li key={o.id}><a href={`#/infra?obj=${encodeURIComponent(o.id)}`}>{o.name || o.label}</a>
-                    <span className="muted"> · {o.label}{o.crit >= 3 ? " · krytyczność 3" : ""}</span></li>
-                ))}
-              </ul>
-            </>
-          )}
-          <h4>Działania</h4>
-          <ul>{r.actions.map((a: string) => <li key={a}>{a}</li>)}</ul>
-          {r.units?.length > 0 && (
-            <>
-              <h4>Proponowane przesunięcia</h4>
-              <table className="table small"><tbody>
-                {r.units.map((u: any) => <tr key={u.unit_id + u.type}><td>{u.unit}</td><td>{u.type}</td><td>{fmt(u.minutes)} min</td></tr>)}
-              </tbody></table>
-            </>
-          )}
-          <h4>Uzasadnienie</h4>
-          <ul className="reasons">{r.reasons.map((a: string) => <li key={a}>{a}</li>)}</ul>
-          <h4>Dowody</h4>
-          <table className="table small"><tbody>
-            {Object.entries(r.evidence).map(([key, v]) => (
-              <tr key={key}><td>{key.replace(/_/g, " ")}</td><td>{typeof v === "object" ? Object.entries(v as any).map(([a, b]) => `${a}: ${b}`).join(", ") : typeof v === "number" ? fmt(v) : String(v)}</td></tr>
-            ))}
-          </tbody></table>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function CellView({ h3, scenario, onClose, onUnit }: { h3: string; scenario: string; onClose: () => void; onUnit: (id: string) => void }) {
   const [d, setD] = useState<any>(null);
   const [e, setE] = useState<string | null>(null);
@@ -662,45 +608,6 @@ function Registry({ meta, units, onClose, onChanged }: { meta: any; units: Unit[
 }
 
 // ------------------------------------------------------------------ pętla decyzji
-function StatusEditor({ r, onSaved }: { r: any; onSaved: () => void }) {
-  const [comment, setComment] = useState("");
-  const [author, setAuthor] = useState(() => localStorage.getItem("delta.author") || "");
-  const [log, setLog] = useState<any[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const load = () => get(`/api/delta/recommendations/${encodeURIComponent(r.id)}/log`).then(setLog).catch(() => setLog([]));
-  useEffect(() => { if (!STATIC) load(); }, [r.id]);
-  const save = (status: string) => {
-    setErr(null);
-    localStorage.setItem("delta.author", author);
-    post(`/api/delta/recommendations/${encodeURIComponent(r.id)}/status`, { status, comment: comment || null, author: author || null })
-      .then(() => { setComment(""); load(); onSaved(); }).catch((e) => setErr(String(e.message || e)));
-  };
-  return (
-    <div className="status-editor">
-      <h4>Decyzja</h4>
-      {STATIC ? <p className="small muted">Wersja demonstracyjna jest tylko do odczytu — statusy i dziennik decyzji działają w instalacji z bazą danych.</p> : (
-        <>
-          <div className="status-buttons">
-            {REC_STATUS.slice(1).map((x) => (
-              <button key={x} className={`btn ${r.status === x ? "primary" : ""}`} onClick={() => save(x)}>{x}</button>
-            ))}
-          </div>
-          <div className="form-row">
-            <input placeholder="komentarz (opcjonalnie)" value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} />
-            <input placeholder="kto (np. SK KM PSP)" value={author} maxLength={80} onChange={(e) => setAuthor(e.target.value)} style={{ maxWidth: 150 }} />
-          </div>
-          {err && <p className="small" style={{ color: "#dc3c3d" }}>{err}</p>}
-          {log && log.length > 0 && (
-            <ul className="small decision-log">
-              {log.map((l, i) => <li key={i}><b>{l.status}</b> · {l.at.slice(0, 16).replace("T", " ")} · {l.author || "—"}{l.comment ? ` — ${l.comment}` : ""}</li>)}
-            </ul>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 function Journal({ scenario, onPick }: { scenario: string; onPick: (id: string) => void }) {
   const [rows, setRows] = useState<any[] | null>(null);
   useEffect(() => { get(q("/api/delta/journal", { scenario })).then(setRows).catch(() => setRows([])); }, [scenario]);
@@ -720,52 +627,6 @@ function Journal({ scenario, onPick }: { scenario: string; onPick: (id: string) 
 }
 
 // ------------------------------------------------------------------ briefing do druku
-function PrintBriefing({ brief, recs, summary, label, issued, map, onClose }: any) {
-  useEffect(() => { document.body.classList.add("printing"); return () => document.body.classList.remove("printing"); }, []);
-  const active = (summary?.hazards || []).filter((h: any) => h.max_level >= 2);
-  return createPortal(
-    <div className="print-wrap">
-      <div className="print-toolbar no-print">
-        <button className="btn primary" onClick={() => window.print()}>Drukuj / zapisz PDF</button>
-        <button className="btn" onClick={onClose}>Zamknij</button>
-      </div>
-      <article className="print-page">
-        <header>
-          <div className="eyebrow">Pożoga · Delta · briefing na odprawę</div>
-          <h1>Obraz sytuacji i rekomendacje — wydanie {issued}</h1>
-          {label && <div className="print-label">{label}</div>}
-        </header>
-        {map && <figure><img src={map} alt="Mapa zagrożeń w chwili wydruku" /><figcaption>Mapa w chwili wydruku: poziom zagrożenia (rampa niskie → bardzo wysokie), obszary ostrzeżeń, jednostki, rekomendacje (numery = ranga).</figcaption></figure>}
-        <section>
-          <h2>Zagrożenia (72 h)</h2>
-          {active.length === 0 ? <p>Brak zagrożeń na poziomie umiarkowanym lub wyższym.</p> : (
-            <table><thead><tr><th>zagrożenie</th><th>najwyższy poziom</th><th>komórki ≥ umiark.</th><th>szczyt</th></tr></thead><tbody>
-              {active.map((h: any) => <tr key={h.hazard}><td>{h.name}</td><td>{h.level_name}</td><td>{fmt(h.cells_2plus)}</td><td>{h.peak_date}</td></tr>)}
-            </tbody></table>
-          )}
-        </section>
-        <section>
-          <h2>Rekomendacje (15 najważniejszych)</h2>
-          <table><thead><tr><th>#</th><th>rekomendacja</th><th>obszar</th><th>pierwsze działanie</th><th>status</th></tr></thead><tbody>
-            {recs.map((r: any) => (
-              <tr key={r.id}><td>{r.rank}</td><td>{r.title}</td><td>{r.area_name}</td><td>{r.actions?.[0]}</td><td>{r.status || "nowa"}</td></tr>
-            ))}
-          </tbody></table>
-        </section>
-        <section>
-          <h2>Briefing</h2>
-          <pre>{brief?.text ?? "—"}</pre>
-        </section>
-        <footer className="small">
-          Rekomendacje wylicza deterministyczny silnik Delta z jawnych progów; wspierają decyzję, nie zastępują jej.
-          Źródła: IMGW-PIB, Open-Meteo, ISOK (Wody Polskie), OpenStreetMap, NASA FIRMS. Wydrukowano {new Date().toLocaleString("pl-PL")}.
-        </footer>
-      </article>
-    </div>,
-    document.body,
-  );
-}
-
 // ------------------------------------------------------------------ ocena odtworzenia
 function Evaluation({ replay, onPick }: { replay: any; onPick: (id: string) => void }) {
   const [d, setD] = useState<any>(null);

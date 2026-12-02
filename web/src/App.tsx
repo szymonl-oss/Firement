@@ -5,10 +5,14 @@ import Analytics from "./Analytics";
 import Delta from "./Delta";
 import Infra from "./Infra";
 import { ReportView } from "./Ops";
+import Pulpit from "./Pulpit";
+import { useApp } from "./context";
+import { AreaPicker, ModeBanner, ModeSelect, LEVEL_OF } from "./ui";
 import { get, STATIC, fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "./api";
 
+// przykładowe dni mapy pożarowej (dawniej w nagłówku) — teraz w panelu widoku Pożary
 const PRESETS: { label: string; day: string; window: number; focus?: { lat: number; lon: number; zoom: number } }[] = [
-  { label: "Bieżąca sytuacja", day: "", window: 7 },
+  { label: "Dziś", day: "", window: 7 },
   { label: "Biebrza, IV 2020", day: "2020-04-23", window: 7, focus: { lat: 53.55, lon: 22.8, zoom: 9.5 } },
   { label: "Susza, VII 2022", day: "2022-07-28", window: 14 },
   { label: "Wiosna 2025", day: "2025-04-10", window: 14 },
@@ -18,11 +22,11 @@ export default function App() {
   const [meta, setMeta] = useState<any>(null);
   const [day, setDay] = useState("");  // ustawiany z /api/meta (default_day)
   const [windowDays, setWindowDays] = useState(7);
-  const [view, setView] = useState<"map" | "analytics" | "delta" | "infra">(() => (location.hash.startsWith("#/delta") ? "delta" : location.hash.startsWith("#/infra") ? "infra" : "map"));
+  const { view, extra, go, area, areaId, firstVisit, dismissFirst } = useApp();
+  const [picker, setPicker] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
   const [scenario, setScenario] = useState<any>(null);
   const [burned, setBurned] = useState<any>(null);
-  const [report, setReport] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
   const [summary, setSummary] = useState<any>(null);
   const [alerts, setAlerts] = useState<any[]>([]);
@@ -32,27 +36,20 @@ export default function App() {
     boundaries: "woj", effis: false, weather: false,
   });
 
-  // trasy w adresie: #/raport/{jednostka}, #/incident/{id} (linki z alertów)
+  // link z alertu: #/incident/{id} → widok Pożary z zaznaczonym incydentem
   useEffect(() => {
-    const onHash = () => {
-      const h = decodeURIComponent(location.hash);
-      const rep = h.match(/^#\/raport\/(.+)$/), inc = h.match(/^#\/incident\/(\d+)$/);
-      setReport(rep ? rep[1] : null);
-      if (h.startsWith("#/infra")) setView("infra");
-      else if (h.startsWith("#/delta")) setView("delta");
-      if (inc) {
-        setSelection({ type: "incident", id: inc[1] }); setView("map");
-        get(`/api/ontology/incident/${inc[1]}`).then((d) => {
-          const i = d.incident;
-          setFocus({ lat: i.lat, lon: i.lon, zoom: 11 });
-          if (!STATIC) setDay(i.start_ts.slice(0, 10));
-        }).catch(() => undefined);
-      }
-    };
-    onHash();
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+    if (view !== "pozary" || !extra || !/^\d+$/.test(extra)) return;
+    setSelection({ type: "incident", id: extra });
+    get(`/api/ontology/incident/${extra}`).then((d) => {
+      const i = d.incident;
+      setFocus({ lat: i.lat, lon: i.lon, zoom: 11 });
+      if (!STATIC) setDay(i.start_ts.slice(0, 10));
+    }).catch(() => undefined);
+  }, [view, extra]);
+  // obszar pulpitu → kamera mapy pożarowej
+  useEffect(() => {
+    if (view === "pozary" && !extra && areaId !== "pl") setFocus({ lat: area.lat, lon: area.lon, zoom: area.level === "woj" ? 7.4 : area.level === "kppsp" ? 9 : 10.5 });
+  }, [view, areaId, area.lat]);
   useEffect(() => {
     get("/api/meta").then((m) => { setMeta(m); if (m.default_day) setDay((d) => d || m.default_day); });
   }, []);
@@ -73,33 +70,43 @@ export default function App() {
 
   const toggle = (k: keyof Layers) => setLayers((l) => ({ ...l, [k]: !l[k] as any }));
 
-  if (report) {
-    return <ReportView unitId={report} onClose={() => { history.pushState(null, "", location.pathname); setReport(null); }}
+  if (view === "raport" && extra) {
+    return <ReportView unitId={extra} onClose={() => go("pulpit")}
       onOpenIncident={(id) => { location.hash = `#/incident/${id}`; }} />;
   }
+  const TABS: [typeof view, string, string][] = [
+    ["pulpit", "Pulpit", "Sytuacja, zadania i zagrożenia dla wybranego obszaru"],
+    ["zagrozenia", "Zagrożenia", "Delta: wszystkie zagrożenia 72 h i najbliższe godziny, siły i środki, rekomendacje"],
+    ["pozary", "Pożary", "Wykrycia satelitarne, incydenty, ryzyko pożaru (model)"],
+    ["infra", "Infrastruktura", "Techniczny podgląd Polski: energetyka, gaz, woda, drogi, kolej, szpitale…"],
+    ["analityka", "Analityka", "Statystyki, walidacja modelu, porównania jednostek"]];
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">
           <svg viewBox="0 0 32 32" width="22" height="22"><path d="M16 2c2 6 9 9 9 17a9 9 0 0 1-18 0c0-5 3-7 4-11 1 3 3 4 3 4s-1-6 2-10z" fill="#f28c3e" /></svg>
-          <span>POŻOGA</span><small>analityka pożarów · Polska</small>
+          <span>POŻOGA</span><small className="brand-sub">wspólny obraz sytuacji · Polska</small>
         </div>
         <nav className="tabs">
-          <button className={view === "map" ? "on" : ""} onClick={() => setView("map")}>Mapa operacyjna</button>
-          <button className={view === "delta" ? "on" : ""} onClick={() => setView("delta")} title="Wszystkie zagrożenia, siły i środki, rekomendacje na 72 h">Delta</button>
-          <button className={view === "infra" ? "on" : ""} onClick={() => setView("infra")} title="Techniczny podgląd Polski: energetyka, gaz, woda, drogi, kolej, szpitale…">Infrastruktura</button>
-          <button className={view === "analytics" ? "on" : ""} onClick={() => setView("analytics")}>Analityka</button>
-        </nav>
-        <Search onPick={(r) => { if (r.type === "infra") { location.hash = `#/infra?obj=${encodeURIComponent(r.id)}`; setView("infra"); return; } setSelection({ type: r.type, id: r.id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 }); setView("map"); }} />
-        <div className="presets">
-          {PRESETS.map((p) => (
-            <button key={p.label} onClick={() => { setDay(p.day || meta?.default_day || new Date().toISOString().slice(0, 10)); setWindowDays(p.window); if (p.focus) setFocus(p.focus); setView("map"); }}>{p.label}</button>
+          {TABS.map(([v, label, title]) => (
+            <button key={v} className={view === v ? "on" : ""} title={title} onClick={() => go(v)}>{label}</button>
           ))}
-        </div>
+        </nav>
+        <button className="area-chip" onClick={() => setPicker(true)} title="Zmień obszar (kraj, województwo, komenda PSP, gmina)">
+          <span className="eyebrow">{LEVEL_OF[area.level]}</span><b>{area.short}</b><span className="caret">▾</span>
+        </button>
+        <Search onPick={(r) => {
+          if (r.type === "infra") { go("infra", { params: { obj: r.id } }); return; }
+          if (r.type === "admin_unit" && ["woj", "kppsp", "gmi"].includes(r.sub)) { go("pulpit", { area: r.id }); return; }
+          setSelection({ type: r.type, id: r.id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 }); go("pozary");
+        }} />
+        <ModeSelect />
       </header>
+      <ModeBanner />
+      {(picker || firstVisit) && <AreaPicker first={firstVisit && !picker} onClose={() => { setPicker(false); dismissFirst(); }} />}
 
-      {view === "map" && (
+      {view === "pozary" && (
         <div className="kpis">
           <Kpi label="dzień analizy" value={day} sub={isForecast ? "prognoza" : "obserwacje"} />
           <Kpi label="aktywne incydenty" value={fmt(summary?.active)} />
@@ -111,9 +118,19 @@ export default function App() {
       )}
 
       <main className={`main view-${view}`}>
-        {view === "map" ? (
+        {view === "pulpit" ? (
+          <Pulpit />
+        ) : view === "pozary" ? (
           <>
             <aside className="panel left">
+              <section>
+                <h3>Przykładowe zdarzenia</h3>
+                <div className="seg wrap">
+                  {PRESETS.map((p) => (
+                    <button key={p.label} className={(p.day || meta?.default_day) === day ? "on" : ""} onClick={() => { setDay(p.day || meta?.default_day || new Date().toISOString().slice(0, 10)); setWindowDays(p.window); if (p.focus) setFocus(p.focus); }}>{p.label}</button>
+                  ))}
+                </div>
+              </section>
               <section>
                 <h3>Warstwy</h3>
                 <Toggle on={layers.risk} onClick={() => toggle("risk")} label="Ryzyko pożaru (model)" />
@@ -201,12 +218,12 @@ export default function App() {
               </div>
             )}
           </>
-        ) : view === "delta" ? (
+        ) : view === "zagrozenia" ? (
           <Delta />
         ) : view === "infra" ? (
           <Infra />
         ) : (
-          <Analytics onSelectRegion={(id) => { setSelection({ type: "admin_unit", id }); setView("map"); }} />
+          <Analytics onSelectRegion={(id) => { setSelection({ type: "admin_unit", id }); go("pozary"); }} />
         )}
       </main>
     </div>
