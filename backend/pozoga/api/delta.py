@@ -2,21 +2,30 @@
 from __future__ import annotations
 
 import json
+
+import pandas as pd
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel, Field
 
 from .. import db
-from ..delta import engine, llm, resources
+from ..delta import engine, llm, resources, scenarios
 from .ops import _cached, _guard_write
 
 router = APIRouter(prefix="/api/delta")
 
 
-def _issued() -> date:
-    r = db.query_rows("SELECT max(issued) d FROM delta_reco")
-    h = db.query_rows("SELECT min(date) d FROM hazard_cell WHERE date >= current_date - 1")
+def _scn(scenario: str | None) -> str:
+    s = scenario or ""
+    if s and s not in scenarios.SCENARIOS:
+        raise HTTPException(404, "Nieznany scenariusz ćwiczebny")
+    return s
+
+
+def _issued(scenario: str = "") -> date:
+    r = db.query_rows("SELECT max(issued) d FROM delta_reco WHERE scenario = %s", (scenario,))
+    h = db.query_rows("SELECT min(date) d FROM hazard_cell WHERE scenario = %s AND date >= current_date - 1", (scenario,))
     return (r and r[0]["d"]) or (h and h[0]["d"]) or date.today()
 
 
@@ -27,24 +36,27 @@ def meta():
     return {"issued": d0.isoformat(), "days": [(d0 + timedelta(days=k)).isoformat() for k in range(engine.HORIZON)],
             "hazards": engine.HAZARDS, "levels": engine.LEVELS, "equipment": resources.EQUIPMENT,
             "unit_status": resources.STATUS, "llm_provider": llm.provider_name(), "sample_resources": bool(res["s"]),
-            "units": res["n"], "thresholds": {"gust_kmh": engine.GUST, "tmax_c": engine.TMAX, "tmin_c": engine.TMIN,
+            "units": res["n"], "scenarios": [x.as_meta() for x in scenarios.SCENARIOS.values()],
+            "thresholds": {"gust_kmh": engine.GUST, "tmax_c": engine.TMAX, "tmin_c": engine.TMIN,
                                                "snow_cm": engine.SNOW, "precip_mm": engine.PRECIP}}
 
 
 @router.get("/hazards")
-def hazards(k: int = 0):
+def hazards(k: int = 0, scenario: str | None = None):
     """Komórki z poziomem ≥ 1 na dzień k (0..3): poziomy dla każdego zagrożenia."""
-    d = _issued() + timedelta(days=k)
+    s = _scn(scenario)
+    d = _issued(s) + timedelta(days=k)
     rows = db.query_rows("""SELECT h3, jsonb_object_agg(hazard, level) lv, max(level) mx,
                                    (array_agg(hazard ORDER BY score DESC))[1] top
-                            FROM hazard_cell WHERE date = %s GROUP BY h3""", (d,))
+                            FROM hazard_cell WHERE date = %s AND scenario = %s GROUP BY h3""", (d, s))
     return [{"h3": r["h3"], "lv": r["lv"], "mx": r["mx"], "top": r["top"]} for r in rows]
 
 
 @router.get("/cell/{h3}")
-def cell(h3: str):
+def cell(h3: str, scenario: str | None = None):
+    s = _scn(scenario)
     rows = db.query_rows("""SELECT date, hazard, level, reasons FROM hazard_cell WHERE h3 = %s AND date >= %s
-                            ORDER BY date, level DESC""", (h3, _issued()))
+                            AND scenario = %s ORDER BY date, level DESC""", (h3, _issued(s), s))
     g = db.query_rows("""SELECT g.h3, g.t_psp, g.t_osp, g.n_psp_20, g.hydrants, g.buildings, g.lc_forest,
                                 a.name pow, k.name kppsp
                          FROM grid_cell g LEFT JOIN admin_unit a ON a.id = g.pow_id LEFT JOIN admin_unit k ON k.id = g.kppsp_id
@@ -61,8 +73,9 @@ def cell(h3: str):
 
 
 @router.get("/recommendations")
-def recommendations(area: str | None = None, hazard: str | None = None, limit: int = 100):
-    where, p = ["issued = %s"], [_issued()]
+def recommendations(area: str | None = None, hazard: str | None = None, limit: int = 300, scenario: str | None = None):
+    s = _scn(scenario)
+    where, p = ["issued = %s", "scenario = %s"], [_issued(s), s]
     if area:
         where.append("area_id = %s")
         p.append(area)
@@ -73,14 +86,15 @@ def recommendations(area: str | None = None, hazard: str | None = None, limit: i
     return [r["payload"] for r in rows]
 
 
-def hazard_summary(d0: date) -> list[dict]:
+def hazard_summary(d0: date, scenario: str = "") -> list[dict]:
     rows = db.query_rows("""
         SELECT hazard, max(level) mx, count(DISTINCT h3) FILTER (WHERE level >= 2) c2,
+               count(DISTINCT h3) FILTER (WHERE level >= 3) c3,
                (array_agg(date ORDER BY level DESC, date))[1] peak
-        FROM hazard_cell WHERE date >= %s GROUP BY hazard""", (d0,))
+        FROM hazard_cell WHERE date >= %s AND scenario = %s GROUP BY hazard""", (d0, scenario))
     reasons = db.query_rows("""
-        SELECT hazard, r, count(*) n FROM hazard_cell, unnest(reasons) r WHERE date >= %s AND level >= 2
-        GROUP BY 1, 2 ORDER BY 1, 3 DESC""", (d0,))
+        SELECT hazard, r, count(*) n FROM hazard_cell, unnest(reasons) r WHERE date >= %s AND level >= 2 AND scenario = %s
+        GROUP BY 1, 2 ORDER BY 1, 3 DESC""", (d0, scenario))
     top: dict[str, list[str]] = {}
     for r in reasons:
         if len(top.setdefault(r["hazard"], [])) < 3:
@@ -88,31 +102,38 @@ def hazard_summary(d0: date) -> list[dict]:
     by = {r["hazard"]: r for r in rows}
     out = []
     for hz, name in engine.HAZARDS.items():
-        r = by.get(hz, {"mx": 0, "c2": 0, "peak": None})
+        r = by.get(hz, {"mx": 0, "c2": 0, "c3": 0, "peak": None})
         out.append({"hazard": hz, "name": name, "max_level": r["mx"], "level_name": engine.LEVELS[r["mx"]],
-                    "cells_2plus": r["c2"], "peak_date": r["peak"].isoformat() if r["peak"] else None,
+                    "cells_2plus": r["c2"], "cells_3plus": r["c3"], "peak_date": r["peak"].isoformat() if r["peak"] else None,
                     "top_reasons": list(dict.fromkeys(top.get(hz, [])))})
     return out
 
 
 @router.get("/summary")
-def summary():
-    d0 = _issued()
-    return {"issued": d0.isoformat(), "hazards": hazard_summary(d0), "resources": resources.summary(),
-            "recommendations": db.query_rows("SELECT kind, count(*) n FROM delta_reco WHERE issued = %s GROUP BY 1", (d0,))}
+def summary(scenario: str | None = None):
+    s = _scn(scenario)
+    d0 = _issued(s)
+    return {"issued": d0.isoformat(), "scenario": s, "hazards": hazard_summary(d0, s), "resources": resources.summary(),
+            "recommendations": db.query_rows("SELECT kind, count(*) n FROM delta_reco WHERE issued = %s AND scenario = %s GROUP BY 1",
+                                             (d0, s))}
 
 
 @router.get("/warnings")
-def warnings():
-    """Ostrzeżenia IMGW w horyzoncie z geometrią obszarów (uproszczoną)."""
-    d0 = _issued()
-    return _cached(f"warn:{d0}", 600, lambda: _warnings(d0))
+def warnings(scenario: str | None = None):
+    """Ostrzeżenia IMGW w horyzoncie z geometrią obszarów (uproszczoną); w ćwiczeniu + ostrzeżenia syntetyczne."""
+    s = _scn(scenario)
+    d0 = _issued(s)
+    return _cached(f"warn:{d0}:{s}", 600, lambda: _warnings(d0, s))
 
 
-def _warnings(d0: date) -> dict:
-    ws = db.query_rows("""SELECT id, source, event, level, probability, valid_from, valid_to, areas, left(text, 600) text
-                          FROM hazard_warning WHERE valid_to >= %s AND valid_from < %s ORDER BY level DESC, valid_from""",
-                       (d0, d0 + timedelta(days=engine.HORIZON)))
+def _warnings(d0: date, scenario: str = "") -> dict:
+    wdf = engine._active_warnings(d0, scenarios.get(scenario))
+    ws = [{k: (None if (isinstance(v, float) and v != v) else v) for k, v in r.items()} for r in wdf.to_dict("records")]
+    for w in ws:
+        w["text"] = (w.get("text") or "")[:600]
+        w["level"] = int(w["level"] or 0)
+        w["probability"] = int(w.get("probability") or 0)
+    ws.sort(key=lambda w: (-w["level"], str(w["valid_from"])))
     areas = sorted({a for w in ws for a in (w["areas"] or [])})
     geo = db.query_rows("""SELECT id, name, ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, 0.01), 3) g
                            FROM admin_unit WHERE id = ANY(%s)""", (areas,))
@@ -128,15 +149,15 @@ def _warnings(d0: date) -> dict:
                       "properties": {"id": a, "name": by[a]["name"], "level": lv, "hazards": sorted({h for h in hz if h}),
                                      "events": sorted({w["event"] for w in here})}})
     for w in ws:
-        w["valid_from"], w["valid_to"] = w["valid_from"].isoformat(), w["valid_to"].isoformat()
+        w["valid_from"], w["valid_to"] = pd.Timestamp(w["valid_from"]).isoformat(), pd.Timestamp(w["valid_to"]).isoformat()
         w["hazard"] = engine.warning_hazard(w["event"])
         w["n_areas"] = len(w.pop("areas") or [])
     return {"warnings": ws, "areas": {"type": "FeatureCollection", "features": feats}}
 
 
 @router.get("/hydro")
-def hydro():
-    rows = engine._hydro_status()
+def hydro(scenario: str | None = None):
+    rows = engine._hydro_status(scenarios.get(_scn(scenario)))
     out = []
     for r in rows.itertuples():
         lvl, why = engine.hydro_level(r)
@@ -172,17 +193,19 @@ def points():
 
 
 @router.get("/briefing")
-def briefing():
-    d0 = _issued()
+def briefing(scenario: str | None = None):
+    s = _scn(scenario)
+    d0 = _issued(s)
 
     def make():
-        recs = recommendations(limit=15)
-        ws = _warnings(d0)["warnings"]
-        ctx = {"issued": d0.isoformat(), "hazard_summary": hazard_summary(d0), "recommendations": recs,
+        recs = recommendations(limit=15, scenario=s)
+        ws = _warnings(d0, s)["warnings"]
+        ctx = {"issued": d0.isoformat(), "hazard_summary": hazard_summary(d0, s), "recommendations": recs,
                "warnings": list(dict.fromkeys(f"{w['event']} ({w['n_areas']} obsz.)" for w in ws if w["level"] != -1)),
-               "sample_resources": meta()["sample_resources"]}
+               "sample_resources": meta()["sample_resources"],
+               "exercise": scenarios.SCENARIOS[s].name if s else None}
         return llm.briefing(ctx)
-    return _cached(f"brief:{d0}", 900, make)
+    return _cached(f"brief:{d0}:{s}", 900, make)
 
 
 # ------------------------------------------------------------------ zapis (rejestr sił i środków)
@@ -242,6 +265,6 @@ def import_units(csv_text: str = Body(..., media_type="text/csv", max_length=5_0
 
 
 @router.post("/run")
-def run_engine():
+def run_engine(scenario: str | None = None):
     _guard_write()
-    return engine.run()
+    return engine.run(scenario=_scn(scenario))

@@ -33,7 +33,18 @@ CREATE TABLE IF NOT EXISTS ops_equipment (
   PRIMARY KEY (unit_id, type));
 -- delta/engine.py
 CREATE TABLE IF NOT EXISTS hazard_cell (h3 text, date date, hazard text, level smallint, score real, reasons text[],
-  PRIMARY KEY (h3, date, hazard));
-CREATE INDEX IF NOT EXISTS hazard_cell_date ON hazard_cell (date);
+  scenario text NOT NULL DEFAULT '', PRIMARY KEY (h3, date, hazard, scenario));
 CREATE TABLE IF NOT EXISTS delta_reco (id text PRIMARY KEY, issued date, created_at timestamptz DEFAULT now(),
-  rank int, priority real, kind text, hazard text, level smallint, area_id text, payload jsonb);
+  rank int, priority real, kind text, hazard text, level smallint, area_id text, payload jsonb,
+  scenario text NOT NULL DEFAULT '');
+-- aktualizacja instalacji sprzed scenariuszy ćwiczebnych
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'hazard_cell' AND column_name = 'scenario') THEN
+    ALTER TABLE hazard_cell ADD COLUMN scenario text NOT NULL DEFAULT '';
+    ALTER TABLE hazard_cell DROP CONSTRAINT IF EXISTS hazard_cell_pkey;
+    ALTER TABLE hazard_cell ADD PRIMARY KEY (h3, date, hazard, scenario);
+    DROP INDEX IF EXISTS hazard_cell_date;
+  END IF;
+  ALTER TABLE delta_reco ADD COLUMN IF NOT EXISTS scenario text NOT NULL DEFAULT '';
+END $$;
+CREATE INDEX IF NOT EXISTS hazard_cell_date ON hazard_cell (date, scenario);

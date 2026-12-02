@@ -62,18 +62,14 @@ def _rnd(key: str) -> float:
 
 
 def sample_units() -> tuple[pd.DataFrame, pd.DataFrame]:
-    st = db.query_df("""
-        SELECT s.id, s.kind, s.name, ST_Y(s.geom) lat, ST_X(s.geom) lon, g.lc_urban, g.lc_forest, g.lc_water,
-               g.buildings
-        FROM fire_station s LEFT JOIN grid_cell g ON g.h3 = h3_r6(s.geom)
-        WHERE s.kind IN ('PSP', 'OSP')""") if _has_h3_fn() else _stations_py()
+    st = _stations_py()
     units, eq = [], []
     for r in st.itertuples():
         uid = f"{r.kind.lower()}-{r.id}"
         u = _rnd(uid)
         urban = (r.lc_urban or 0) > 0.15
         if r.kind == "PSP":
-            name = r.name if isinstance(r.name, str) else "Jednostka PSP"
+            name = display_name(r.name, "PSP", r.gmina)
             if any(w in name.lower() for w in ("szkoła", "szkoł", "ośrodek szkolenia", "komenda wojewódzka", "akademia")):
                 continue
             units.append(dict(id=uid, station_id=r.id, name=name, kind="PSP", ksrg=True, staff_ready=int(8 + 8 * u),
@@ -85,7 +81,7 @@ def sample_units() -> tuple[pd.DataFrame, pd.DataFrame]:
             ksrg = u < 0.42  # ~4,5 tys. z ~10,7 tys. OSP należy do KSRG
             if not ksrg and u > 0.75:
                 continue  # część małych OSP bez sprzętu bojowego
-            units.append(dict(id=uid, station_id=r.id, name=r.name if isinstance(r.name, str) else "OSP", kind="OSP", ksrg=ksrg,
+            units.append(dict(id=uid, station_id=r.id, name=display_name(r.name, "OSP", r.gmina), kind="OSP", ksrg=ksrg,
                               staff_ready=int((4 if ksrg else 2) + 4 * _rnd(uid + "s")), lat=r.lat, lon=r.lon))
             v = _rnd(uid + "v")
             base = {"GBA": 1 if ksrg or v < 0.5 else 0, "GCBA": 1 if (ksrg and v > 0.55) else 0,
@@ -103,16 +99,22 @@ def sample_units() -> tuple[pd.DataFrame, pd.DataFrame]:
     return U, E
 
 
-def _has_h3_fn() -> bool:
-    return bool(db.query_rows("SELECT 1 FROM pg_proc WHERE proname = 'h3_r6'"))
-
-
 def _stations_py() -> pd.DataFrame:
     import h3
     st = db.query_df("SELECT id, kind, name, ST_Y(geom) lat, ST_X(geom) lon FROM fire_station WHERE kind IN ('PSP', 'OSP')")
     st["h3"] = [h3.latlng_to_cell(a, b, 6) for a, b in zip(st.lat, st.lon)]
-    g = db.query_df("SELECT h3, lc_urban, lc_forest, lc_water, buildings FROM grid_cell")
+    g = db.query_df("""SELECT g.h3, g.lc_urban, g.lc_forest, g.lc_water, g.buildings, a.name gmina
+                       FROM grid_cell g LEFT JOIN admin_unit a ON a.id = g.gmi_id""")
     return st.merge(g, on="h3", how="left")
+
+
+def display_name(name, kind: str, gmina) -> str:
+    """Nazwy z OSM bywają ogólne („Jednostka Ratowniczo-Gaśnicza”) — dopisz gminę, jeśli brak miejscowości."""
+    base = name if isinstance(name, str) and name.strip() else ("Jednostka PSP" if kind == "PSP" else "OSP")
+    if isinstance(gmina, str) and not any(w in base for w in (" w ", " we ", " im. ")) and gmina not in base:
+        g = gmina.removeprefix("gmina ").removeprefix("Gmina ")
+        return f"{base} ({g})"
+    return base
 
 
 def load_sample(replace: bool = False) -> dict:

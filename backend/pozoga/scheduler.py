@@ -3,6 +3,8 @@
 * co 30 min  — FIRMS NRT (7 dni), maska statyczna dla nowych wykryć, incydenty bieżącego roku
 * co 3 h     — pogoda: obserwacje IMGW + prognoza met.no, FWI, predykcja ryzyka (30 dni wstecz + prognoza)
 * 2× dziennie — stopnie zagrożenia pożarowego lasów (IBL)
+* co godzinę  — Delta: wodowskazy i ostrzeżenia IMGW, prognoza 72 h, indeksy zagrożeń, rekomendacje (+ ćwiczenia)
+* co tydzień  — czasy dojazdu (graf drogowy OSM)
 """
 from __future__ import annotations
 
@@ -13,7 +15,8 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from . import db
 from .analytics import incidents, static_mask
-from .ingest import danger_ibl, firms, landcover, ndvi, power, weather
+from .delta import coverage, engine
+from .ingest import danger_ibl, firms, hazards, landcover, ndvi, power, weather
 from .ops import alerts
 from .model import predict
 from .ontology import links
@@ -46,10 +49,16 @@ def weather_job():
     _safe("enrich", incidents.enrich, date.today().year)
 
 
+def delta_job():
+    _safe("hazards", hazards.update)
+    _safe("delta", engine.run_all)
+
+
 def run_once():
     fires_job()
     weather_job()
     _safe("ibl_danger", danger_ibl.update)
+    delta_job()
 
 
 def main():
@@ -63,6 +72,9 @@ def main():
     # nowe kompozyty NDVI (MODIS, co 16 dni) — cecha modelu v2
     s.add_job(lambda: _safe("ndvi", lambda: ndvi.update((date.today() - timedelta(days=60)).isoformat())),
               "cron", day_of_week="mon", hour=4, id="ndvi")
+    # Delta: po odświeżeniu ryzyka pożarowego (weather_job) i co godzinę dla wodowskazów/ostrzeżeń
+    s.add_job(delta_job, "interval", hours=1, id="delta")
+    s.add_job(lambda: _safe("coverage", coverage.compute), "cron", day_of_week="sun", hour=3, id="coverage")
     log.info("Harmonogram uruchomiony")
     s.start()
 

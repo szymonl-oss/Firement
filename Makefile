@@ -2,7 +2,7 @@
 PY ?= .venv/bin/python
 RUN = cd backend && ../$(PY) -m
 
-.PHONY: up down setup reference fires weather enrich burned model skill incidents links report static backfill update api web test
+.PHONY: up down setup reference fires weather enrich burned model skill incidents links delta report static backfill update api web test
 
 up:            ## baza + API + worker + frontend w kontenerach
 	docker compose up -d --build
@@ -54,13 +54,20 @@ skill:         ## archiwalne prognozy Open-Meteo (wiosna 2024–2025) i ocena pr
 links:
 	cd backend && ../$(PY) -c "from pozoga.analytics.incidents import enrich; from pozoga.ontology.links import build; enrich(); build()"
 
+delta:         ## Delta: graf drogowy, hydranty i punkty wody (OSM), czasy dojazdu, rejestr przykładowy, zagrożenia 72 h, rekomendacje
+	$(RUN) pozoga.ingest.osm_ops
+	$(RUN) pozoga.delta.coverage
+	$(RUN) pozoga.delta.resources
+	$(RUN) pozoga.ingest.hazards
+	$(RUN) pozoga.delta.engine all
+
 report:        ## raport analityczny reports/raport_polska.md + wykresy
 	$(RUN) pozoga.report
 
 static:        ## zrzut API do web/public/data (wersja demo bez bazy, np. Vercel)
 	$(RUN) pozoga.export_static
 
-backfill: reference fires weather enrich incidents model links burned report   ## pełne zasilenie od zera
+backfill: reference fires weather enrich incidents model links burned delta report   ## pełne zasilenie od zera
 
 update:        ## jednorazowe odświeżenie operacyjne
 	cd backend && ../$(PY) -c "from pozoga.scheduler import run_once; run_once()"

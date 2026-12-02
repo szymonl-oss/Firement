@@ -5,7 +5,7 @@
 * Dla każdej komórki analitycznej r6: czas dojazdu = mediana czasów do jej komórek r8 dostępnych z drogi
   (typowy punkt komórki, nie najkorzystniejszy).
 * Wyniki: `grid_cell.t_psp` / `t_osp` (najbliższa PSP / OSP) oraz tabela `station_reach` —
-  dla każdej remizy PSP czasy do komórek r6 w zasięgu 45 min (podstawa rekomendacji „przesuń siły”).
+  dla każdej remizy PSP czasy do komórek r6 w zasięgu 90 min (podstawa rekomendacji „przesuń siły”).
 
 Ograniczenia: prędkości wg klasy drogi, bez korków, pory dnia i czasu wyjazdu (alarmowanie OSP ~5–10 min,
 PSP ~1–2 min — doliczane osobno w `TURNOUT`).
@@ -25,7 +25,7 @@ from ..config import DATA_DIR, H3_GRID
 from ..ingest.osm_ops import EDGES_PATH, R_GRAPH
 
 log = logging.getLogger(__name__)
-LIMIT_MIN = 45.0
+LIMIT_MIN = 90.0  # zasięg odwodów (engine.RESERVE_MIN)
 TURNOUT = {"PSP": 2.0, "OSP": 7.0}  # typowy czas od zadysponowania do wyjazdu [min]
 
 DDL = """

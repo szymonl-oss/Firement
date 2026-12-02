@@ -34,7 +34,10 @@ class TemplateProvider:
 
     def brief(self, ctx: dict) -> str:
         recs, hz = ctx.get("recommendations", []), ctx.get("hazard_summary", [])
-        lines = [f"BRIEFING DELTA — {ctx.get('issued')} (horyzont 72 h)", ""]
+        lines = [f"BRIEFING DELTA — {ctx.get('issued')} (horyzont 72 h)"]
+        if ctx.get("exercise"):
+            lines.append(f"ĆWICZENIE: {ctx['exercise']} — dane syntetyczne, nie stan rzeczywisty")
+        lines.append("")
         active = [h for h in hz if h["max_level"] >= 2]
         if not active:
             lines.append("Brak zagrożeń na poziomie umiarkowanym lub wyższym w horyzoncie 72 h.")
@@ -63,7 +66,7 @@ class AnthropicProvider:
               "analitycznego napisz zwięzły briefing po polsku na odprawę (maks. 250 słów): najpierw 2–3 zdania "
               "o sytuacji, potem lista priorytetowych działań z uzasadnieniem. Używaj wyłącznie faktów z danych, "
               "nie dodawaj nowych liczb ani zaleceń. Jeśli dane zawierają flagę sample_resources, zaznacz, że bilans "
-              "sprzętu jest poglądowy.")
+              "sprzętu jest poglądowy. Jeśli pole exercise jest ustawione, zacznij od słowa ĆWICZENIE i nazwy scenariusza.")
 
     def __init__(self):
         import anthropic  # opcjonalna zależność: pip install anthropic
@@ -72,7 +75,7 @@ class AnthropicProvider:
         self.model = os.environ.get("POZOGA_LLM_MODEL", "claude-opus-5-5")
 
     def brief(self, ctx: dict) -> str:
-        payload = {k: ctx.get(k) for k in ("issued", "hazard_summary", "warnings", "sample_resources")}
+        payload = {k: ctx.get(k) for k in ("issued", "exercise", "hazard_summary", "warnings", "sample_resources")}
         payload["recommendations"] = [{k: r.get(k) for k in ("rank", "kind", "area_name", "hazard_name", "level_name",
                                                              "date", "title", "actions", "reasons")}
                                       for r in ctx.get("recommendations", [])[:15]]
