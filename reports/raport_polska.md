@@ -1,5 +1,5 @@
 # Pożary przyrodnicze w Polsce — raport analityczny platformy Pożoga
-_Wygenerowano 2026-12-01 z danych otwartych: NASA FIRMS (VIIRS/MODIS), IMGW-PIB, ESA WorldCover, GUGiK PRG, OpenStreetMap, IBL. Wszystkie liczby wylicza `pozoga.report` bezpośrednio z bazy._
+_Wygenerowano 2026-12-02 z danych otwartych: NASA FIRMS (VIIRS/MODIS), IMGW-PIB, ESA WorldCover, GUGiK PRG, OpenStreetMap, IBL. Wszystkie liczby wylicza `pozoga.report` bezpośrednio z bazy._
 
 ## Najważniejsze wnioski
 
@@ -10,7 +10,8 @@ _Wygenerowano 2026-12-01 z danych otwartych: NASA FIRMS (VIIRS/MODIS), IMGW-PIB,
 5. **Efekt weekendu jest słaby.** Weekendy to 28,6% dni, a startuje w nich 30,7% incydentów rolniczych i 29,9% leśnych. Hipoteza „Polacy palą trawy w sobotę” potwierdza się tylko w niewielkim stopniu.
 6. **Mało jest pożarów „w dziczy”.** 88% incydentów ma ≥ 200 budynków w promieniu 2 km; mediana odległości do najbliższej remizy (PSP/OSP) to 2,1 km (90. percentyl 4,7 km). W Polsce problemem jest raczej styk pożaru z zabudową (WUI) niż czas dojazdu.
 7. **Typowy incydent widziany z orbity jest mały.** Mediana śladu to 11 ha; tylko 203 z 17 709 incydentów (1,1%) przekracza 200 ha i odpowiadają one za 10% łącznej powierzchni śladu. Polska nie ma (jeszcze) reżimu megapożarów: ryzyko to wiele małych, powtarzalnych zdarzeń.
-8. **Model ryzyka bije sam FWI.** Na latach 2024–2025 (niewidzianych w treningu) ROC-AUC 0,869 vs 0,751. W 10% komórko-dni o najwyższym wyniku mieści się 60% pożarów (sam FWI: 28%). Najsilniejsze cechy to wilgotność powietrza, historia pożarów komórki w danym sezonie i FFMC: **pożary w Polsce wracają w te same miejsca**.
+8. **Model ryzyka bije sam FWI.** Na latach 2024–2025 (niewidzianych w treningu) ROC-AUC 0,865 vs 0,753. W 10% komórko-dni o najwyższym wyniku mieści się 60% pożarów (sam FWI: 28%). Najsilniejsze cechy to wilgotność powietrza, historia pożarów komórki w danym sezonie i FFMC: **pożary w Polsce wracają w te same miejsca**.
+9. **Satelita widzi ułamek pożarów, ale dobrze oddaje lata.** Wobec statystyki GUS (dane PSP i LP, 2012–2025) z orbity widać 4,1% pożarów lasów i 3,6% pożarów upraw, łąk i nieużytków. Korelacja rang lat to jednak 0,80 (lasy) i 0,79 (tereny otwarte): lata złe według PSP są złe także z orbity. Według GUS wyładowania odpowiadają za 0,7% pożarów lasów, a podpalenia za 36%.
 
 ![Sezonowość](fig/sezonowosc.png)
 
@@ -20,7 +21,31 @@ _Źródła statyczne też mają letni szczyt, bo latem jest mniej chmur i sateli
 
 ## Studium przypadku: Biebrza, kwiecień 2020
 
-Platforma odtwarza pożar Biebrzańskiego Parku Narodowego jako **jeden incydent**: od 19.04 23:36 UTC do 23.04 11:50 UTC, 420 wykryć, ślad 4 824 ha (oficjalnie spłonęło ok. 5,5 tys. ha), Σ FRP 12 742 MW, klasa terenu: **torfowisko/mokradło**. FWI w dniu startu: 18,9; model przypisał komórce 0,16% szans na pożar w tym dniu (~9× średnia). Najbliższa remiza: 7,0 km.
+Platforma odtwarza pożar Biebrzańskiego Parku Narodowego jako **jeden incydent**: od 19.04 23:36 UTC do 23.04 11:50 UTC, 420 wykryć, ślad 4 824 ha (oficjalnie spłonęło ok. 5,5 tys. ha), Σ FRP 12 742 MW, klasa terenu: **torfowisko/mokradło**. FWI w dniu startu: 18,9; model przypisał komórce 0,34% szans na pożar w tym dniu (~20× średnia). Najbliższa remiza: 7,0 km.
+
+## Wiarygodność: satelita a statystyka oficjalna (GUS)
+
+![Walidacja](fig/walidacja_gus.png)
+
+| Grupa | pożary GUS | incydenty satelitarne | wykrywalność | korelacja rang lat | korelacja w województwach (lata) | między województwami |
+|---|---:|---:|---:|---:|---:|---:|
+| lasy | 92 436 | 3 776 | 4,1% | 0,80 | 0,62 | 0,39 |
+| uprawy, łąki, rżyska i nieużytki | 356 117 | 12 942 | 3,6% | 0,79 | 0,60 | 0,68 |
+
+Wykrywalność pożarów lasów jest najwyższa w województwach małopolskie, warmińsko-mazurskie, podkarpackie (duże, szybkie pożary borów), a najniższa w pomorskie, łódzkie, kujawsko-pomorskie. Ślad satelitarny jest 3,1× większy od powierzchni z GUS, bo piksel VIIRS (375 m) zawyża mały pożar. Wniosek: platforma nie zastępuje ewidencji PSP, ale jest wiarygodnym wskaźnikiem *zmienności* zagrożenia i wykrywa duże zdarzenia w czasie bliskim rzeczywistemu.
+
+## Spalona powierzchnia z Sentinel-2 (dNBR)
+
+Dla 443 incydentów ≥ 100 ha od 2017 r. platforma liczy różnicowy wskaźnik spalenizny (dNBR) z mozaik bezchmurnych scen Sentinel-2 przed i po pożarze. Wynik wiarygodny ma 243 incydentów, 183 leży na terenie rolniczym (żniwa i orka też obniżają NBR), 17 nie ma bezchmurnych scen.
+
+| Teren | incydenty | ślad VIIRS [ha] | spalone dNBR ≥ 0,10 [ha] | stosunek |
+|---|---:|---:|---:|---:|
+| las | 68 | 11 817 | 7 921 | 0,67 |
+| las/mozaika | 22 | 3 722 | 2 623 | 0,70 |
+| torfowisko/mokradło | 4 | 5 450 | 4 237 | 0,78 |
+| łąki/nieużytki | 149 | 31 336 | 25 199 | 0,80 |
+
+Na Biebrzy (IV 2020) dNBR daje ok. 4 tys. ha spalenizny (2,3 tys. ha o ciężkości co najmniej umiarkowanej) przy oficjalnych ~5,5 tys. ha: część pożaru torfowiskowego pod wodą i trzciną daje słaby sygnał NBR.
 
 ## Regiony
 
@@ -68,12 +93,27 @@ Komórki z klasą „zabudowa” i pożarami co roku to kandydaci do ręcznej we
 
 | Model | ROC-AUC | PR-AUC | pożary w top 5% | w top 10% |
 |---|---:|---:|---:|---:|
-| LightGBM (pogoda + teren + historia) | 0,869 | 0,0102 | 44,3% | 59,9% |
-| Sam FWI | 0,751 | 0,0013 | 15,5% | 27,7% |
-| FWI × historia komórki | 0,803 | 0,0045 | 32,7% | 46,7% |
-| Sama historia komórki (sezonowa) | 0,772 | 0,0010 | 26,8% | 40,0% |
+| LightGBM v2 (+ las BDL, gleba MERRA-2, NDVI, czas od pożaru), skalibrowany | 0,865 | 0,0027 | 46,7% | 59,8% |
+| LightGBM v2 bez kalibracji | 0,865 | 0,0027 | 46,7% | 59,8% |
+| LightGBM v1 (pogoda + teren + historia), skalibrowany | 0,866 | 0,0031 | 43,2% | 58,3% |
+| LightGBM v1 bez kalibracji (poprzednia wersja) | 0,866 | 0,0031 | 43,2% | 58,3% |
+| Sam FWI | 0,753 | 0,0005 | 15,7% | 27,7% |
+| FWI × historia komórki | 0,804 | 0,0011 | 32,7% | 47,1% |
+| Sama historia komórki (sezonowa) | 0,772 | 0,0034 | 25,7% | 40,0% |
 
-Etykieta: ≥ 1 wykrycie roślinne VIIRS-SNPP w komórce H3 (~36 km²) danego dnia. Trening 2012–2023, walidacja 2024–2025. Kalibracja: średnia prognoza na walidacji 3,70 vs obserwowana częstość 1,72 na 10 tys. komórko-dni. Model zawyża poziom, bo lata walidacyjne były spokojniejsze niż średnia treningowa; ranking (który komórki są groźniejsze) jest stabilny.
+Etykieta: ≥ 1 wykrycie roślinne VIIRS-SNPP w komórce H3 (~36 km²) danego dnia. Trening 2012–2021, kalibracja izotoniczna 2022–2023, test 2024–2025. Model v2 dodaje strukturę drzewostanów z Banku Danych o Lasach, wilgotność gleby i opad z reanalizy MERRA-2 (NASA POWER), NDVI z MODIS oraz czas od ostatniego pożaru w komórce. Wszystkie te cechy są brane z opóźnieniem ≥ 8 dni, więc nadają się do prognozy na tydzień naprzód.
+
+**Kalibracja.** Średnia prognoza na teście: 1,79 wobec obserwowanej częstości 1,72 na 10 tys. komórko-dni (przed kalibracją 4,35, czyli 2,5× za dużo: lata testowe były spokojniejsze niż średnia treningowa).
+
+**Co dały nowe cechy?** Niewiele w ROC-AUC (ranking v1 i v2 jest podobny), więcej w najwyższym przedziale ryzyka (top 5% komórko-dni). Najważniejszy zysk v2 to poprawnie skalibrowane prawdopodobieństwa i cechy znane z wyprzedzeniem.
+
+### Prognoza na 1–7 dni
+
+![Wyprzedzenie](fig/prognoza_wyprzedzenie.png)
+
+Ten sam model, ta sama pogoda wolnozmienna; zmienia się tylko pogoda dnia docelowego: obserwowana (górna granica), z archiwalnych przebiegów prognoz Open-Meteo albo z dnia wydania (persystencja, dolna granica).
+
+Persystencja pogody traci szybko: 46% przy 1 dniu, 26% przy 7 dniach.
 
 ## Ograniczenia
 

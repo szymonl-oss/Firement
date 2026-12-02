@@ -36,7 +36,6 @@ def predict(start: date, end: date | None = None, skip_winter_before: date | Non
         log.warning("Brak pogody dla %s – %s", start, end)
         return 0
     slow = SlowState(start, end) if any(f in SLOW_COLS for f in feats) else None
-    obs_to = weather.loc[~weather.is_forecast, "date"].max()
     total = 0
     for d, wd in weather.groupby("date"):
         if skip_winter_before and d.date() < skip_winter_before and d.month in (12, 1, 2):
@@ -47,7 +46,7 @@ def predict(start: date, end: date | None = None, skip_winter_before: date | Non
             continue
         p = booster.predict(df[feats])
         df["p_fire"] = (calib(p) if calib is not None else p).round(6)
-        df["lead_days"] = max(0, (d - obs_to).days) if pd.notna(obs_to) else 0
+        df["lead_days"] = max(0, (d.date() - date.today()).days)  # wyprzedzenie względem dnia wydania prognozy
         df["risk_class"] = risk_class(df.p_fire.to_numpy())
         df["exposure"] = (df.p_fire * np.expm1(df.buildings_wui)).round(4)
         df["date"] = df.date.dt.strftime("%Y-%m-%d")

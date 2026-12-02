@@ -86,7 +86,12 @@ def backfill() -> int:
                 if (p.id, int(start[:4])) in done:
                     continue
                 first = (pd.Timestamp(start) - pd.Timedelta(days=1)).date().isoformat()  # okno opadu
-                h = _fetch(client, p.lat, p.lon, first, end)
+                try:
+                    h = _fetch(client, p.lat, p.lon, first, end)
+                except (RuntimeError, httpx.HTTPError) as e:  # limit darmowego API: odczekaj i idź dalej
+                    log.warning("punkt %s %s pominięty (%s), przerwa 10 min", p.id, start[:4], e)
+                    time.sleep(600)
+                    continue
                 d = to_daily(h)
                 d = d.dropna(subset=["t_noon", "rh_noon", "wind_noon"])
                 d["point_id"] = p.id

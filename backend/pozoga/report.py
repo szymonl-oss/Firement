@@ -145,13 +145,13 @@ def build() -> Path:
     # 9. Model
     model = json.loads((OUT / "model_metrics.json").read_text()) if (OUT / "model_metrics.json").exists() else None
     if model:
-        m = pd.DataFrame([x for x in model["metrics"] if "bez kalibracji" not in x["model"] or "poprzednia" in x["model"]])
+        m = pd.DataFrame([x for x in model["metrics"] if "bez kalibracji" not in x["model"]])  # kalibracja nie zmienia rankingu
         m["model"] = m.model.str.replace(r" \(.*\)", "", regex=True).str.replace(", skalibrowany", " (skalibrowany)")
         fig, ax = plt.subplots(figsize=(7, 2.9))
         ax.barh(m.model[::-1], m.capture_top10pct[::-1] * 100, color=C["blue"], height=0.55)
         for i, v in enumerate(m.capture_top10pct[::-1] * 100):
             ax.text(v + 1, i, f"{v:.0f}%", va="center", fontsize=8, color=C["ink"])
-        _style(ax, f"Odsetek pożarów w 10% komórko-dni o najwyższym wyniku (walidacja {model['valid_years'][0]}–{model['valid_years'][1]})")
+        _style(ax, f"Pożary w 10% najgroźniejszych komórko-dni (test {model['valid_years'][0]}–{model['valid_years'][1]})")
         ax.grid(axis="x", color=C["grid"])
         ax.grid(axis="y", visible=False)
         ax.set_xlim(0, 100)
@@ -289,9 +289,9 @@ def build() -> Path:
         ok = burned[burned.status == "ok"]
         lines += ["## Spalona powierzchnia z Sentinel-2 (dNBR)", "",
                   f"Dla {N(len(burned))} incydentów ≥ 100 ha od 2017 r. platforma liczy różnicowy wskaźnik spalenizny (dNBR) z mozaik "
-                  f"bezchmurnych scen Sentinel-2 przed i po pożarze. Wynik wiarygodny ma {N(len(ok))} incydentów, "
-                  f"{N((burned.status == 'uncertain_cropland').sum())} leży na terenie rolniczym (żniwa i orka też obniżają NBR), "
-                  f"{N(burned.status.isin(['cloudy', 'no_scenes']).sum())} nie ma bezchmurnych scen.", "",
+                  f"bezchmurnych scen Sentinel-2 przed i po pożarze. Wynik wiarygodny: {N(len(ok))}; niepewny, bo na terenie rolniczym "
+                  f"(żniwa i orka też obniżają NBR): {N((burned.status == 'uncertain_cropland').sum())}; "
+                  f"bez wystarczająco bezchmurnych scen: {N(burned.status.isin(['cloudy', 'no_scenes']).sum())}.", "",
                   "| Teren | incydenty | ślad VIIRS [ha] | spalone dNBR ≥ 0,10 [ha] | stosunek |", "|---|---:|---:|---:|---:|"]
         for lc, g in ok.groupby("landcover"):
             if len(g) >= 3:
