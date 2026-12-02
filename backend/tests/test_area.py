@@ -64,6 +64,14 @@ def test_at_cell(fake_hierarchy):
         A.at_cell("86000000fffffff")
 
 
+def test_static_paths_for_areas():
+    """Musi odpowiadać staticPath() w web/src/api.ts — bez dwukropków w nazwach plików."""
+    from pozoga.export_static import static_path
+    assert static_path("/api/area/kppsp:1331814") == "area/kppsp_1331814.json"
+    assert static_path("/api/area/woj:02/children?scenario=orkan") == "area/woj_02/children__scenario-orkan.json"
+    assert static_path("/api/delta/briefing?scenario=orkan&scope=woj:02") == "delta/briefing__scenario-orkan_scope-woj_02.json"
+
+
 def test_when_labels():
     d0 = date(2026, 12, 2)
     assert [A._when(date(2026, 12, 2 + k), d0) for k in range(4)] == ["dziś", "jutro", "pojutrze", "05.12"]

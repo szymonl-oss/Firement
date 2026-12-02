@@ -46,7 +46,9 @@ export default function Pulpit() {
       label: [area.name, mode ? `${m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}: ${m.name}` : null].filter(Boolean).join(" · ") });
   };
 
-  if (err) return <div className="pulpit"><Head onPick={() => setPicker(true)} /><p className="muted">Pulpit niedostępny dla tego obszaru ({err}).</p>{picker && <AreaPicker onClose={() => setPicker(false)} />}</div>;
+  if (err) return <div className="pulpit"><Head onPick={() => setPicker(true)} /><p className="muted">{STATIC
+    ? "Ten pulpit nie wchodzi do wersji demonstracyjnej: gminy są w niej tylko w stanie rzeczywistym, a odtworzenie powodzi — na poziomie kraju i województw. Wersja z serwerem liczy każdy pulpit na bieżąco."
+    : `Pulpit niedostępny dla tego obszaru (${err}).`}</p>{picker && <AreaPicker onClose={() => setPicker(false)} />}</div>;
   const st = d?.status;
   const live = !mode;
   return (
@@ -186,7 +188,7 @@ export default function Pulpit() {
 
           <section className="card wide actions-card">
             <button className="btn primary" onClick={print}>Briefing do druku</button>
-            {areaId !== "pl" && <a className="btn" href={`#/raport/${areaId}`}>Raport obszaru (historia, sezonowość, ekspozycja)</a>}
+            {areaId !== "pl" && !(STATIC && area.level === "gmi") && <a className="btn" href={`#/raport/${areaId}`}>Raport obszaru (historia, sezonowość, ekspozycja)</a>}
             {!STATIC && live && areaId !== "pl" && <button className="btn" onClick={() => setSubscribe(!subscribe)}>Powiadamiaj mnie</button>}
             {subscribe && <div className="subscribe-wrap"><SubscribeBox areaId={areaId} areaName={area.name} defaultTopic="delta" /></div>}
           </section>

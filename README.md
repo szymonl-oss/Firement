@@ -26,6 +26,7 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | Ontologia | Tabela `links` (located_in, nearest_station, weather_from, similar_to) i endpoint `/api/ontology/{typ}/{id}` | `ontology/links.py` |
 | API | FastAPI, ok. 25 endpointów: ryzyko, incydenty, wykrycia, alerty, wyszukiwarka, statystyki | `api/main.py` |
 | UI | React + MapLibre + deck.gl: heksagony ryzyka, incydenty, wykrycia, remizy, EFFIS WMS, panel obiektu, analityka | `web/src/` |
+| **Pulpit obszaru** | Strona startowa na każdym szczeblu (kraj → województwo → komenda PSP → gmina): sytuacja jednym zdaniem, 5 zagrożeń × 72 h, do zrobienia, zagrożona infrastruktura, siły, pożary, tabela podjednostek. Wspólny obszar i tryb (stan rzeczywisty / ćwiczenie / odtworzenie) dla wszystkich widoków | `api/area.py`, `web/src/Pulpit.tsx`, `web/src/context.tsx` |
 | **Delta** | Wspólny obraz sytuacji i rekomendacje wyprzedzające (72 h) dla pięciu zagrożeń: pożary, powodzie i podtopienia, wichury i burze, upał i susza, mróz, śnieg i oblodzenie. Rejestr sił i środków, czasy dojazdu po grafie drogowym, bilans sprzętu z propozycjami przesunięć, briefing (szablon lub opcjonalnie model językowy), scenariusze ćwiczebne | `delta/`, `web/src/Delta.tsx` |
 | **Infrastruktura** | Techniczny podgląd Polski z OSM: 38 rodzajów obiektów w 9 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, ratownictwo i zdrowie, obiekty wrażliwe, łączność), krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
 | Raport | Wnioski z danych generowane z bazy | `pozoga/report.py` → [`reports/raport_polska.md`](reports/raport_polska.md) |
@@ -90,6 +91,23 @@ Uwagi analityka i subskrypcje nie mają uwierzytelniania. Instancję z zapisem w
 ### Klucz FIRMS (opcjonalny)
 
 NASA publikuje roczne archiwum krajowe z opóźnieniem. Do tego czasu bieżący rok zasilają tylko pliki NRT z ostatnich 7 dni. Darmowy `FIRMS_MAP_KEY` (https://firms.modaps.eosdis.nasa.gov/api/map_key/) wpisany w `.env` pozwala uzupełnić lukę poleceniem `python -m pozoga.ingest.firms gap`.
+
+## Jak korzystać — każdy szczebel
+
+Pożoga otwiera się na **Pulpicie** wybranego obszaru. Przy pierwszej wizycie pyta „Gdzie pracujesz?”: kraj, województwo, komenda PSP albo gmina. Wybór zapamiętuje przeglądarka i niesie go adres (`#/pulpit/kppsp:1331814`), więc link wysłany koledze otwiera ten sam obraz. Nie ma logowania; wybór obszaru to wygoda, nie uprawnienia.
+
+![Pulpit komendy PSP](reports/screens/pulpit_komenda.png)
+
+Pulpit odpowiada na pytania dyżurnego w tej kolejności: **co się dzieje** (jedno zdanie i 5 kafli zagrożeń na 72 h, zawsze poziom słowem i kolorem), **co zrobić** (rekomendacje dla obszaru i — oznaczone „z poziomu województwa” — wydane wyżej, które go obejmują), **co nadchodzi w godzinach** (nowcast 0–12 h), **co jest zagrożone** (obiekty krytyczne w strefach ≥ wysokie), **czym dysponuję** (gotowość jednostek, deficyty, dojazd PSP) i **jak jest niżej** (tabela podjednostek od najbardziej zagrożonej; klik schodzi szczebel niżej, okruszki wracają wyżej). Każdy kafel i link otwiera widok szczegółowy już ustawiony na ten obszar i tryb: mapa przybliżona do granic z obrysem, listy zawężone (z przełącznikiem „cały kraj”), panel komórki i obiektu z linkiem zwrotnym „Pulpit: gmina · komenda”.
+
+| Kto | Typowy przebieg |
+|---|---|
+| **KG PSP / kraj** | Pulpit Polski: które województwa mają najwyższe zagrożenie i najwięcej otwartych rekomendacji → klik w województwo. Tryb „Ćwiczenie” w prawym górnym rogu przełącza cały system na dane syntetyczne (pomarańczowy pasek na każdym widoku). |
+| **KW PSP / wojewoda** | Pulpit województwa: komendy od najbardziej zagrożonej, rekomendacje regionalne (gotowość, przesunięcia sprzętu), infrastruktura w strefach zagrożenia. „Briefing do druku” zawężony do województwa. |
+| **KP/KM PSP** | Pulpit komendy: własne rekomendacje i te z poziomu KW, które obejmują powiat; jednostki PSP/OSP i czasy dojazdu; gminy w tabeli. Status rekomendacji (przyjęta / zrealizowana) trafia do dziennika decyzji. „Powiadamiaj mnie” zapisuje webhook lub e-mail dla komendy. |
+| **Gmina (wójt, burmistrz, OSP)** | Pulpit gminy: zagrożenia w komórkach siatki obejmujących gminę, wycinek rekomendacji komendy dotyczący tej gminy, lista OSP i JRG, zagrożone obiekty na terenie gminy. |
+
+API pulpitu: `GET /api/area/{id}?scenario=` (id: `pl`, `woj:02`, `kppsp:…`, `gmi:…`), `GET /api/area/{id}/children`, `GET /api/area?q=&level=` (wyszukiwarka obszarów), `GET /api/area/at/{h3}` (gmina, komenda i województwo komórki). Zakres obszaru przyjmują też `/api/delta/recommendations?scope=`, `/api/delta/briefing?scope=` i `/api/infra/exposure?scope=&scenario=`. W demo (Vercel) pulpity kraju, województw i komend są dla stanu rzeczywistego i obu ćwiczeń, gmin — dla stanu rzeczywistego, a odtworzenie powodzi — dla kraju i województw; listy zawęża przeglądarka tymi samymi regułami co serwer.
 
 ## Delta: wspólny obraz sytuacji i rekomendacje wyprzedzające
 
@@ -303,3 +321,5 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Delta: czasy dojazdu** liczone są z prędkości wg klasy drogi, bez korków, pory dnia i warunków (śnieg, wiatrołomy), w rozdzielczości ok. 1 km. Zasięg wodowskazu to jego komórka i sąsiednie (~10 km), a nie model hydrauliczny; stan bieżący jest utrzymany w całym horyzoncie. Zasięg wodowskazu wyznaczają strefy ISOK do ~20 km, a nie model hydrauliczny.
 * **Delta: odtworzenie i backtest.** Odtworzenie działa bez archiwalnych ostrzeżeń IMGW (rzeczywisty system miałby je wcześniej) i z dzisiejszymi stanami ostrzegawczymi i alarmowymi. Średnie dobowe stany wód wygładzają kulminacje. Komendy bez wodowskazów z ustalonymi stanami są nieweryfikowalne (np. Głuchołazy). Backtest sprawdza prognozę względem ERA5, a nie szkody.
 * **Delta: podpis decyzji** to wolny tekst, dopóki system nie ma logowania i ról.
+* **Pulpit: wybór obszaru to nie uprawnienia.** Bez logowania każdy widzi każdy obszar; zapis statusów chroni tylko `POZOGA_READ_ONLY`. Role i obszary przypisane do kont to osobny etap.
+* **Pulpit gminy dziedziczy rozdzielczość siatki ~36 km².** Zagrożenia i obiekty liczone są w komórkach H3, których środek leży w gminie; mała gmina (zwykle miejska) bez takiej komórki dostaje komórkę obejmującą jej środek i oznaczenie „wynik przybliżony”. Rekomendacje powstają na poziomie komendy i województwa — gmina widzi ich wycinek, nie osobne rekomendacje gminne.

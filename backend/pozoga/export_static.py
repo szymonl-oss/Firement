@@ -41,7 +41,7 @@ def static_path(url: str) -> str:
     if path.startswith("weather/"):
         q = ""
     path = path.replace(":", "_")
-    q = q.replace("&", "_").replace("=", "-")
+    q = q.replace("&", "_").replace("=", "-").replace(":", "_")
     return f"{path}{'__' + q if q else ''}.json"
 
 
@@ -169,6 +169,84 @@ def export_replays(ex: "Exporter", meta: dict) -> None:
             for parent, v in shards.items():
                 ex.write(f"delta/cell/{parent}__scenario-{scn}.json", v)
         log.info("Odtworzenie %s: %d wydań; razem %d plików, %.1f MB", rp["id"], len(rp["days"]), ex.n, ex.bytes / 1e6)
+
+
+CHILD_KEYS = ("id", "short", "type", "level_max", "hazard", "when", "open_recs", "infra_hot", "fires", "approx")
+
+
+def _slim_area(d: dict, live: bool) -> dict:
+    """Pulpit w demo: obrys z ontology/admin_unit (już w demo), rekomendacje „do zrobienia” jako identyfikatory
+    (przeglądarka bierze je z pliku rekomendacji scenariusza), komórki tylko w stanie rzeczywistym (zawężanie list)."""
+    d = dict(d)
+    d.pop("outline", None)
+    rec = dict(d["recommendations"])
+    rec["top_ids"] = [r["id"] for r in rec.pop("top")]
+    d["recommendations"] = rec
+    if not live:
+        d.pop("cells", None)
+    return d
+
+
+def export_areas(ex: "Exporter", meta: dict) -> None:
+    """Pulpity obszarów (patrz api/area.py): kraj, województwa i komendy PSP — stan rzeczywisty i ćwiczenia;
+    gminy — stan rzeczywisty; odtworzenia — kraj i województwa w każdym wydaniu. Do tego briefingi w zakresie
+    województw i komend, wyszukiwarka obszarów, mapa komórka → gmina/komenda i pełne listy zagrożonej infrastruktury."""
+    from .api import area as A
+    H = A.hierarchy()
+    upper = ["pl"] + sorted(u for u, x in H["units"].items() if x["level"] == "woj")
+    kp = sorted(u for u, x in H["units"].items() if x["level"] == "kppsp" and u in H["parent"])
+    gm = sorted(u for u, x in H["units"].items() if x["level"] == "gmi" and u in H["parent"])
+    scen = [""] + [x["id"] for x in meta["scenarios"]]
+    replay_scen = [f"{rp['id']}@{d}" for rp in meta.get("replays", []) for d in rp["days"]]
+
+    def one(aid: str, scn: str, children: bool = True) -> None:
+        sq = f"?scenario={scn}" if scn else ""
+        d = ex.fetch(f"/api/area/{aid}{sq}")
+        if d is None:
+            return
+        ex.write(static_path(f"/api/area/{aid}{sq}"), _slim_area(d, live=not scn))
+        if children and d.get("child_level"):
+            ch = ex.fetch(f"/api/area/{aid}/children{sq}") or []
+            ex.write(static_path(f"/api/area/{aid}/children{sq}"), [{k: c.get(k) for k in CHILD_KEYS} for c in ch])
+
+    for scn in scen:
+        for aid in upper + kp:
+            one(aid, scn)
+            if aid != "pl":
+                ex.save(f"/api/delta/briefing?scenario={scn}&scope={aid}" if scn else f"/api/delta/briefing?scope={aid}")
+        log.info("Pulpity %s: razem %d plików, %.1f MB", scn or "stan rzeczywisty", ex.n, ex.bytes / 1e6)
+    for aid in gm:
+        one(aid, "", children=False)
+    log.info("Pulpity gmin: razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+    for scn in replay_scen:
+        for aid in upper:
+            one(aid, scn)
+    log.info("Pulpity odtworzeń: razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+    # wyszukiwarka obszarów i komórka → jednostki (shardy H3 r3, jak komórki ontologii)
+    ex.write("area/index.json", A.search_areas(limit=100000))
+    shards: dict[str, dict] = {}
+    for c in H["by_cell"]:
+        shards.setdefault(h3.cell_to_parent(c, CELL_SHARD_RES), {})[c] = A.at_cell(c)
+    for parent, v in shards.items():
+        ex.write(f"area/at/{parent}.json", v)
+    # zagrożona infrastruktura: pełna lista na scenariusz, zawężana w przeglądarce po komórkach obszaru
+    for scn in scen + replay_scen:
+        rows = ex.fetch(f"/api/infra/exposure?limit=100000{'&scenario=' + scn if scn else ''}") or []
+        ex.write(f"infra/exposure_all{'__scenario-' + scn.replace(':', '_') if scn else ''}.json", rows)
+    log.info("Pulpity: GOTOWE, razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+
+def run_areas(out: Path = OUT_DEFAULT) -> None:
+    """Tylko pulpity obszarów: python -m pozoga.export_static areas"""
+    _clear(out / "area")
+    for f in (out / "infra").glob("exposure_all*.json"):
+        f.unlink()
+    for f in (out / "delta").glob("briefing__*scope-*.json"):
+        f.unlink()
+    ex = Exporter(out)
+    meta = ex.fetch("/api/delta/meta")
+    export_areas(ex, meta)
 
 
 INFRA_BUCKETS = 16     # szczegóły obiektów: infra/object/{rodzaj}__{hash % 16}.json
@@ -346,6 +424,9 @@ def run(out: Path = OUT_DEFAULT) -> None:
     ex.write("search_index.json", idx + infra_search_rows())
     export_delta(ex)
     export_infra(ex)
+    dmeta = ex.fetch("/api/delta/meta")
+    if dmeta:
+        export_areas(ex, dmeta)
     log.info("GOTOWE: %d plików, %.1f MB w %s", ex.n, ex.bytes / 1e6, out)
 
 
@@ -354,6 +435,8 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["delta"]:
         run_delta(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["areas"]:
+        run_areas(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["infra"]:
         run_infra(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:

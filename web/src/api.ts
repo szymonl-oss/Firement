@@ -1,4 +1,4 @@
-import { cellToParent } from "h3-js";
+import { cellToParent, latLngToCell } from "h3-js";
 
 /** Wersja statyczna (np. Vercel): zrzut API w /data/*.json, budowana z VITE_STATIC=1. */
 export const STATIC = (import.meta as any).env?.VITE_STATIC === "1";
@@ -9,7 +9,7 @@ export function staticPath(url: string): string {
   if (path.startsWith("incidents/")) { path = "ontology/incident/" + path.split("/")[1]; q = ""; }
   if (path.startsWith("weather/")) q = "";
   path = path.replace(/:/g, "_");
-  q = q.replace(/&/g, "_").replace(/=/g, "-");
+  q = q.replace(/&/g, "_").replace(/=/g, "-").replace(/:/g, "_");
   return `/data/${path}${q ? "__" + q : ""}.json`;
 }
 
@@ -33,7 +33,90 @@ export function infraBucket(id: string): number {
   return h % 16;
 }
 
+// ---------------------------------------------------------------- pulpity obszarów w demo (export_static.export_areas)
+const LEVEL_LABEL: Record<string, string> = { woj: "województwo", kppsp: "komenda PSP" };
+const levelOf = (id: string) => id.split(":")[0];
+/** Adres z parametrami w stałej kolejności, bez kodowania (jak w eksporcie). */
+function rawUrl(base: string, params: [string, string | null | undefined][]) {
+  const q = params.filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join("&");
+  return base + (q ? "?" + q : "");
+}
+const liveArea = (id: string) => fetchJson(staticPath(`/api/area/${id}`));
+
+/** Zawężenie rekomendacji do obszaru — te same reguły co api/area.scoped_recommendations. */
+async function scopeRecs(rows: any[], scope: string): Promise<any[]> {
+  if (!scope || scope === "pl") return rows;
+  const a = await liveArea(scope);
+  const lvl = levelOf(scope);
+  const cells = new Set<string>(a.cells || []);
+  const up = a.area.parents.map((p: any) => p.id).filter((id: string) => id !== "pl");
+  const hits = (r: any) => (r.cells || []).some((c: string) => cells.has(c));
+  const out = rows.filter((r) =>
+    lvl === "woj" ? r.area_id === scope || r.woj_id === scope
+      : lvl === "kppsp" ? r.area_id === scope || (up.includes(r.area_id) && hits(r))
+        : up.includes(r.area_id) && hits(r));
+  return out.map((r) => (lvl !== "woj" && r.area_id !== scope ? { ...r, scope_from: LEVEL_LABEL[levelOf(r.area_id)] } : r));
+}
+
+async function staticArea(path: string): Promise<any | undefined> {
+  const [p0, qs = ""] = path.split("?");
+  const P = new URLSearchParams(qs);                       // dekoduje np. powodz2024%402024-09-14
+  const scn = P.get("scenario") || "";
+  const at = p0.match(/^\/api\/area\/at\/([0-9a-f]+)$/);
+  if (at) {
+    const shard = await fetchJson(`/data/area/at/${cellToParent(at[1], 3)}.json`);
+    if (!shard[at[1]]) throw new Error(NOT_IN_DEMO);
+    return shard[at[1]];
+  }
+  if (p0 === "/api/area") {
+    const ql = (P.get("q") || "").trim().toLowerCase(), lvl = P.get("level");
+    const idx: any[] = await fetchJson("/data/area/index.json");
+    return idx.filter((r) => (!lvl || r.level === lvl) && (!ql || r.short.toLowerCase().includes(ql))).slice(0, +(P.get("limit") || 20));
+  }
+  const ar = p0.match(/^\/api\/area\/([\w:]+)(\/children)?$/);
+  if (ar) {
+    const [, id, ch] = ar;
+    const d = await fetchJson(staticPath(rawUrl(`/api/area/${id}${ch || ""}`, [["scenario", scn]])));
+    if (ch) return d;
+    const recs = await fetchJson(staticPath(rawUrl("/api/delta/recommendations", [["scenario", scn]]))).catch(() => []);
+    const byId = new Map((await scopeRecs(recs, id).catch(() => recs)).map((r: any) => [r.id, r]));
+    const top = (d.recommendations.top_ids || []).map((x: string) => byId.get(x)).filter(Boolean);
+    const outline = id === "pl" ? null
+      : await fetchJson(staticPath(`/api/ontology/admin_unit/${id}`)).then((o) => o.object?.geom ?? null).catch(() => null);
+    return { ...d, outline, recommendations: { ...d.recommendations, top } };
+  }
+  const scope = P.get("scope");
+  if (p0 === "/api/delta/recommendations" && scope) {
+    const rows = await fetchJson(staticPath(rawUrl(p0, [["scenario", scn]])));
+    return scopeRecs(rows, scope);
+  }
+  if (p0 === "/api/delta/briefing" && scope) {
+    // gmina: briefing jej komendy; brak pliku (np. odtworzenie): briefing krajowy — zawsze z adnotacją
+    let s = scope, note = "";
+    if (levelOf(scope) === "gmi") {
+      const a = await liveArea(scope);
+      s = a.area.parents[a.area.parents.length - 1].id;
+      note = `[Wersja demonstracyjna: briefing komendy PSP obejmującej gminę ${a.area.short}.]\n\n`;
+    }
+    const b = await fetchJson(staticPath(rawUrl(p0, [["scenario", scn], ["scope", s]])))
+      .catch(async () => { note = "[Wersja demonstracyjna: briefing krajowy — brak briefingu dla tego obszaru w tym trybie.]\n\n";
+        return fetchJson(staticPath(rawUrl(p0, [["scenario", scn]]))); });
+    return note ? { ...b, text: note + (b.text || "") } : b;
+  }
+  if (p0 === "/api/infra/exposure") {
+    const rows: any[] = await fetchJson(`/data/infra/exposure_all${scn ? "__scenario-" + scn.replace(/:/g, "_") : ""}.json`);
+    if (!scope || scope === "pl") return rows.slice(0, 300);
+    const cells = new Set<string>((await liveArea(scope)).cells || []);
+    return rows.filter((r) => cells.has(latLngToCell(r.lat, r.lon, 6))).slice(0, 300);
+  }
+  return undefined;
+}
+
 async function staticGet(path: string): Promise<any> {
+  if (/^\/api\/(area|delta\/recommendations\?|delta\/briefing\?|infra\/exposure)/.test(path)) {
+    const r = await staticArea(path);
+    if (r !== undefined) return r;
+  }
   const iobj = path.match(/^\/api\/infra\/object\/(.+)$/);
   if (iobj) {  // szczegóły obiektów infrastruktury: shardy rodzaj__hash (export_static.export_infra)
     const id = decodeURIComponent(iobj[1]);
