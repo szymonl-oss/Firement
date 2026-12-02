@@ -46,10 +46,6 @@ export default function App() {
       if (!STATIC) setDay(i.start_ts.slice(0, 10));
     }).catch(() => undefined);
   }, [view, extra]);
-  // obszar pulpitu → kamera mapy pożarowej
-  useEffect(() => {
-    if (view === "pozary" && !extra && areaId !== "pl") setFocus({ lat: area.lat, lon: area.lon, zoom: area.level === "woj" ? 7.4 : area.level === "kppsp" ? 9 : 10.5 });
-  }, [view, areaId, area.lat]);
   useEffect(() => {
     get("/api/meta").then((m) => { setMeta(m); if (m.default_day) setDay((d) => d || m.default_day); });
   }, []);
@@ -185,7 +181,7 @@ export default function App() {
             </aside>
 
             {day && <MapView day={day} windowDays={windowDays} layers={layers} selection={selection}
-              onSelect={(s) => { setSelection(s); }} scenario={scenario} burned={burned} focus={focus} />}
+              onSelect={(s) => { setSelection(s); }} scenario={scenario} burned={burned} focus={focus} area={area} />}
 
             {selection && (
               <ObjectPanel selection={selection} onSelect={setSelection} onScenario={setScenario} onBurned={setBurned}

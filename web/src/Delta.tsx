@@ -7,6 +7,8 @@ import { H3HexagonLayer } from "@deck.gl/geo-layers";
 import { latLngToCell, cellToLatLng } from "h3-js";
 import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS } from "./api";
 import { RecCard, PrintBriefing, REC_STATUS, KIND_LABEL } from "./RecCard";
+import { useApp } from "./context";
+import { AreaBackLink, ScopeToggle, areaOutlineLayer, fitArea } from "./ui";
 
 /** Delta — wspólny obraz sytuacji (wszystkie zagrożenia, siły, ostrzeżenia) i rekomendacje wyprzedzające. */
 
@@ -29,9 +31,11 @@ function q(path: string, params: Record<string, string | number | undefined>) {
 }
 
 export default function Delta() {
+  // tryb (stan rzeczywisty / ćwiczenie / odtworzenie) i obszar są wspólne dla całej aplikacji
+  const { mode, setMode, rday, setRday, scenario, area, areaId, params, go } = useApp();
   const [meta, setMeta] = useState<any>(null);
-  const [mode, setMode] = useState("");            // "" | id ćwiczenia | id odtworzenia
-  const [rday, setRday] = useState("");             // dzień wydania odtworzenia
+  const [whole, setWhole] = useState(false);         // lista: cały kraj zamiast bieżącego obszaru
+  const scope = areaId !== "pl" && !whole ? areaId : undefined;
   const [statusFilter, setStatusFilter] = useState("wszystkie");
   const [showAll, setShowAll] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -40,7 +44,7 @@ export default function Delta() {
   const [nc, setNc] = useState(false);               // nowcast 0–12 h (tylko stan rzeczywisty)
   const [ncH, setNcH] = useState(0);
   const [ncMeta, setNcMeta] = useState<any>(null);
-  const [hazard, setHazard] = useState<string>("all");
+  const [hazard, setHazard] = useState<string>(params.get("hz") || "all");
   const [summary, setSummary] = useState<any>(null);
   const [cells, setCells] = useState<any[]>([]);
   const [recs, setRecs] = useState<any[]>([]);
@@ -52,7 +56,7 @@ export default function Delta() {
   const [brief, setBrief] = useState<any>(null);
   const [sel, setSel] = useState<Sel>(null);
   const [tab, setTab] = useState<"recs" | "brief" | "log" | "eval">("recs");
-  const [registry, setRegistry] = useState(false);
+  const [registry, setRegistry] = useState(params.get("rejestr") === "1");
   const [zoom, setZoom] = useState(5.6);
   const [layers, setLayers] = useState({ hazards: true, warnings: true, hydro: true, isok: false, psp: true, osp: false, water: false, recs: true });
   const [err, setErr] = useState<string | null>(null);
@@ -65,35 +69,38 @@ export default function Delta() {
     get("/api/delta/floodzones").then(setZones).catch(() => setZones([]));
   }, []);
   const replay = mode ? meta?.replays?.find((s: any) => s.id === mode) : null;
-  const scenario = replay ? (rday ? `${mode}@${rday}` : "") : mode;
-  useEffect(() => { if (replay && !rday) setRday(replay.days[Math.min(4, replay.days.length - 1)]); }, [replay, rday]);
   useEffect(() => {
     if (replay && !rday) return;
     const p = { scenario };
     setSel(null);
     get(q("/api/delta/summary", p)).then(setSummary).catch(() => setSummary(null));
-    get(q("/api/delta/recommendations", p)).then(setRecs).catch(() => setRecs([]));
     get(q("/api/delta/warnings", p)).then(setWarn).catch(() => setWarn(null));
     get(q("/api/delta/hydro", p)).then(setHydro).catch(() => setHydro([]));
-    setBrief(null);
-    get(q("/api/delta/briefing", p)).then(setBrief).catch(() => setBrief(null));
   }, [scenario, meta]);
   useEffect(() => {
+    if (replay && !rday) return;
+    const p = { scenario, scope };
+    get(q("/api/delta/recommendations", p)).then(setRecs).catch(() => setRecs([]));
+    setBrief(null);
+    get(q("/api/delta/briefing", p)).then(setBrief).catch(() => setBrief(null));
+  }, [scenario, scope, meta]);
+  useEffect(() => { setWhole(false); }, [areaId]);
+  useEffect(() => {
+    // ćwiczenie / odtworzenie ma swój rejon — kamera tam tylko, gdy pracujemy na poziomie kraju
     const sc = meta?.scenarios?.find((s: any) => s.id === mode) || meta?.replays?.find((s: any) => s.id === mode);
-    if (sc?.focus) setFocus(sc.focus);
-    if (!mode) setRday("");
+    if (sc?.focus && areaId === "pl") setFocus(sc.focus);
     if (tab === "eval" && !meta?.replays?.some((s: any) => s.id === mode)) setTab("recs");
   }, [mode, meta]);
-  // link z alertu: #/delta?rec={id}
+  useEffect(() => { const h = params.get("hz"); if (h) setHazard(h); if (params.get("nc") === "1" && !mode) setNc(true); }, [params.get("hz"), params.get("nc")]);
+  // link z alertu: #/zagrozenia/{obszar}?rec={id} (także stary #/delta?rec=) — spoza obszaru: lista całego kraju
+  const recParam = params.get("rec");
   useEffect(() => {
-    const m = location.hash.match(/[?&]rec=([^&]+)/);
-    if (m && recs.length) {
-      const id = decodeURIComponent(m[1]);
-      const r = recs.find((x) => x.id === id);
-      if (r) { setSel({ type: "rec", id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); setShowAll(true); }
-    }
-  }, [recs]);
-  const reloadRecs = () => get(q("/api/delta/recommendations", { scenario })).then(setRecs).catch(() => {});
+    if (!recParam || !recs.length) return;
+    const r = recs.find((x) => x.id === recParam);
+    if (r) { setSel({ type: "rec", id: recParam }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); setShowAll(true); }
+    else if (scope) setWhole(true);
+  }, [recs, recParam]);
+  const reloadRecs = () => get(q("/api/delta/recommendations", { scenario, scope })).then(setRecs).catch(() => {});
   useEffect(() => {
     if (replay && !rday) return;
     if (nc && !mode) { get(`/api/delta/nowcast?h=${ncH}`).then(setCells).catch(() => setCells([])); return; }
@@ -207,14 +214,13 @@ export default function Delta() {
         </section>
       </aside>
 
-      <DeltaMap apiRef={mapApi} cells={cells} hazard={hazard} warn={warn} hydro={hydro} units={units} points={points} zones={zones} recs={shownRecs}
+      <DeltaMap apiRef={mapApi} area={area} cells={cells} hazard={hazard} warn={warn} hydro={hydro} units={units} points={points} zones={zones} recs={shownRecs}
         layers={layers} sel={sel} selRec={selRec} focus={focus} onZoom={setZoom} zoom={zoom}
         onSelect={(s: Sel) => { setSel(s); if (s?.type === "rec") setTab("recs"); }} />
 
       <aside className="panel right delta-right">
-        {exercise && <div className="exercise-banner">ĆWICZENIE · {exercise.name}</div>}
-        {replay && <div className="exercise-banner replay-banner">ODTWORZENIE · {replay.name.split(" — ")[1]} · wydanie {rday} · dane archiwalne, bez ostrzeżeń IMGW</div>}
-        {sel?.type === "cell" && <CellView h3={sel.id} scenario={scenario} onClose={() => setSel(null)} onUnit={(id) => setSel({ type: "unit", id })} />}
+        {sel?.type === "cell" && <CellView h3={sel.id} scenario={scenario} onClose={() => setSel(null)} onUnit={(id) => setSel({ type: "unit", id })}
+          onInfra={(id) => go("infra", { params: { obj: id } })} />}
         {sel?.type === "unit" && selUnit && <UnitView unit={selUnit} meta={meta} onClose={() => setSel(null)} onSaved={reloadUnits} />}
         {(!sel || sel.type === "rec") && (
           <>
@@ -238,13 +244,14 @@ export default function Delta() {
               </div>
             ) : (
               <div className="recs">
+                <ScopeToggle whole={whole} setWhole={setWhole} />
                 <div className="rec-filter">
                   <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filtr statusu">
                     {["wszystkie", ...REC_STATUS].map((x) => <option key={x}>{x}</option>)}
                   </select>
                   <span className="small muted">otwarte (nowe + przyjęte): <b>{openCount}</b></span>
                 </div>
-                {shownRecs.length === 0 && <p className="muted small">Brak rekomendacji dla wybranych filtrów w horyzoncie 72 h.</p>}
+                {shownRecs.length === 0 && <p className="muted small">Brak rekomendacji dla wybranych filtrów w horyzoncie 72 h{scope ? ` w obszarze ${area.short}` : ""}.</p>}
                 {(showAll ? shownRecs : shownRecs.slice(0, LIST_LIMIT)).map((r) => (
                   <RecCard key={r.id} r={r} open={selRec?.id === r.id} onStatus={reloadRecs}
                     onClick={() => { setSel(selRec?.id === r.id ? null : { type: "rec", id: r.id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); }} />
@@ -258,7 +265,7 @@ export default function Delta() {
         )}
       </aside>
 
-      {printing && <PrintBriefing brief={brief} recs={hzRecs.slice(0, 15)} summary={summary} label={exercise ? `ĆWICZENIE · ${exercise.name}` : replay ? `ODTWORZENIE · ${replay.name.split(" — ").pop()} · wydanie ${rday}` : null}
+      {printing && <PrintBriefing brief={brief} recs={hzRecs.slice(0, 15)} summary={summary} label={[scope ? area.name : null, exercise ? `ĆWICZENIE · ${exercise.name}` : replay ? `ODTWORZENIE · ${replay.name.split(" — ").pop()} · wydanie ${rday}` : null].filter(Boolean).join(" · ") || null}
         issued={days[0]} map={mapApi.current?.snapshot() ?? null} onClose={() => setPrinting(false)} />}
       {registry && <Registry meta={meta} units={units} onClose={() => setRegistry(false)} onChanged={reloadUnits} />}
     </div>
@@ -267,7 +274,7 @@ export default function Delta() {
 
 // ------------------------------------------------------------------ mapa
 const ISOK_WMS = "https://wody.isok.gov.pl/wss/INSPIRE/INSPIRE_NZ_HY_MZPMRP_WMS";
-function DeltaMap({ apiRef, cells, hazard, warn, hydro, units, points, zones, recs, layers, sel, selRec, focus, onSelect, onZoom, zoom }: any) {
+function DeltaMap({ apiRef, area, cells, hazard, warn, hydro, units, points, zones, recs, layers, sel, selRec, focus, onSelect, onZoom, zoom }: any) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const overlay = useRef<MapboxOverlay | null>(null);
@@ -307,12 +314,14 @@ function DeltaMap({ apiRef, cells, hazard, warn, hydro, units, points, zones, re
     if (m?.isStyleLoaded()) apply(); else m?.once("load", apply);
   }, [layers.isok]);
   useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 8, speed: 1.6 }); }, [focus]);
+  useEffect(() => { if (area.id !== "pl") fitArea(map.current, area); }, [area.id]);
 
   const data = useMemo(() => cells.map((c: any) => ({ ...c, l: hazard === "all" ? c.mx : (c.lv[hazard] ?? 0) })).filter((c: any) => c.l > 0), [cells, hazard]);
   const tip = (html: string | null, i: any) => setHover(html ? { x: i.x, y: i.y, html } : null);
 
   const deckLayers = useMemo(() => {
     const L: any[] = [];
+    const ol = areaOutlineLayer(area);
     if (layers.hazards && data.length) {
       L.push(new H3HexagonLayer({
         id: "hz", data, getHexagon: (d: any) => d.h3, extruded: false, stroked: false, pickable: true,
@@ -393,8 +402,9 @@ function DeltaMap({ apiRef, cells, hazard, warn, hydro, units, points, zones, re
         updateTriggers: { getColor: [selRec?.id] }, getTextAnchor: "middle", getAlignmentBaseline: "center",
       }));
     }
+    if (ol) L.push(ol);
     return L;
-  }, [data, hazard, warn, hydro, units, points, zones, recs, layers, selRec, zoom]);
+  }, [data, hazard, warn, hydro, units, points, zones, recs, layers, selRec, zoom, area]);
   useEffect(() => { overlay.current?.setProps({ layers: deckLayers }); }, [deckLayers]);
 
   return (
@@ -406,7 +416,7 @@ function DeltaMap({ apiRef, cells, hazard, warn, hydro, units, points, zones, re
 }
 
 // ------------------------------------------------------------------ panele
-function CellView({ h3, scenario, onClose, onUnit }: { h3: string; scenario: string; onClose: () => void; onUnit: (id: string) => void }) {
+function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: string; scenario: string; onClose: () => void; onUnit: (id: string) => void; onInfra: (id: string) => void }) {
   const [d, setD] = useState<any>(null);
   const [e, setE] = useState<string | null>(null);
   useEffect(() => { setD(null); setE(null); get(q(`/api/delta/cell/${h3}`, { scenario })).then(setD).catch((x) => setE(String(x.message || x))); }, [h3, scenario]);
@@ -415,6 +425,7 @@ function CellView({ h3, scenario, onClose, onUnit }: { h3: string; scenario: str
   return (
     <div>
       <div className="panel-head"><div><div className="eyebrow">komórka siatki · {h3}</div><h2>{d?.cell?.pow ?? "…"}</h2></div><button className="icon" onClick={onClose}>×</button></div>
+      <AreaBackLink h3={h3} />
       {e && <p className="muted small">{STATIC ? "Szczegóły tej komórki są poza zakresem wersji demonstracyjnej (dostępne dla komórek objętych rekomendacjami lub z zagrożeniem wysokim i bardzo wysokim)." : e}</p>}
       {d && (
         <>
@@ -451,7 +462,7 @@ function CellView({ h3, scenario, onClose, onUnit }: { h3: string; scenario: str
               {d.infra.objects.length > 0 && (
                 <ul className="small infra-list">
                   {d.infra.objects.map((o: any) => (
-                    <li key={o.id}><a href={`#/infra?obj=${encodeURIComponent(o.id)}`}>{o.name || o.label}</a>
+                    <li key={o.id}><button className="link" style={{ padding: 0 }} onClick={() => onInfra(o.id)}>{o.name || o.label}</button>
                       <span className="muted"> · {o.label}{o.isok >= 2 ? " · strefa ISOK Q 1%" : ""}</span></li>
                   ))}
                 </ul>

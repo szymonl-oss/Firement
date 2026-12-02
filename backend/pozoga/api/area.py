@@ -87,7 +87,8 @@ def hierarchy() -> dict:
         children[p].append(uid)
     _H.clear()
     _H.update({"at": time.time(), "cells": dict(by), "units": units, "parent": parent, "children": dict(children),
-               "approx": approx, "all_cells": list(cell)})
+               "approx": approx, "all_cells": list(cell),
+               "by_cell": {h: (c["woj_id"], c["kppsp_id"], c["gmi_id"]) for h, c in cell.items()}})
     return _H
 
 
@@ -404,6 +405,22 @@ def _ctx(scenario: str | None):
     from .delta import _issued, _scn
     s = _scn(scenario)
     return s, _issued(s)
+
+
+def at_cell(h: str) -> list[dict]:
+    """Jednostki obejmujące komórkę siatki: gmina, komenda PSP, województwo (do linków „Pulpit: …”)."""
+    H = hierarchy()
+    ids = H["by_cell"].get(h)
+    if not ids:
+        raise HTTPException(404, "Nieznana komórka")
+    return [{"id": i, "level": H["units"][i]["level"], "short": short_name(H["units"][i]["name"], H["units"][i]["level"])}
+            for i in reversed(ids) if i and i in H["units"]]
+
+
+@router.get("/at/{h}")
+def area_at(h: str):
+    """Gmina, komenda PSP i województwo dla komórki H3 r6."""
+    return at_cell(h)
 
 
 @router.get("/{aid}")

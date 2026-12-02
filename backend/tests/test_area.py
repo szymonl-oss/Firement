@@ -56,6 +56,14 @@ def test_unit_chain_and_names(fake_hierarchy):
         A.unit("gmi:nie-ma")
 
 
+def test_at_cell(fake_hierarchy):
+    r = A.at_cell(fake_hierarchy["c3"])
+    assert [x["id"] for x in r] == ["gmi:0000022", "kppsp:2", "woj:02"]
+    assert r[1]["short"] == "KM PSP we Wrocławiu"
+    with pytest.raises(Exception):
+        A.at_cell("86000000fffffff")
+
+
 def test_when_labels():
     d0 = date(2026, 12, 2)
     assert [A._when(date(2026, 12, 2 + k), d0) for k in range(4)] == ["dziś", "jutro", "pojutrze", "05.12"]

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { GeoJsonLayer } from "@deck.gl/layers";
 import { get, RISK_COLORS } from "./api";
 import { modeInfo, useApp } from "./context";
 
@@ -118,6 +119,48 @@ export function AreaPicker({ onClose, first }: { onClose: () => void; first?: bo
           <button className="link" onClick={onClose}>{first ? "pomiń — cała Polska" : "zamknij"}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Obrys bieżącego obszaru na mapie deck.gl (ten sam we wszystkich widokach mapowych). */
+export function areaOutlineLayer(area: { id: string; outline?: any }) {
+  if (area.id === "pl" || !area.outline) return null;
+  return new GeoJsonLayer({ id: "area-outline", data: area.outline, filled: false, stroked: true,
+    getLineColor: [239, 239, 239, 200], lineWidthMinPixels: 2, getDashArray: [4, 3], pickable: false });
+}
+
+/** Kamera na obszar (kraj = widok domyślny). */
+export function fitArea(map: any, area: { id: string; bbox: number[] }, padding = 40) {
+  if (!map || !area?.bbox) return;
+  const [w, s, e, n] = area.bbox;
+  map.fitBounds([[w, s], [e, n]], { padding, maxZoom: 10.5, duration: 900 });
+}
+
+/** „Pulpit: gmina · komenda” dla komórki siatki — powrót do kontekstu jednym kliknięciem. */
+export function AreaBackLink({ h3 }: { h3: string | null | undefined }) {
+  const { go } = useApp();
+  const [units, setUnits] = useState<any[] | null>(null);
+  useEffect(() => { setUnits(null); if (h3) get(`/api/area/at/${h3}`).then(setUnits).catch(() => setUnits([])); }, [h3]);
+  if (!units?.length) return null;
+  return (
+    <div className="back-link small">
+      <span className="muted">Pulpit:</span>
+      {units.filter((u) => u.level !== "woj").map((u) => (
+        <button key={u.id} className="link" onClick={() => go("pulpit", { area: u.id })}>{u.level === "gmi" ? `gm. ${u.short}` : u.short}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Przełącznik zawężenia listy: tylko bieżący obszar albo cały kraj (bez zmiany obszaru). */
+export function ScopeToggle({ whole, setWhole }: { whole: boolean; setWhole: (v: boolean) => void }) {
+  const { area } = useApp();
+  if (area.id === "pl") return null;
+  return (
+    <div className="seg scope-toggle" role="group" aria-label="Zakres listy">
+      <button className={!whole ? "on" : ""} onClick={() => setWhole(false)}>{area.short}</button>
+      <button className={whole ? "on" : ""} onClick={() => setWhole(true)}>cały kraj</button>
     </div>
   );
 }

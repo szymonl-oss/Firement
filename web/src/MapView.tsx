@@ -4,6 +4,8 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import { GeoJsonLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
 import { get, hexToRgb, LC_COLORS, RISK_COLORS, RISK_NAMES, fmt } from "./api";
+import { areaOutlineLayer, fitArea } from "./ui";
+import type { AreaInfo } from "./context";
 
 export type Layers = {
   risk: boolean; incidents: boolean; hotspots: boolean; staticSrc: boolean; stations: boolean;
@@ -13,9 +15,9 @@ export type Selection = { type: string; id: string; lat?: number; lon?: number }
 
 const STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 
-export default function MapView({ day, windowDays, layers, selection, onSelect, scenario, focus, burned }: {
+export default function MapView({ day, windowDays, layers, selection, onSelect, scenario, focus, burned, area }: {
   day: string; windowDays: number; layers: Layers; selection: Selection; onSelect: (s: Selection) => void;
-  scenario: any | null; burned?: any | null; focus: { lat: number; lon: number; zoom?: number } | null;
+  scenario: any | null; burned?: any | null; focus: { lat: number; lon: number; zoom?: number } | null; area?: AreaInfo;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
@@ -70,6 +72,8 @@ export default function MapView({ day, windowDays, layers, selection, onSelect, 
   useEffect(() => {
     if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 10, speed: 1.6 });
   }, [focus]);
+  // obszar pulpitu → kamera (chyba że link prowadzi do konkretnego zdarzenia)
+  useEffect(() => { if (area && area.id !== "pl" && !focus) fitArea(map.current, area); }, [area?.id]);
 
   // EFFIS FWI jako warstwa rastrowa WMS
   useEffect(() => {
@@ -176,8 +180,10 @@ export default function MapView({ day, windowDays, layers, selection, onSelect, 
           `<b>${i.object.properties.name}</b>${i.object.properties.is_forecast ? " (prognoza)" : ""}<br/>FWI ${fmt(i.object.properties.fwi, 1)} · ISI ${fmt(i.object.properties.isi, 1)}<br/>${fmt(i.object.properties.t_noon, 1)}°C · RH ${fmt(i.object.properties.rh_noon)}% · wiatr ${fmt(i.object.properties.wind_noon)} km/h` } : null),
       }));
     }
+    const ol = area ? areaOutlineLayer(area) : null;
+    if (ol) L.push(ol);
     return L;
-  }, [layers, risk, incidents, hotspots, staticSrc, stations, bounds, weather, hull, scenario, burned, selection]);
+  }, [layers, risk, incidents, hotspots, staticSrc, stations, bounds, weather, hull, scenario, burned, selection, area]);
 
   useEffect(() => { overlay.current?.setProps({ layers: deckLayers }); }, [deckLayers]);
 

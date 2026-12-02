@@ -413,3 +413,7 @@ i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; mar
   .search { flex: 1 1 100%; }
   .mode-banner button.link { margin-left: 0; }
 }
+.back-link { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; margin: 4px 0 8px; }
+.back-link button.link { padding-left: 8px; }
+.scope-toggle { margin: 8px 0 4px; }
+.scope-toggle button { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

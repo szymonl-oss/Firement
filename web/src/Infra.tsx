@@ -2,7 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { MapboxOverlay } from "@deck.gl/mapbox";
 import { GeoJsonLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { latLngToCell } from "h3-js";
 import { get, STATIC, fmt, hexToRgb } from "./api";
+import { useApp, modeInfo } from "./context";
+import { AreaBackLink, ScopeToggle, areaOutlineLayer, fitArea } from "./ui";
 
 /** Infrastruktura — techniczny podgląd Polski (OSM): energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty,
  *  ratownictwo i zdrowie, obiekty wrażliwe, łączność; ekspozycja na strefy zalewowe ISOK i zagrożenia Delta. */
@@ -26,6 +29,9 @@ type Kind = { id: string; label: string; sector: string; geom: "point" | "line";
 type Sel = { id: string; kind: string; name?: string; props?: any; at?: [number, number] } | null;
 
 export default function Infra() {
+  const { area, areaId, scenario, mode, deltaMeta, params } = useApp();
+  const [whole, setWhole] = useState(false);
+  const scope = areaId !== "pl" && !whole ? areaId : undefined;
   const [meta, setMeta] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   const [on, setOn] = useState<Set<string>>(new Set(DEFAULT_ON));
@@ -38,7 +44,11 @@ export default function Infra() {
   const [tab, setTab] = useState<"layers" | "exposure">("layers");
 
   useEffect(() => { get("/api/infra/meta").then(setMeta).catch((e) => setErr(String(e.message || e))); }, []);
-  useEffect(() => { get("/api/infra/exposure").then(setHot).catch(() => setHot([])); }, []);
+  useEffect(() => { setWhole(false); }, [areaId]);
+  useEffect(() => {
+    const p = [scope ? `scope=${scope}` : "", scenario ? `scenario=${encodeURIComponent(scenario)}` : ""].filter(Boolean).join("&");
+    get(`/api/infra/exposure${p ? "?" + p : ""}`).then(setHot).catch(() => setHot([]));
+  }, [scope, scenario]);
   useEffect(() => {
     if (!meta) return;
     meta.kinds.filter((k: Kind) => on.has(k.id) && !data[k.id] && k.count).forEach((k: Kind) => {
@@ -46,16 +56,9 @@ export default function Infra() {
       get(url).then((d) => setData((x) => ({ ...x, [k.id]: d }))).catch(() => setData((x) => ({ ...x, [k.id]: { rows: [], features: [] } })));
     });
   }, [meta, on]);
-  // link: #/infra?obj={id}
-  useEffect(() => {
-    const read = () => {
-      const m = location.hash.match(/[?&]obj=([^&]+)/);
-      if (m) { const id = decodeURIComponent(m[1]); setSel({ id, kind: id.split(":")[1] }); }
-    };
-    read();
-    window.addEventListener("hashchange", read);
-    return () => window.removeEventListener("hashchange", read);
-  }, []);
+  // link: #/infra/{obszar}?obj={id} (także stary #/infra?obj=)
+  const objParam = params.get("obj");
+  useEffect(() => { if (objParam) setSel({ id: objParam, kind: objParam.split(":")[1] }); }, [objParam]);
 
   const kinds: Kind[] = meta?.kinds || [];
   const byId = useMemo(() => Object.fromEntries(kinds.map((k) => [k.id, k])), [kinds]);
@@ -104,12 +107,14 @@ export default function Infra() {
           <Exposure kinds={kinds} onPick={(id) => { setOn((s) => new Set([...s, id])); setTab("layers"); }} />
         )}
       </aside>
-      <InfraMap kinds={byId} on={on} data={data} onlyQ1={onlyQ1} onlyHot={onlyHot} hotIds={hotIds} sel={sel} focus={focus}
+      <InfraMap area={area} kinds={byId} on={on} data={data} onlyQ1={onlyQ1} onlyHot={onlyHot} hotIds={hotIds} sel={sel} focus={focus}
         onSelect={setSel} />
       <aside className="delta-right">
         {sel ? <ObjectPanel sel={sel} kind={byId[sel.kind]} onClose={() => setSel(null)}
           onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 13 })} /> : (
-          <HotList rows={hot} onPick={(h) => setSel({ id: h.id, kind: h.kind, name: h.name })} />
+          <HotList rows={hot} onPick={(h) => setSel({ id: h.id, kind: h.kind, name: h.name })}
+            label={modeInfo(mode, deltaMeta).name.toLowerCase()} scoped={!!scope} areaName={area.short}
+            toggle={<ScopeToggle whole={whole} setWhole={setWhole} />} />
         )}
       </aside>
     </div>
@@ -149,13 +154,14 @@ function Exposure({ kinds, onPick }: { kinds: Kind[]; onPick: (id: string) => vo
   );
 }
 
-function HotList({ rows, onPick }: { rows: any[]; onPick: (h: any) => void }) {
+function HotList({ rows, onPick, label, scoped, areaName, toggle }: { rows: any[]; onPick: (h: any) => void; label: string; scoped: boolean; areaName: string; toggle: React.ReactNode }) {
   return (
     <section>
-      <div className="eyebrow">infrastruktura w strefach zagrożeń · stan rzeczywisty, 72 h</div>
-      <h2>Zagrożone obiekty krytyczne</h2>
+      <div className="eyebrow">infrastruktura w strefach zagrożeń · {label}, 72 h</div>
+      <h2>Zagrożone obiekty krytyczne{scoped ? ` — ${areaName}` : ""}</h2>
+      {toggle}
       <p className="small muted">Obiekty o krytyczności ≥ 2 w komórkach z prognozowanym zagrożeniem ≥ wysokie; dla powodzi tylko obiekty w strefie zalewowej ISOK. Kliknij obiekt na mapie, by zobaczyć szczegóły.</p>
-      {!rows.length ? <p className="small muted">Brak obiektów krytycznych w strefach zagrożenia ≥ wysokie.</p> : (
+      {!rows.length ? <p className="small muted">Brak obiektów krytycznych w strefach zagrożenia ≥ wysokie{scoped ? " w tym obszarze" : ""}.</p> : (
         <table className="table small journal"><thead><tr><th>obiekt</th><th>zagrożenie</th><th>od</th></tr></thead><tbody>
           {rows.slice(0, 200).map((h, i) => (
             <tr key={i} className="clickable" onClick={() => onPick(h)}>
@@ -187,6 +193,7 @@ function ObjectPanel({ sel, kind, onClose, onFocus }: { sel: NonNullable<Sel>; k
       <button className="link" onClick={onClose}>← lista zagrożonych</button>
       <div className="eyebrow">{kind?.sector} · {kind?.label}</div>
       <h2>{o?.name || sel.name || sel.props?.n || kind?.label}</h2>
+      {o?.lat != null && <AreaBackLink h3={latLngToCell(o.lat, o.lon, 6)} />}
       {!o && !miss && <p className="small muted">wczytywanie…</p>}
       {miss && !o && (
         <>
@@ -240,7 +247,7 @@ const ATTR_LABEL: Record<string, string> = {
   "railway:traffic_mode": "ruch",
 };
 
-function InfraMap({ kinds, on, data, onlyQ1, onlyHot, hotIds, sel, focus, onSelect }: any) {
+function InfraMap({ area, kinds, on, data, onlyQ1, onlyHot, hotIds, sel, focus, onSelect }: any) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const overlay = useRef<MapboxOverlay | null>(null);
@@ -257,6 +264,7 @@ function InfraMap({ kinds, on, data, onlyQ1, onlyHot, hotIds, sel, focus, onSele
     return () => m.remove();
   }, []);
   useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: Math.max(map.current.getZoom(), focus.zoom) }); }, [focus]);
+  useEffect(() => { if (area.id !== "pl" && !focus) fitArea(map.current, area); }, [area.id]);
 
   const tip = (html: string | null, info: any) => {
     const el = tipRef.current!;
@@ -323,8 +331,10 @@ function InfraMap({ kinds, on, data, onlyQ1, onlyHot, hotIds, sel, focus, onSele
           `<br/>krytyczność ${i.object.crit}` + (i.object.isok >= 2 ? " · w strefie zalewowej ISOK" : "") : null, i),
       }));
     }
+    const ol = areaOutlineLayer(area);
+    if (ol) L.push(ol);
     return L;
-  }, [kinds, lineData, ptsData, sel, zoom]);
+  }, [kinds, lineData, ptsData, sel, zoom, area]);
   useEffect(() => { overlay.current?.setProps({ layers }); }, [layers]);
   return (
     <div className="map-wrap">

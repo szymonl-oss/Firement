@@ -8,7 +8,7 @@ import { get } from "./api";
 export type View = "pulpit" | "zagrozenia" | "pozary" | "infra" | "analityka" | "raport";
 export type AreaInfo = { id: string; level: "pl" | "woj" | "kppsp" | "gmi"; name: string; short: string; type?: string | null;
   level_label: string; parents: { id: string; level: string; short: string }[]; bbox: number[]; lat: number; lon: number;
-  approx?: boolean };
+  approx?: boolean; outline?: any };
 
 const VIEWS: View[] = ["pulpit", "zagrozenia", "pozary", "infra", "analityka", "raport"];
 const ALIAS: Record<string, View> = { delta: "zagrozenia", mapa: "pozary", incident: "pozary" };
@@ -35,7 +35,7 @@ export function buildHash(view: View, area: string, params?: Record<string, stri
 }
 
 type Ctx = {
-  view: View; extra?: string; areaId: string; area: AreaInfo; mode: string; rday: string; scenario: string; deltaMeta: any;
+  view: View; extra?: string; params: URLSearchParams; areaId: string; area: AreaInfo; mode: string; rday: string; scenario: string; deltaMeta: any;
   myArea: string | null; firstVisit: boolean;
   go: (view: View, opts?: { area?: string; params?: Record<string, string | undefined>; keepParams?: boolean }) => void;
   setMode: (m: string) => void; setRday: (d: string) => void; setMyArea: (id: string | null) => void; dismissFirst: () => void;
@@ -63,7 +63,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (areaId === "pl") { setArea(PL); return; }
     let live = true;
-    get(`/api/area/${areaId}`).then((d) => live && setArea({ ...d.area })).catch(() => live && setArea(PL));
+    get(`/api/area/${areaId}`).then((d) => live && setArea({ ...d.area, outline: d.outline })).catch(() => live && setArea(PL));
     return () => { live = false; };
   }, [areaId]);
 
@@ -88,9 +88,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = useMemo<Ctx>(() => ({
-    view: route.view, extra: route.extra, areaId, area, mode, rday, scenario, deltaMeta, myArea, firstVisit,
+    view: route.view, extra: route.extra, params: route.params, areaId, area, mode, rday, scenario, deltaMeta, myArea, firstVisit,
     go, setMode, setRday, setMyArea, dismissFirst: () => setFirst(false),
-  }), [route.view, route.extra, areaId, area, mode, rday, scenario, deltaMeta, myArea, firstVisit, go, setMode, setMyArea]);
+  }), [route.view, route.extra, route.params, areaId, area, mode, rday, scenario, deltaMeta, myArea, firstVisit, go, setMode, setMyArea]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }
 
