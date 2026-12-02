@@ -237,6 +237,26 @@ def export_areas(ex: "Exporter", meta: dict) -> None:
     log.info("Pulpity: GOTOWE, razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
 
 
+def export_forecast(ex: "Exporter") -> None:
+    """Warstwy pożarowe dla osi czasu mapy sytuacyjnej: dzień wydania Delty + 1…3 (ryzyko, FWI, zagrożenie IBL)."""
+    issued = (ex.fetch("/api/delta/meta") or {}).get("issued")
+    if not issued:
+        return
+    d0 = date.fromisoformat(issued)
+    for k in range(0, 4):
+        d = (d0 + timedelta(days=k)).isoformat()
+        for u in (f"/api/risk?day={d}", f"/api/forest_danger?day={d}", f"/api/weather_points?day={d}"):
+            ex.save(u)
+    if not (ex.out / static_path(f"/api/alerts?day={issued}")).exists():
+        ex.save(f"/api/alerts?day={issued}")
+    log.info("prognoza osi czasu %s…+3: razem %d plików, %.1f MB", issued, ex.n, ex.bytes / 1e6)
+
+
+def run_forecast(out: Path = OUT_DEFAULT) -> None:
+    """Tylko dni prognozy osi czasu: python -m pozoga.export_static forecast"""
+    export_forecast(Exporter(out))
+
+
 def run_areas(out: Path = OUT_DEFAULT) -> None:
     """Tylko pulpity obszarów: python -m pozoga.export_static areas"""
     _clear(out / "area")
@@ -427,6 +447,7 @@ def run(out: Path = OUT_DEFAULT) -> None:
     dmeta = ex.fetch("/api/delta/meta")
     if dmeta:
         export_areas(ex, dmeta)
+        export_forecast(ex)
     log.info("GOTOWE: %d plików, %.1f MB w %s", ex.n, ex.bytes / 1e6, out)
 
 
@@ -437,6 +458,8 @@ if __name__ == "__main__":
         run_delta(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["areas"]:
         run_areas(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["forecast"]:
+        run_forecast(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["infra"]:
         run_infra(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:

@@ -94,24 +94,36 @@ NASA publikuje roczne archiwum krajowe z opóźnieniem. Do tego czasu bieżący 
 
 ## Jak korzystać — każdy szczebel
 
-Pożoga otwiera się na **Pulpicie** wybranego obszaru. Przy pierwszej wizycie pyta „Gdzie pracujesz?”: kraj, województwo, komenda PSP albo gmina. Wybór zapamiętuje przeglądarka i niesie go adres (`#/pulpit/kppsp:1331814`), więc link wysłany koledze otwiera ten sam obraz. Nie ma logowania; wybór obszaru to wygoda, nie uprawnienia.
+Na każdym szczeblu są dwa ekrany i jeden przycisk: **Pulpit** (co się dzieje, co zrobić, co się zmieniło), **Mapa sytuacyjna** (wszystko na jednej mapie, w tym samym momencie czasu) i **Meldunek** (druk / PDF jednym kliknięciem).
+
+Pożoga otwiera się na Pulpicie wybranego obszaru. Przy pierwszej wizycie pyta „Gdzie pracujesz?”: kraj, województwo, komenda PSP albo gmina. Wybór zapamiętuje przeglądarka i niesie go adres (`#/pulpit/kppsp:1331814`), więc link wysłany koledze otwiera ten sam obraz. Nie ma logowania; wybór obszaru to wygoda, nie uprawnienia.
 
 ![Pulpit komendy PSP](reports/screens/pulpit_komenda.png)
 
-Pulpit odpowiada na pytania dyżurnego w tej kolejności: **co się dzieje** (jedno zdanie i 5 kafli zagrożeń na 72 h, zawsze poziom słowem i kolorem), **co zrobić** (rekomendacje dla obszaru i — oznaczone „z poziomu województwa” — wydane wyżej, które go obejmują), **co nadchodzi w godzinach** (nowcast 0–12 h), **co jest zagrożone** (obiekty krytyczne w strefach ≥ wysokie), **czym dysponuję** (gotowość jednostek, deficyty, dojazd PSP) i **jak jest niżej** (tabela podjednostek od najbardziej zagrożonej; klik schodzi szczebel niżej, okruszki wracają wyżej). Każdy kafel i link otwiera widok szczegółowy już ustawiony na ten obszar i tryb: mapa przybliżona do granic z obrysem, listy zawężone (z przełącznikiem „cały kraj”), panel komórki i obiektu z linkiem zwrotnym „Pulpit: gmina · komenda”.
+**Pulpit wg szczebla.** Te same karty, inna kolejność: kraj i województwo zaczynają od mini-mapy i tabeli podjednostek (porównanie), komenda — od zadań, ostrzeżeń i sił, gmina — od obowiązujących ostrzeżeń IMGW i wodowskazów, jednostek z czasem dojazdu i obiektów wrażliwych (szpitale z SOR, DPS, szkoły, przedszkola — z flagą „strefa Q 1%” / „zagrożenie ≥ wysokie”). Klik w komórkę mini-mapy otwiera pulpit szczebla niżej.
+
+![Pulpit gminy](reports/screens/pulpit_gmina.png)
+
+**Co się zmieniło.** Przeglądarka zapamiętuje migawkę pulpitu (poziomy zagrożeń, otwarte zadania, pożary, wodowskazy powyżej ostrzegawczego, poziomy podjednostek) i przy następnej wizycie pokazuje pasek „Od Twojej ostatniej wizyty: ▲ powodzie umiarkowane → bardzo wysokie · 1 nowe zadanie · 6 wodowskazów powyżej stanu ostrzegawczego…”; każdy element prowadzi we właściwe miejsce. „Oznacz jako przejrzane” ustawia nowy punkt odniesienia. Zmiany liczone są od ostatniej wizyty na tym urządzeniu, nie od wydania dla wszystkich (bez kont).
+
+**Jedna mapa sytuacyjna.** Zakładki Zagrożenia, Pożary i Infrastruktura to gotowe zestawy warstw tej samej mapy: kamera, zaznaczony obiekt i moment czasu nie zmieniają się przy przejściu między nimi, a do każdego zestawu można dołożyć dowolną warstwę (np. szpitale i jednostki PSP na mapie powodzi) — wybór zapamiętuje przeglądarka. Po lewej panel warstw w grupach (zagrożenia, ostrzeżenia i wody, pożary, siły i środki, infrastruktura w 9 sektorach, granice) z legendą tylko dla włączonych warstw; po prawej zawsze ten sam panel: zaznaczony obiekt (komórka, jednostka, obiekt infrastruktury, pożar) albo lista zestawu (zadania, ostrzeżenia, siły, briefing, dziennik / alerty pożarowe / zagrożone obiekty). Nad mapą pasek stanu obszaru (poziom, zadania, pożary, zagrożone obiekty, siły gotowe) i przycisk Meldunek. Na telefonie panele są arkuszami od dołu.
+
+![Mapa sytuacyjna](reports/screens/mapa_sytuacyjna.png)
+
+**Jedna oś czasu** (na dole mapy, w adresie jako `t=`): „najbliższe 12 h” (godzina po godzinie, tylko stan rzeczywisty), „dziś · +24 · +48 · +72 h” (siatka zagrożeń Delty i prognoza ryzyka pożaru na ten sam dzień), „historia…” (dowolny dzień z archiwum: pożary, wykrycia, ryzyko). **Tryb** w prawym górnym rogu: stan rzeczywisty, ćwiczenie (dane syntetyczne), odtworzenie powodzi IX 2024 (suwak dnia wydania na osi czasu) albo odtworzenia pożarowe (Biebrza IV 2020, susza VII 2022, wiosna 2025 — ustawiają dzień, okno i kamerę). Ćwiczenie i odtworzenie są zawsze oznaczone paskiem, a w meldunku ramką.
 
 | Kto | Typowy przebieg |
 |---|---|
-| **KG PSP / kraj** | Pulpit Polski: które województwa mają najwyższe zagrożenie i najwięcej otwartych rekomendacji → klik w województwo. Tryb „Ćwiczenie” w prawym górnym rogu przełącza cały system na dane syntetyczne (pomarańczowy pasek na każdym widoku). |
-| **KW PSP / wojewoda** | Pulpit województwa: komendy od najbardziej zagrożonej, rekomendacje regionalne (gotowość, przesunięcia sprzętu), infrastruktura w strefach zagrożenia. „Briefing do druku” zawężony do województwa. |
-| **KP/KM PSP** | Pulpit komendy: własne rekomendacje i te z poziomu KW, które obejmują powiat; jednostki PSP/OSP i czasy dojazdu; gminy w tabeli. Status rekomendacji (przyjęta / zrealizowana) trafia do dziennika decyzji. „Powiadamiaj mnie” zapisuje webhook lub e-mail dla komendy. |
-| **Gmina (wójt, burmistrz, OSP)** | Pulpit gminy: zagrożenia w komórkach siatki obejmujących gminę, wycinek rekomendacji komendy dotyczący tej gminy, lista OSP i JRG, zagrożone obiekty na terenie gminy. |
+| **KG PSP / kraj** | Pulpit Polski: mini-mapa i województwa od najbardziej zagrożonego → klik w województwo. Tryb „Ćwiczenie” przełącza cały system na dane syntetyczne. |
+| **KW PSP / wojewoda** | Pulpit województwa: komendy od najbardziej zagrożonej, zadania regionalne (gotowość, przesunięcia sprzętu), ostrzeżenia i wodowskazy w województwie. Meldunek zawężony do województwa. |
+| **KP/KM PSP** | Pulpit komendy: zadania własne i z poziomu KW, ostrzeżenia, siły i czasy dojazdu, zagrożona infrastruktura i obiekty wrażliwe, gminy. Status zadania (przyjęte / zrealizowane) trafia do dziennika decyzji. „Powiadamiaj mnie” zapisuje webhook lub e-mail. |
+| **Gmina (wójt, burmistrz, OSP)** | Pulpit gminy: obowiązujące ostrzeżenia i wodowskazy w okolicy, OSP i JRG z dojazdem, szpitale / DPS / szkoły na terenie gminy, wycinek zadań komendy, linki do IMGW, RCB i hydroportalu ISOK. |
 
-API pulpitu: `GET /api/area/{id}?scenario=` (id: `pl`, `woj:02`, `kppsp:…`, `gmi:…`), `GET /api/area/{id}/children`, `GET /api/area?q=&level=` (wyszukiwarka obszarów), `GET /api/area/at/{h3}` (gmina, komenda i województwo komórki). Zakres obszaru przyjmują też `/api/delta/recommendations?scope=`, `/api/delta/briefing?scope=` i `/api/infra/exposure?scope=&scenario=`. W demo (Vercel) pulpity kraju, województw i komend są dla stanu rzeczywistego i obu ćwiczeń, gmin — dla stanu rzeczywistego, a odtworzenie powodzi — dla kraju i województw; listy zawęża przeglądarka tymi samymi regułami co serwer.
+API pulpitu: `GET /api/area/{id}?scenario=` (id: `pl`, `woj:02`, `kppsp:…`, `gmi:…`; m.in. `status`, `hazards`, `recommendations` z `open_ids`, `warnings`, `hydro`, `vulnerable`, `forces`, `fires`), `GET /api/area/{id}/children`, `GET /api/area?q=&level=` (wyszukiwarka obszarów), `GET /api/area/at/{h3}` (gmina, komenda i województwo komórki). Zakres obszaru przyjmują też `/api/delta/recommendations?scope=`, `/api/delta/briefing?scope=` i `/api/infra/exposure?scope=&scenario=`. W demo (Vercel) pulpity kraju, województw i komend są dla stanu rzeczywistego i obu ćwiczeń, gmin — dla stanu rzeczywistego, a odtworzenie powodzi — dla kraju i województw; listy zawęża przeglądarka tymi samymi regułami co serwer. Krajowe wskaźniki pożarowe (dawny pasek nad mapą pożarów) są w Analityce; historyczny raport jednostki — „Analiza historyczna obszaru” w stopce Pulpitu.
 
 ## Delta: wspólny obraz sytuacji i rekomendacje wyprzedzające
 
-Zakładka **Delta** (`#/delta`) zbiera wszystkie żywioły na jednej mapie na dziś i kolejne 72 h. Pokazuje też, co z tego wynika dla sił i środków.
+Delta to silnik zagrożeń i rekomendacji pod zestawem **Zagrożenia** mapy sytuacyjnej (`#/zagrozenia`; stare adresy `#/delta?rec=…` działają): wszystkie żywioły na dziś i kolejne 72 h oraz to, co z tego wynika dla sił i środków.
 
 ![Delta: ćwiczenie „Orkan”](reports/screens/delta_orkan.png)
 
@@ -161,7 +173,7 @@ Przecinek dziesiętny jest akceptowany. Raport zwraca błędy per wiersz. Począ
 
 **Alerty Delta.** Subskrypcja (e-mail lub webhook) dla województwa, powiatu, gminy albo komendy może mieć temat „rekomendacje Delta” z progiem poziomu (umiarkowane, wysokie, bardzo wysokie). Po każdym przeliczeniu (co godzinę) worker wysyła nowe rekomendacje ze stanu rzeczywistego (nigdy z ćwiczeń ani odtworzeń) z linkiem `#/delta?rec=…`. Ta sama rekomendacja wraca najwcześniej po 3 dniach albo przy wzroście poziomu.
 
-**Briefing do druku.** „Briefing → Wersja do druku / PDF” składa stronę A4: zrzut bieżącej mapy (MapLibre i deck.gl), tabelę zagrożeń, 15 najważniejszych rekomendacji ze statusami, tekst briefingu i oznaczenie ćwiczenia lub odtworzenia. PDF zapisuje przeglądarka, bez biblioteki serwerowej.
+**Meldunek (druk / PDF).** Przycisk „Meldunek” na Pulpicie i w pasku stanu mapy składa stronę A4 dla bieżącego obszaru, trybu i wydania: sytuacja jednym zdaniem, zrzut mapy (MapLibre i deck.gl), tabela zagrożeń × dni (dziś…+72 h) w komórkach obszaru, ostrzeżenia i wodowskazy, 10 najważniejszych zadań ze statusami, zagrożona infrastruktura i obiekty wrażliwe, siły, pożary, podjednostki z zagrożeniem, tekst briefingu i miejsce na podpis. Ćwiczenie i odtworzenie oznacza ramka „nie stan rzeczywisty”. PDF zapisuje przeglądarka, bez biblioteki serwerowej.
 
 **Odtworzenie: powódź IX 2024.** Tryb „Odtworzenie” liczy silnik dla każdego dnia wydania od 9 do 20 IX 2024 tak, jak działałby rano w danym dniu. Wejścia:
 * prognozy z archiwum przebiegów modeli (Open-Meteo Previous Runs: dzień d0+k z przebiegu sprzed k dni);
@@ -171,7 +183,7 @@ Przecinek dziesiętny jest akceptowany. Raport zwraca błędy per wiersz. Począ
 
 ![Delta: odtworzenie powodzi IX 2024, ocena wyprzedzenia](reports/screens/delta_powodz2024.png)
 
-Suwak wybiera dzień wydania, a zakładka „Ocena” pokazuje wynik per komenda powiatowa PSP. Sygnał to pierwszy dzień wydania z poziomem powodziowym ≥ wysokie w 72 h. Obserwacja to pierwszy dzień ze średnim stanem dobowym ≥ alarmowy (lub ostrzegawczy) na wodowskazie w obszarze komendy.
+Suwak „wydanie” na osi czasu wybiera dzień wydania, a zakładka „Ocena” pokazuje wynik per komenda powiatowa PSP. Sygnał to pierwszy dzień wydania z poziomem powodziowym ≥ wysokie w 72 h. Obserwacja to pierwszy dzień ze średnim stanem dobowym ≥ alarmowy (lub ostrzegawczy) na wodowskazie w obszarze komendy.
 
 Wynik:
 
@@ -323,3 +335,6 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Delta: podpis decyzji** to wolny tekst, dopóki system nie ma logowania i ról.
 * **Pulpit: wybór obszaru to nie uprawnienia.** Bez logowania każdy widzi każdy obszar; zapis statusów chroni tylko `POZOGA_READ_ONLY`. Role i obszary przypisane do kont to osobny etap.
 * **Pulpit gminy dziedziczy rozdzielczość siatki ~36 km².** Zagrożenia i obiekty liczone są w komórkach H3, których środek leży w gminie; mała gmina (zwykle miejska) bez takiej komórki dostaje komórkę obejmującą jej środek i oznaczenie „wynik przybliżony”. Rekomendacje powstają na poziomie komendy i województwa — gmina widzi ich wycinek, nie osobne rekomendacje gminne.
+* **„Co się zmieniło” liczone jest w przeglądarce** — od ostatniego „Oznacz jako przejrzane” na tym urządzeniu, a nie od wydania dla wszystkich użytkowników (bez kont). Inna przeglądarka lub tryb prywatny zaczyna od zera.
+* **Historia na osi czasu dotyczy pożarów** (incydenty, wykrycia, ryzyko). Prognoz zagrożeń Delty z przeszłych dni system nie przechowuje (wyjątek: odtworzenie powodzi IX 2024). Prognoza ryzyka pożaru na +24…+72 h w demo jest wyeksportowana na dzień wydania Delty.
+* **Obiekty wrażliwe pochodzą z OpenStreetMap** — kompletność zależy od kategorii (szkoły i szpitale dobrze, DPS i przedszkola gorzej); to nie urzędowy wykaz. Flaga „strefa Q 1%” dotyczy tylko zagrożenia powodzią, flaga „zagrożenie ≥ wysokie” — komórki ~36 km², w której obiekt leży.

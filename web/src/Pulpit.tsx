@@ -276,7 +276,7 @@ function Changes({ d, kids }: { d: any; kids: any[] | null }) {
   if (prev === undefined || !kids) return null;
   if (!prev) return (
     <section className="changes first"><span className="eyebrow">co się zmieniło</span>
-      <span>Wydanie z {d.issued}: {d.recommendations.open} otwartych zadań. Przy następnej wizycie pokażemy tu zmiany od teraz.</span></section>
+      <span>Wydanie z {d.issued}: {d.recommendations.open} {zadania(d.recommendations.open)}. Przy następnej wizycie pokażemy tu zmiany od teraz.</span></section>
   );
   const cur = snapshot(d, kids);
   const ch = diff(prev, cur, d);
@@ -297,4 +297,11 @@ function Changes({ d, kids }: { d: any; kids: any[] | null }) {
       {ch.length > 0 && <button className="btn" onClick={mark}>Oznacz jako przejrzane</button>}
     </section>
   );
+}
+
+/** odmiana: 1 otwarte zadanie, 2–4 otwarte zadania, 5+ otwartych zadań */
+function zadania(n: number) {
+  if (n === 1) return "otwarte zadanie";
+  const d = n % 10, t = n % 100;
+  return d >= 2 && d <= 4 && (t < 12 || t > 14) ? "otwarte zadania" : "otwartych zadań";
 }
