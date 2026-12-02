@@ -3,13 +3,13 @@ import { fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "../api";
 import { SECTOR_COLOR, type Kind } from "../Infra";
 import { STATUS_CLASS, STATUS_RGB } from "../Delta";
 import { HZ_ICON } from "../ui";
-import { GROUPS, BOUNDS, PRESET_LABEL, type Preset } from "./catalog";
+import { GROUPS, BOUNDS } from "./catalog";
 
 /** Lewa szuflada mapy: warstwy w grupach (z opisem źródła), filtr zagrożenia, okno pożarów, infrastruktura wg sektorów,
  *  granice i legenda tylko dla włączonych warstw. */
-export default function LayerPanel({ preset, on, toggle, setBounds, reset, hazard, setHazard, summary, windowDays, setWindowDays, infra, onlyQ1, setOnlyQ1,
+export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHazard, summary, windowDays, setWindowDays, infra, onlyQ1, setOnlyQ1,
   onlyHot, setOnlyHot, onClose }: {
-  preset: Preset; on: Set<string>; toggle: (ids: string[], v: boolean) => void; setBounds: (b: string) => void; reset: () => void;
+  on: Set<string>; toggle: (ids: string[], v: boolean) => void; setBounds: (b: string) => void; reset: () => void;
   hazard: string; setHazard: (h: string) => void; summary: any; windowDays: number; setWindowDays: (n: number) => void;
   infra: { kinds: Kind[]; sectors: string[]; source?: string } | null; onlyQ1: boolean; setOnlyQ1: (v: boolean) => void;
   onlyHot: boolean; setOnlyHot: (v: boolean) => void; onClose: () => void;
@@ -22,14 +22,14 @@ export default function LayerPanel({ preset, on, toggle, setBounds, reset, hazar
   return (
     <aside className="panel left layer-panel" aria-label="Warstwy mapy">
       <div className="lp-head">
-        <div><div className="eyebrow">zestaw: {PRESET_LABEL[preset]}</div><h3>Warstwy</h3></div>
+        <div><div className="eyebrow">mapa sytuacyjna</div><h3>Warstwy</h3></div>
         <div>
-          <button className="link small" onClick={reset} title="Przywróć warstwy domyślne tego zestawu">domyślne</button>
+          <button className="link small" onClick={reset} title="Przywróć warstwy domyślne">domyślne</button>
           <button className="icon lp-close" onClick={onClose} aria-label="Zwiń warstwy">×</button>
         </div>
       </div>
 
-      {GROUPS.map((g) => (
+      {GROUPS.filter((g) => g.id !== "infra").map((g) => (
         <section key={g.id} className="lp-group">
           <h4>{g.label}</h4>
           {g.layers.map((l) => (
@@ -62,6 +62,12 @@ export default function LayerPanel({ preset, on, toggle, setBounds, reset, hazar
 
       <section className="lp-group">
         <h4>Infrastruktura</h4>
+        {GROUPS.find((g) => g.id === "infra")!.layers.map((l) => (
+          <label key={l.id} className="toggle" title={[l.hint, l.source && `źródło: ${l.source}`].filter(Boolean).join(" · ")}>
+            <input type="checkbox" checked={on.has(l.id)} onChange={() => toggle([l.id], !on.has(l.id))} /><span>{l.label}</span>
+          </label>
+        ))}
+        <div className="eyebrow" style={{ margin: "8px 0 4px" }}>wszystkie obiekty wg sektorów (OSM)</div>
         {!infra ? <p className="small muted">…</p> : infra.sectors.map((s) => {
           const ks = infra.kinds.filter((k) => k.sector === s && k.count);
           const n = ks.filter((k) => on.has(`infra:${k.id}`)).length;
@@ -101,20 +107,26 @@ export default function LayerPanel({ preset, on, toggle, setBounds, reset, hazar
         </div>
       </section>
 
-      {(showLvl || showRisk || on.has("incidents") || on.has("psp") || on.has("osp")) && (
+      {(showLvl || showRisk || on.has("incidents") || on.has("hotinfra") || on.has("psp") || on.has("osp")) && (
         <section className="lp-group legend-block">
           <h4>Legenda</h4>
           {(showLvl || showRisk) && (
             <>
               <div className="eyebrow">{showLvl && showRisk ? "poziom zagrożenia · ryzyko pożaru · FWI" : showLvl ? "poziom zagrożenia" : "ryzyko pożaru · FWI"}</div>
-              <div className="ramp">{RISK_COLORS.slice(1).map((c, i) => <span key={c} style={{ background: c }} title={RISK_NAMES[i + 1]} />)}</div>
-              <div className="ramp-labels"><span>niskie</span><span>bardzo wysokie</span></div>
+              {[4, 3, 2].map((l) => <div key={l} className="lg"><i style={{ background: RISK_COLORS[l] }} />{RISK_NAMES[l]}</div>)}
+              <div className="lg muted"><i style={{ background: "transparent", border: `1px solid ${RISK_COLORS[1]}` }} />niskie — nie zaznaczane na mapie</div>
             </>
           )}
           {on.has("incidents") && (
             <>
               <div className="eyebrow" style={{ marginTop: 8 }}>pożar wg terenu (wielkość = ślad)</div>
               {LC_LABELS.map(([k, l]) => <div key={k} className="lg"><i style={{ background: LC_COLORS[k] }} />{l}</div>)}
+            </>
+          )}
+          {on.has("hotinfra") && (
+            <>
+              <div className="eyebrow" style={{ marginTop: 8 }}>zagrożony obiekt</div>
+              <div className="lg"><i style={{ background: "#f5f6f8", borderRadius: 8, boxShadow: "0 0 0 1.5px #111317" }} />obiekt krytyczny w strefie ≥ wysokie (szczegóły w dymku)</div>
             </>
           )}
           {(on.has("psp") || on.has("osp")) && (

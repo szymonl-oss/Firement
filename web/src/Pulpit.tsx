@@ -63,7 +63,7 @@ export default function Pulpit() {
               <RecCard key={r.id} r={r} open={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)} onStatus={load} />
             ))
           )}
-          <button className="link" onClick={() => go("zagrozenia")}>wszystkie zadania na mapie →</button>
+          <button className="link" onClick={() => go("mapa")}>wszystkie zadania na mapie →</button>
         </section>);
       case "nowcast": return (
         <section className="card">
@@ -77,9 +77,9 @@ export default function Pulpit() {
               ))}
             </ul>
           )}
-          {live && <button className="link" onClick={() => go("zagrozenia", { params: { t: "h0" } })}>godzina po godzinie na mapie →</button>}
+          {live && <button className="link" onClick={() => go("mapa", { params: { t: "h0" } })}>godzina po godzinie na mapie →</button>}
         </section>);
-      case "warn": return <WarnCard d={d} level={area.level} onMap={() => go("zagrozenia")} />;
+      case "warn": return <WarnCard d={d} level={area.level} onMap={() => go("mapa")} />;
       case "infra": return (
         <section className="card">
           <div className="card-head"><h2>Zagrożona infrastruktura</h2><span className="small muted">72 h, poziom ≥ wysokie</span></div>
@@ -91,16 +91,16 @@ export default function Pulpit() {
               </div>
               <ul className="plain small">
                 {d.infra.top.slice(0, 5).map((o: any) => (
-                  <li key={o.id}><button className="link" onClick={() => go("infra", { params: { obj: o.id } })}>{o.name || o.label}</button>
+                  <li key={o.id}><button className="link" onClick={() => go("mapa", { params: { obj: o.id } })}>{o.name || o.label}</button>
                     <span className="muted">{o.name ? ` · ${o.label}` : ""} · {o.hazard_name.toLowerCase()} {LEVEL_NAMES[o.level]}</span></li>
                 ))}
               </ul>
             </>
           )}
           {d.infra.crit3_in_q1 != null && <p className="small muted">W strefie zalewowej Q 1% leży {fmt(d.infra.crit3_in_q1)} obiektów o krytyczności 3.</p>}
-          <button className="link" onClick={() => go("infra")}>infrastruktura na mapie →</button>
+          <button className="link" onClick={() => go("mapa", { params: { panel: "hot" } })}>infrastruktura na mapie →</button>
         </section>);
-      case "vulnerable": return d.vulnerable ? <VulnerableCard v={d.vulnerable} level={area.level} onPick={(id) => go("infra", { params: { obj: id } })} /> : null;
+      case "vulnerable": return d.vulnerable ? <VulnerableCard v={d.vulnerable} level={area.level} onPick={(id) => go("mapa", { params: { obj: id } })} /> : null;
       case "forces": return (
         <section className="card">
           <div className="card-head"><h2>{area.level === "gmi" ? "Jednostki i dojazd" : "Siły i środki"}</h2>{d.forces.sample && <span className="chip warn-chip" title="rejestr wypełniony danymi przykładowymi">dane przykładowe</span>}</div>
@@ -124,7 +124,7 @@ export default function Pulpit() {
               <ul className="plain">{d.stations.list.map((s: any, i: number) => <li key={i}>{s.name} <span className="muted">({s.kind})</span></li>)}</ul>
             </details>
           )}
-          <button className="link" onClick={() => go("zagrozenia", { params: { rejestr: "1" } })}>rejestr sił i środków →</button>
+          <button className="link" onClick={() => go("mapa", { params: { rejestr: "1", panel: "forces" } })}>rejestr sił i środków →</button>
         </section>);
       case "fires": return (
         <section className="card">
@@ -134,7 +134,7 @@ export default function Pulpit() {
             <div><span className="big-num">{fmt(d.fires.hs_24h)}</span><small>wykrycia 24 h</small></div>
             <div><span className="big-num small-num">{d.fires.risk_max != null ? RISK_NAMES[d.fires.risk_max] : "—"}</span><small>najwyższe ryzyko (model)</small></div>
           </div>
-          <button className="link" onClick={() => go("pozary")}>pożary na mapie →</button>
+          <button className="link" onClick={() => go("mapa", { params: { panel: "fires" } })}>pożary na mapie →</button>
         </section>);
       case "map": return <MiniMap d={d} apiRef={miniApi} />;
       case "children": return !d.child_level ? null : (
@@ -194,7 +194,7 @@ export default function Pulpit() {
             {d.area.approx && <p className="small muted">Mała gmina: dane z komórki siatki (~36 km²) obejmującej jej środek — wynik przybliżony.</p>}
             <div className="hz-tiles">
               {d.hazards.map((h: any) => (
-                <button key={h.hazard} className={`hz-tile lvl-edge-${h.level}`} onClick={() => go("zagrozenia", { params: { hz: h.hazard } })}
+                <button key={h.hazard} className={`hz-tile lvl-edge-${h.level}`} onClick={() => go("mapa", { params: { hz: h.hazard } })}
                   title={h.reasons?.join("; ") || "brak istotnych sygnałów"}>
                   <span className="hz-name">{HZ_ICON[h.hazard]} {h.name}</span>
                   <LevelChip level={h.level} />
@@ -289,7 +289,7 @@ function Changes({ d, kids }: { d: any; kids: any[] | null }) {
           {ch.map((c, i) => (
             <li key={i} className={`ch-${c.dir}`}>
               <span className="ch-mark" aria-hidden>{c.dir === "up" ? "▲" : c.dir === "down" ? "▼" : c.dir === "new" ? "+" : "•"}</span>
-              {c.go ? <button className="link" onClick={() => c.go!.area ? go("pulpit", { area: c.go!.area }) : c.go!.rec ? go("zagrozenia", { params: { rec: c.go!.rec } }) : go(c.go!.view!)}>{c.text}</button> : c.text}
+              {c.go ? <button className="link" onClick={() => c.go!.area ? go("pulpit", { area: c.go!.area }) : c.go!.rec ? go("mapa", { params: { rec: c.go!.rec, panel: "recs" } }) : go("mapa", { params: { panel: c.go!.panel } })}>{c.text}</button> : c.text}
             </li>
           ))}
         </ul>

@@ -5,12 +5,12 @@ import { get } from "./api";
  *  (stan rzeczywisty / ćwiczenie / odtworzenie). Źródłem prawdy jest adres: #/{widok}/{obszar}?tryb=…
  *  Stare linki (#/delta?rec=, #/infra?obj=, #/raport/{id}, #/incident/{id}) działają jako aliasy. */
 
-export type View = "pulpit" | "zagrozenia" | "pozary" | "infra" | "analityka" | "raport";
+export type View = "pulpit" | "mapa" | "analityka" | "raport";
 export type AreaInfo = { id: string; level: "pl" | "woj" | "kppsp" | "gmi"; name: string; short: string; type?: string | null;
   level_label: string; parents: { id: string; level: string; short: string }[]; bbox: number[]; lat: number; lon: number;
   approx?: boolean; outline?: any };
 
-const VIEWS: View[] = ["pulpit", "zagrozenia", "pozary", "infra", "analityka", "raport"];
+const VIEWS: View[] = ["pulpit", "mapa", "analityka", "raport"];
 
 /** Odtworzenia pożarowe (dawne „Przykładowe zdarzenia” mapy pożarów): dzień, okno incydentów, kamera. */
 export const FIRE_REPLAYS: { id: string; name: string; description: string; day: string; window: number;
@@ -27,7 +27,9 @@ export const FIRE_REPLAYS: { id: string; name: string; description: string; day:
 /** Moment na wspólnej osi czasu: najbliższe godziny (nowcast), dzień horyzontu 72 h albo dzień historyczny. */
 export type Time = { kind: "h" | "d" | "hist"; t: string; h: number; k: number; fireDay: string; incEnd: string; delta: boolean };
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-const ALIAS: Record<string, View> = { delta: "zagrozenia", mapa: "pozary", incident: "pozary" };
+// dawne zakładki map → jedna scalona mapa; zakładka prawego panelu odpowiada dawnemu widokowi
+const ALIAS: Record<string, View> = { delta: "mapa", zagrozenia: "mapa", pozary: "mapa", infra: "mapa", incident: "mapa" };
+const ALIAS_PANEL: Record<string, string> = { delta: "recs", zagrozenia: "recs", pozary: "fires", infra: "hot", incident: "fires" };
 const MY_AREA = "pozoga.area";
 export const PL: AreaInfo = { id: "pl", level: "pl", name: "Polska", short: "Polska", level_label: "kraj", parents: [],
   bbox: [14.07, 49.0, 24.15, 54.84], lat: 52.0, lon: 19.3 };
@@ -40,7 +42,8 @@ export function parseHash(h: string): Route {
   const [v0, a0] = path.split("/");
   // raport: dowolna jednostka (także nadleśnictwo, powiat, RDLP) — poza obszarem pulpitu
   if (v0 === "raport") return { view: "raport", area: null, params, extra: a0 };
-  if (v0 === "incident") return { view: "pozary", area: null, params, extra: a0 };
+  if (v0 === "incident") return { view: "mapa", area: null, params, extra: a0 };
+  if (ALIAS_PANEL[v0] && !params.get("panel") && !params.get("obj")) params.set("panel", ALIAS_PANEL[v0]);
   const view = (VIEWS as string[]).includes(v0) ? (v0 as View) : ALIAS[v0] ?? (v0 ? "pulpit" : "pulpit");
   return { view, area: a0 && /^(pl|woj:|kppsp:|gmi:)/.test(a0) ? a0 : null, params };
 }
@@ -113,7 +116,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const keep: Record<string, string | undefined> = {};
     route.params.forEach((v, k) => { if (k !== "rec" && k !== "t") keep[k] = v; });
     const fr = FIRE_REPLAYS.find((r) => r.id === m);
-    location.hash = buildHash(route.view === "pulpit" && fr ? "pozary" : route.view, areaId, { ...keep, tryb: m || undefined, t: fr ? fr.day : undefined });
+    location.hash = buildHash(route.view === "pulpit" && fr ? "mapa" : route.view, areaId, { ...keep, tryb: m || undefined, t: fr ? fr.day : undefined });
   }, [route, areaId]);
   const setTime = useCallback((t: string) => {
     const keep: Record<string, string | undefined> = {};

@@ -9,7 +9,7 @@ export type Snap = {
   hydro: Record<string, [string, number]>;  // wodowskaz ≥ ostrzegawczy → [nazwa, poziom]
   kids: Record<string, [string, number]>;   // podjednostka → [nazwa, poziom]
 };
-export type Change = { text: string; dir: "up" | "down" | "new" | "info"; go?: { rec?: string; area?: string; view?: "zagrozenia" | "pozary" } };
+export type Change = { text: string; dir: "up" | "down" | "new" | "info"; go?: { rec?: string; area?: string; panel?: string } };
 
 const LV = ["brak", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"];
 const key = (area: string, mode: string) => `pozoga.seen.${area}.${mode || "live"}`;
@@ -36,7 +36,7 @@ export function diff(prev: Snap, cur: Snap, d: any): Change[] {
   const out: Change[] = [];
   for (const h of d.hazards) {
     const a = prev.hz[h.hazard] ?? 1, b = cur.hz[h.hazard] ?? 1;
-    if (a !== b) out.push({ text: `${h.name.toLowerCase()}: ${LV[a]} → ${LV[b]}`, dir: b > a ? "up" : "down", go: { view: "zagrozenia" } });
+    if (a !== b) out.push({ text: `${h.name.toLowerCase()}: ${LV[a]} → ${LV[b]}`, dir: b > a ? "up" : "down", go: { panel: "warn" } });
   }
   const was = new Set(prev.recs);
   const added = cur.recs.filter((r) => !was.has(r));
@@ -45,13 +45,13 @@ export function diff(prev: Snap, cur: Snap, d: any): Change[] {
   if (gone) out.push({ text: gone === 1 ? "1 zadanie zamknięte lub nieaktualne" : `${gone} zadań zamkniętych lub nieaktualnych`, dir: "down" });
   if (cur.fires !== prev.fires) {
     const n = cur.fires - prev.fires;
-    out.push({ text: n > 0 ? `+${n} ${n === 1 ? "aktywny pożar" : "aktywne pożary"}` : `${-n} pożarów mniej`, dir: n > 0 ? "up" : "down", go: { view: "pozary" } });
+    out.push({ text: n > 0 ? `+${n} ${n === 1 ? "aktywny pożar" : "aktywne pożary"}` : `${-n} pożarów mniej`, dir: n > 0 ? "up" : "down", go: { panel: "fires" } });
   }
   for (const lvl of [4, 3]) {
     const up = Object.entries(cur.hydro).filter(([id, [, l]]) => l === lvl && (prev.hydro[id]?.[1] ?? 0) < lvl).map(([, [n]]) => n);
     const what = lvl >= 4 ? "alarmowego" : "ostrzegawczego";
-    if (up.length === 1) out.push({ text: `wodowskaz ${up[0]} powyżej stanu ${what}`, dir: "up", go: { view: "zagrozenia" } });
-    else if (up.length > 1) out.push({ text: `${up.length} wodowskazy powyżej stanu ${what} (${up.slice(0, 3).join(", ")}${up.length > 3 ? "…" : ""})`, dir: "up", go: { view: "zagrozenia" } });
+    if (up.length === 1) out.push({ text: `wodowskaz ${up[0]} powyżej stanu ${what}`, dir: "up", go: { panel: "warn" } });
+    else if (up.length > 1) out.push({ text: `${up.length} wodowskazy powyżej stanu ${what} (${up.slice(0, 3).join(", ")}${up.length > 3 ? "…" : ""})`, dir: "up", go: { panel: "warn" } });
   }
   for (const [id, [name]] of Object.entries(prev.hydro)) {
     if (!cur.hydro[id]) out.push({ text: `wodowskaz ${name} poniżej ostrzegawczego`, dir: "down" });

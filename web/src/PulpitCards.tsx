@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
-import { get, fmt, RISK_COLORS } from "./api";
+import { get, fmt, RISK_COLORS, LEVEL_ALPHA } from "./api";
 import { useApp } from "./context";
 import { LEVEL_NAMES } from "./ui";
 import { levelColor, q } from "./Delta";
@@ -89,14 +89,14 @@ export function MiniMap({ d, apiRef }: { d: any; apiRef?: React.MutableRefObject
         const mx: Record<string, number> = {};
         days.forEach((rows: any[]) => rows.forEach((c) => { mx[c.h3] = Math.max(mx[c.h3] ?? 0, c.mx); }));
         const own = d.cells ? new Set<string>(d.cells) : null;
-        live && setCells(Object.entries(mx).filter(([h, l]) => l > 0 && (!own || own.has(h))).map(([h3, l]) => ({ h3, l })));
+        live && setCells(Object.entries(mx).filter(([h, l]) => l >= 2 && (!own || own.has(h))).map(([h3, l]) => ({ h3, l })));
       });
     return () => { live = false; };
   }, [scenario, d.area.id]);
   const child = CHILD[area.level];
   const layers = useMemo(() => [new H3HexagonLayer({
     id: "mini-hz", data: cells, getHexagon: (c: any) => c.h3, extruded: false, stroked: false, pickable: true,
-    getFillColor: (c: any) => levelColor(c.l, 40 + c.l * 35),
+    getFillColor: (c: any) => levelColor(c.l, LEVEL_ALPHA[c.l] + 20),
     onHover: (i: any) => {
       const el = tipRef.current; if (!el) return;
       if (!i.object) { el.style.display = "none"; return; }
@@ -105,7 +105,7 @@ export function MiniMap({ d, apiRef }: { d: any; apiRef?: React.MutableRefObject
     },
     onClick: (i: any) => {
       if (!i.object) return;
-      if (!child) { go("zagrozenia"); return; }
+      if (!child) { go("mapa"); return; }
       get(`/api/area/at/${i.object.h3}`).then((us: any[]) => {
         const u = us.find((x) => x.level === child);
         if (u) go("pulpit", { area: u.id });
@@ -124,7 +124,7 @@ export function MiniMap({ d, apiRef }: { d: any; apiRef?: React.MutableRefObject
         <span className="muted">komórki ~36 km²</span>
       </div>
       <p className="small muted">{child ? "Kliknij komórkę, by otworzyć pulpit " + ({ woj: "województwa", kppsp: "komendy", gmi: "gminy" } as any)[child] + "." : ""}
-        {" "}<button className="link" style={{ padding: 0 }} onClick={() => go("zagrozenia")}>Otwórz pełną mapę →</button></p>
+        {" "}<button className="link" style={{ padding: 0 }} onClick={() => go("mapa")}>Otwórz pełną mapę →</button></p>
     </section>
   );
 }

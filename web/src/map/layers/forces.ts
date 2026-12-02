@@ -42,11 +42,11 @@ export function buildForces(d: ReturnType<typeof useForceData>, o: { on: Set<str
   if (vis.length) {
     L.push(new ScatterplotLayer({
       id: "units", data: vis, getPosition: (u: Unit) => [u[6], u[5]], radiusUnits: "pixels",
-      getRadius: (u: Unit) => (u[2] === "PSP" ? 5 : 3), stroked: true, lineWidthMinPixels: 1.5, pickable: true,
-      getFillColor: (u: Unit) => (u[0] === o.selId ? [255, 255, 255, 255] : u[4] === "wyłączona" ? [90, 90, 90, 220] : u[2] === "PSP" ? [51, 140, 237, 255] : [51, 140, 237, 150]),
+      getRadius: (u: Unit) => (u[2] === "PSP" ? (o.zoom < 7 ? 2.5 : o.zoom < 9 ? 3.8 : 5) : 3), stroked: true, lineWidthMinPixels: 1.5, pickable: true,   // przy oddaleniu siły nie zasłaniają zagrożeń
+      getFillColor: (u: Unit) => (u[0] === o.selId ? [255, 255, 255, 255] : u[4] === "wyłączona" ? [90, 90, 90, 220] : u[2] === "PSP" ? [76, 141, 255, o.zoom < 7 ? 190 : 255] : [76, 141, 255, 150]),
       getLineColor: (u: Unit) => (u[4] === "gotowa" ? [17, 19, 23, 255] : [...STATUS_RGB[u[4]], 255]),
       getLineWidth: (u: Unit) => (u[4] === "gotowa" ? 1 : 2.5), lineWidthUnits: "pixels",
-      updateTriggers: { getFillColor: [vis, o.selId], getLineColor: [vis] },
+      updateTriggers: { getFillColor: [vis, o.selId, o.zoom < 7], getLineColor: [vis], getRadius: [o.zoom < 7, o.zoom < 9] },
       onClick: (i: any) => i.object && pick({ type: "unit", id: i.object[0] }),
       onHover: (i: any) => tip(i.object ? `<b>${i.object[1]}</b><br/>${i.object[2]}${i.object[2] === "OSP" && i.object[3] ? " (KSRG)" : ""} · ${i.object[4]}<br/>` +
         Object.entries(i.object[7]).map(([t, n]) => `${t}×${n}`).join(" ") : null, i),

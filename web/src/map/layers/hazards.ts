@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { GeoJsonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
 import { latLngToCell } from "h3-js";
-import { get, fmt } from "../../api";
+import { get, fmt, LEVEL_ALPHA } from "../../api";
 import { LEVEL_NAMES, levelColor, q } from "../../Delta";
 import { HZ_ICON } from "../../ui";
 import type { Time } from "../../context";
@@ -60,10 +60,10 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
   const { on, hazard, tip, pick } = o;
   const L: any[] = [];
   if (on.has("hz")) {
-    const data = d.cells.map((c: any) => ({ ...c, l: hazard === "all" ? c.mx : (c.lv[hazard] ?? 0) })).filter((c: any) => c.l > 0);
+    const data = d.cells.map((c: any) => ({ ...c, l: hazard === "all" ? c.mx : (c.lv[hazard] ?? 0) })).filter((c: any) => c.l >= 2);   // niskie nie jest rysowane — mapa pokazuje tylko to, co wymaga uwagi
     if (data.length) L.push(new H3HexagonLayer({
       id: "hz", data, getHexagon: (c: any) => c.h3, extruded: false, stroked: false, pickable: true,
-      getFillColor: (c: any) => levelColor(c.l, (o.dim ? 15 : 30) + c.l * (o.dim ? 18 : 30)), updateTriggers: { getFillColor: [hazard, o.dim] },
+      getFillColor: (c: any) => levelColor(c.l, Math.round(LEVEL_ALPHA[c.l] * (o.dim ? 0.5 : 1))), updateTriggers: { getFillColor: [hazard, o.dim] },
       onClick: (i: any) => i.object && pick({ type: "cell", id: i.object.h3 }),
       onHover: (i: any) => tip(i.object ? `<b>Zagrożenie: ${LEVEL_NAMES[i.object.l]}</b><br/>` +
         Object.entries(i.object.lv).sort((a: any, b: any) => b[1] - a[1]).map(([h, l]: any) => `${HZ_ICON[h]} ${LEVEL_NAMES[l]}`).join("<br/>") +
@@ -77,8 +77,8 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
   if (on.has("warn") && d.warn?.areas?.features?.length) {
     L.push(new GeoJsonLayer({
       id: "warn", data: d.warn.areas, filled: true, stroked: true, pickable: true,
-      getFillColor: (f: any) => levelColor(f.properties.level, 18), getLineColor: (f: any) => levelColor(f.properties.level, 220),
-      lineWidthMinPixels: 1.2,
+      getFillColor: (f: any) => levelColor(Math.min(4, f.properties.level + 1), 10), getLineColor: (f: any) => levelColor(Math.min(4, f.properties.level + 1), 170),   // stopień IMGW 1/2/3 → poziom 2/3/4
+      lineWidthMinPixels: 1,
       onHover: (i: any) => tip(i.object ? `<b>${i.object.properties.name}</b><br/>${i.object.properties.events.join("<br/>")}` : null, i),
       // klik w obszar ostrzeżenia (pod nim brak heksa ≥ niskie) → komórka siatki pod kursorem
       onClick: (i: any) => i.coordinate && pick({ type: "cell", id: latLngToCell(i.coordinate[1], i.coordinate[0], 6) }),
@@ -96,8 +96,9 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
   if (on.has("hydro") && d.hydro.length) {
     L.push(new ScatterplotLayer({
       id: "hydro", data: d.hydro, getPosition: (s: any) => [s.lon, s.lat], radiusUnits: "pixels",
-      getRadius: (s: any) => (s.status ? 4 + s.status * 1.5 : 2.5), stroked: true, lineWidthMinPixels: 1,
-      getFillColor: (s: any) => (s.status ? levelColor(s.status) : [110, 120, 135, 160]), getLineColor: [17, 19, 23, 255], pickable: true,
+      getRadius: (s: any) => (s.status >= 2 ? 4 + s.status * 1.5 : 2.5), stroked: true, lineWidthMinPixels: 1,
+      getFillColor: (s: any) => (s.status >= 2 ? levelColor(s.status) : [110, 120, 135, 140]),
+      getLineColor: (s: any) => (s.status >= 2 ? [245, 246, 248, 235] : [17, 19, 23, 255]), getLineWidth: (s: any) => (s.status >= 2 ? 1.5 : 1), lineWidthUnits: "pixels", pickable: true,
       onHover: (i: any) => tip(i.object ? `<b>Wodowskaz ${i.object.name}</b> (${i.object.river ?? "—"})<br/>stan ${fmt(i.object.level_cm)} cm · ostrz. ${fmt(i.object.warn_cm)} · alarm. ${fmt(i.object.alarm_cm)}` +
         (i.object.why ? `<br/>${i.object.why}` : "") : null, i),
       onClick: (i: any) => i.object && pick({ type: "cell", id: latLngToCell(i.object.lat, i.object.lon, 6) }),

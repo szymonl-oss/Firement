@@ -81,7 +81,7 @@ export function FeedbackBox({ type, id, onChanged }: { type: "incident" | "grid_
 /* ---------------------------------------------------------------- Sentinel-2 */
 
 const SEV_COLORS: Record<string, string> = {
-  "niska": "#ffc58a", "umiarkowanie niska": "#f28c3e", "umiarkowanie wysoka": "#d26326", "wysoka": "#a8481c",
+  "niska": "#8b93a1", "umiarkowanie niska": "#f2d15c", "umiarkowanie wysoka": "#f08c2a", "wysoka": "#d92b3a",
 };
 
 export function BurnedBox({ incidentId, footprint, onGeom }: { incidentId: string; footprint: number; onGeom?: (g: any | null) => void }) {

@@ -287,7 +287,7 @@ def delta_payload(sub: dict, r: dict) -> dict:
         "type": "pozoga.delta", "subscription": sub["name"],
         "recommendation": {k: r.get(k) for k in ("id", "kind", "hazard", "hazard_name", "level", "level_name", "date",
                                                   "area_id", "area_name", "title", "actions", "reasons", "evidence")}
-        | {"url": f"{PUBLIC_URL}/#/delta?rec={r['id']}"},
+        | {"url": f"{PUBLIC_URL}/#/mapa?rec={r['id']}"},
         "text": f"⚠️ Delta: {r['title']} — {r['area_name']}" + (f" → {act}" if act else ""),
     }
 

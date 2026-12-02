@@ -7,15 +7,14 @@ import { RecCard, REC_STATUS } from "../RecCard";
 import { CellView, UnitView, Forces, Journal, Evaluation, NowcastRecs, LIST_LIMIT, type Unit } from "../Delta";
 import { InfraObjectPanel, HotList, Exposure, type Kind } from "../Infra";
 import ObjectPanel from "../ObjectPanel";
-import type { Preset } from "./catalog";
 import type { Selection, Focus } from "./types";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
-/** Prawy panel mapy — zawsze w tym samym miejscu. Zaznaczony obiekt → jego karta; bez zaznaczenia → lista zależna od
- *  zestawu (rekomendacje i ostrzeżenia / pożary / zagrożona infrastruktura). */
+/** Prawy panel scalonej mapy — zawsze w tym samym miejscu. Zaznaczony obiekt → jego karta; bez zaznaczenia → zakładki:
+ *  zadania, ostrzeżenia, pożary, zagrożone obiekty, siły, briefing, dziennik (i ocena odtworzenia). */
 export default function Inspector(p: {
-  preset: Preset; sel: Selection; setSel: (s: Selection) => void; setFocus: (f: Focus) => void; onClose: () => void;
+  panel: string; setPanel: (t: string) => void; sel: Selection; setSel: (s: Selection) => void; setFocus: (f: Focus) => void; onClose: () => void;
   recs: any[]; reloadRecs: () => void; hazard: string; whole: boolean; setWhole: (v: boolean) => void;
   warn: any; summary: any; units: Unit[]; reloadUnits: () => void; openRegistry: () => void; brief: any; wantBrief: () => void;
   ncMeta: any; hot: any[]; infraKinds: Kind[]; addInfra: (id: string) => void; alerts: any[]; danger: any[];
@@ -23,7 +22,7 @@ export default function Inspector(p: {
 }) {
   const { scenario, mode, deltaMeta, area, areaId, go, time, setTime, setRday } = useApp();
   const { sel, setSel, setFocus } = p;
-  const [tab, setTab] = useState("recs");
+  const tab = p.panel, setTab = p.setPanel;
   const [statusFilter, setStatusFilter] = useState("wszystkie");
   const [showAll, setShowAll] = useState(false);
   const [infraTab, setInfraTab] = useState<"hot" | "exp">("hot");
@@ -45,47 +44,44 @@ export default function Inspector(p: {
   } else if (sel?.type === "infra") {
     body = <InfraObjectPanel sel={{ id: sel.id, kind: sel.kind!, name: sel.name, props: sel.props, at: sel.at }} kind={byKind[sel.kind!]}
       onClose={p.onClose} onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 13 })} />;
-  } else if (p.preset === "pozary") {
-    body = <FirePanel day={time.incEnd} alerts={p.alerts} danger={p.danger} onPick={(id) => setSel({ type: "incident", id })} />;
-  } else if (p.preset === "infra") {
-    body = (
-      <>
-        <div className="seg" style={{ marginTop: 10 }}>
-          <button className={infraTab === "hot" ? "on" : ""} onClick={() => setInfraTab("hot")}>Zagrożone obiekty</button>
-          <button className={infraTab === "exp" ? "on" : ""} onClick={() => setInfraTab("exp")}>Podatność (kraj)</button>
-        </div>
-        {infraTab === "hot" ? (
-          <HotList rows={p.hot} onPick={(h) => { p.addInfra(h.kind); setSel({ type: "infra", id: h.id, kind: h.kind, name: h.name }); }}
-            label={modeInfo(mode, deltaMeta).name.toLowerCase()} scoped={scoped} areaName={area.short}
-            toggle={<ScopeToggle whole={p.whole} setWhole={p.setWhole} />} />
-        ) : <Exposure kinds={p.infraKinds} onPick={(id) => p.addInfra(id)} />}
-      </>
-    );
   } else {
-    // zestaw Zagrożenia (domyślny): rekomendacje, ostrzeżenia, siły, briefing, dziennik, ocena odtworzenia
+    // bez zaznaczenia: wszystkie listy obszaru w zakładkach
     const hzRecs = p.recs.filter((r) => p.hazard === "all" || r.hazard === p.hazard);
     const shown = hzRecs.filter((r) => statusFilter === "wszystkie" || (r.status || "nowa") === statusFilter);
     const openCount = hzRecs.filter((r) => (r.status || "nowa") === "nowa" || r.status === "przyjęta").length;
     const selRec = sel?.type === "rec" ? p.recs.find((r) => r.id === sel.id) : null;
     const t = tab === "eval" && !replay ? "recs" : tab;
     const nWarn = p.warn?.warnings?.length ?? 0;
+    const tabs: [string, string][] = [["recs", `Zadania (${hzRecs.length})`], ["warn", `Ostrzeżenia (${nWarn})`], ["fires", `Pożary (${p.alerts.length})`],
+      ["hot", `Obiekty (${p.hot.length >= 300 ? "300+" : p.hot.length})`], ["forces", "Siły"], ["brief", "Briefing"], ["log", "Dziennik"],
+      ...(replay ? [["eval", "Ocena"] as [string, string]] : [])];
     body = (
       <>
         {time.kind === "h" && p.ncMeta && <NowcastRecs recs={p.ncMeta.recommendations} onPick={(r: any) => {
           const c = r.cells[0]; if (c) { const [la, lo] = cellToLatLng(c); setFocus({ lat: la, lon: lo, zoom: 8 }); }
         }} />}
-        <div className="seg insp-tabs" style={{ marginTop: 10 }}>
-          <button className={t === "recs" ? "on" : ""} onClick={() => setTab("recs")}>Zadania ({hzRecs.length})</button>
-          <button className={t === "warn" ? "on" : ""} onClick={() => setTab("warn")}>Ostrzeżenia ({nWarn})</button>
-          <button className={t === "forces" ? "on" : ""} onClick={() => setTab("forces")}>Siły</button>
-          <button className={t === "brief" ? "on" : ""} onClick={() => { setTab("brief"); p.wantBrief(); }}>Briefing</button>
-          <button className={t === "log" ? "on" : ""} onClick={() => setTab("log")}>Dziennik</button>
-          {replay && <button className={t === "eval" ? "on" : ""} onClick={() => setTab("eval")}>Ocena</button>}
+        <div className="seg insp-tabs" style={{ marginTop: 10 }} role="tablist">
+          {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={t === id} className={t === id ? "on" : ""}
+            onClick={() => { setTab(id); if (id === "brief") p.wantBrief(); }}>{label}</button>)}
         </div>
         {t === "eval" ? <Evaluation replay={replay} onPick={() => { const d = replay.days; setRday(d[d.length - 1]); setTime("d0"); setTab("recs"); }} />
         : t === "log" ? <Journal scenario={scenario} onPick={(id) => { setSel({ type: "rec", id }); setTab("recs"); setShowAll(true); }} />
         : t === "forces" ? <Forces summary={p.summary?.resources} sample={deltaMeta?.sample_resources} onOpen={p.openRegistry} />
         : t === "warn" ? <WarnList warn={p.warn} />
+        : t === "fires" ? <FirePanel day={time.incEnd} alerts={p.alerts} danger={p.danger} onPick={(id) => setSel({ type: "incident", id })} />
+        : t === "hot" ? (
+          <>
+            <div className="seg" style={{ marginTop: 10 }}>
+              <button className={infraTab === "hot" ? "on" : ""} onClick={() => setInfraTab("hot")}>Zagrożone obiekty</button>
+              <button className={infraTab === "exp" ? "on" : ""} onClick={() => setInfraTab("exp")}>Podatność (kraj)</button>
+            </div>
+            {infraTab === "hot" ? (
+              <HotList rows={p.hot} onPick={(h) => { setSel({ type: "infra", id: h.id, kind: h.kind, name: h.name }); setFocus({ lat: h.lat, lon: h.lon, zoom: 11 }); }}
+                label={modeInfo(mode, deltaMeta).name.toLowerCase()} scoped={scoped} areaName={area.short}
+                toggle={<ScopeToggle whole={p.whole} setWhole={p.setWhole} />} />
+            ) : <Exposure kinds={p.infraKinds} onPick={(id) => p.addInfra(id)} />}
+          </>
+        )
         : t === "brief" ? (
           <div className="briefing">
             <pre>{p.brief?.text ?? "…"}</pre>

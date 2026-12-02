@@ -33,7 +33,7 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
               <h4>Obiekty w strefie ({r.infra.length})</h4>
               <ul className="small infra-list">
                 {r.infra.map((o: any) => (
-                  <li key={o.id}><a href={`#/infra/${areaOf(o)}?obj=${encodeURIComponent(o.id)}`}>{o.name || o.label}</a>
+                  <li key={o.id}><a href={`#/mapa/${areaOf(o)}?obj=${encodeURIComponent(o.id)}`}>{o.name || o.label}</a>
                     <span className="muted"> · {o.label}{o.crit >= 3 ? " · krytyczność 3" : ""}</span></li>
                 ))}
               </ul>

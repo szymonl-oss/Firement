@@ -74,7 +74,7 @@ export function buildFiresUnder(d: FireData, o: { on: Set<string>; boundsLevel: 
   if (on.has("risk") && d.risk.length) {
     L.push(new H3HexagonLayer({
       id: "risk", data: d.risk, getHexagon: (c: any) => c.h3, pickable: true, extruded: false, stroked: false,
-      getFillColor: (c: any) => hexToRgb(RISK_COLORS[c.c], c.c === 0 ? 40 : 90 + c.c * 30),
+      getFillColor: (c: any) => hexToRgb(RISK_COLORS[c.c], [0, 35, 95, 140, 185][c.c]),
       updateTriggers: { getFillColor: [d.risk] },
       onClick: (i: any) => i.object && pick({ type: "grid_cell", id: i.object.h3 }),
       onHover: (i: any) => tip(i.object ? `<b>Ryzyko pożaru: ${RISK_NAMES[i.object.c]}</b><br/>P(pożar) ${fmt(i.object.p * 100, 2)}% · FWI ${fmt(i.object.fwi, 1)}` : null, i),
@@ -108,7 +108,7 @@ export function buildFires(d: FireData, o: { on: Set<string>; selection: Selecti
       getRadius: (f: any) => 4 + Math.sqrt(f.properties.area_ha || 1) / 2.2, radiusUnits: "pixels",
       radiusMaxPixels: 40, stroked: true, lineWidthMinPixels: 2,
       getFillColor: (f: any) => hexToRgb(LC_COLORS[f.properties.landcover] || "#9c9c9c", 190),
-      getLineColor: (f: any) => (sid === String(f.properties.id) ? [255, 255, 255, 255] : [17, 19, 23, 255]),
+      getLineColor: (f: any) => (sid === String(f.properties.id) ? [76, 141, 255, 255] : [245, 246, 248, 230]),   // jasna obwódka: pożar czytelny na każdym poziomie zagrożenia
       updateTriggers: { getLineColor: [sid] }, pickable: true,
       onClick: (i: any) => i.object && pick({ type: "incident", id: String(i.object.properties.id) }),
       onHover: (i: any) => tip(i.object ? `<b>Pożar: ${i.object.properties.landcover}</b> · ${i.object.properties.severity}<br/>${i.object.properties.start_ts.slice(0, 10)} · ${fmt(i.object.properties.area_ha)} ha${i.object.properties.gmina ? "<br/>gm. " + i.object.properties.gmina : ""}` : null, i),

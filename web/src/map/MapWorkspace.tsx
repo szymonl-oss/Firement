@@ -10,28 +10,24 @@ import Meldunek from "../Meldunek";
 import SituationMap, { type MapApi } from "./SituationMap";
 import LayerPanel from "./LayerPanel";
 import Inspector from "./Inspector";
-import { loadLayers, saveLayers, PRESETS, type Preset } from "./catalog";
+import { loadLayers, saveLayers, DEFAULT_LAYERS } from "./catalog";
 import { useHazardData, buildHazards, buildRecs } from "./layers/hazards";
 import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
 import { useForceData, buildForces } from "./layers/forces";
-import { useInfraData, useInfraLayers } from "./layers/infra";
+import { useInfraData, useInfraLayers, buildHotInfra } from "./layers/infra";
 import type { Selection, Focus } from "./types";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 
-/** Jedna mapa sytuacyjna dla zakładek Zagrożenia / Pożary / Infrastruktura. Zakładka = zestaw warstw (zapamiętany);
- *  kamera, zaznaczenie i moment na osi czasu nie resetują się przy zmianie zakładki. */
-export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: External }) {
+/** Jedna scalona mapa sytuacyjna: zagrożenia, pożary i infrastruktura naraz. Warstwy zapamiętane w przeglądarce;
+ *  prawy panel zbiera listy (zadania, ostrzeżenia, pożary, zagrożone obiekty, siły, briefing, dziennik). */
+export default function MapWorkspace({ ext }: { ext: External }) {
   const { area, areaId, scenario, mode, deltaMeta, params, extra, time, setTime, go, fireReplay, rday } = useApp();
-  const [layersBy, setLayersBy] = useState<Record<Preset, Set<string>>>(() => ({
-    zagrozenia: loadLayers("zagrozenia"), pozary: loadLayers("pozary"), infra: loadLayers("infra") }));
-  const on = layersBy[preset];
-  const setOn = (f: (s: Set<string>) => Set<string>) => setLayersBy((all) => {
-    const n = f(all[preset]); saveLayers(preset, n); return { ...all, [preset]: n };
-  });
+  const [on, setOnRaw] = useState<Set<string>>(loadLayers);
+  const setOn = (f: (s: Set<string>) => Set<string>) => setOnRaw((s) => { const n = f(s); saveLayers(n); return n; });
   const toggle = (ids: string[], v: boolean) => setOn((s) => { const n = new Set(s); ids.forEach((i) => (v ? n.add(i) : n.delete(i))); return n; });
   const setBounds = (b: string) => setOn((s) => { const n = new Set([...s].filter((x) => !x.startsWith("bounds:"))); if (b !== "none") n.add(`bounds:${b}`); return n; });
-  const reset = () => setOn(() => new Set(PRESETS[preset]));
+  const reset = () => setOn(() => new Set(DEFAULT_LAYERS));
   const addInfra = (k: string) => setOn((s) => (s.has(`infra:${k}`) ? s : new Set([...s, `infra:${k}`])));
 
   const [sel, setSel] = useState<Selection>(null);
@@ -44,6 +40,8 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
   const [onlyQ1, setOnlyQ1] = useState(false);
   const [onlyHot, setOnlyHot] = useState(false);
   const [whole, setWhole] = useState(false);
+  const [panel, setPanel] = useState(params.get("panel") || "recs");
+  useEffect(() => { const v = params.get("panel"); if (v) { setPanel(v); setWhole(false); } }, [location.hash]);   // nawigacja z linku: zakładka i zakres obszaru od nowa
   const [registry, setRegistry] = useState(params.get("rejestr") === "1");
   const [printing, setPrinting] = useState(false);
   const [report, setReport] = useState<string | null | false>(false);
@@ -58,16 +56,16 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
   const boundsLevel = [...on].find((x) => x.startsWith("bounds:"))?.slice(7) ?? "none";
 
   // ------------------------------------------------------------------ dane
-  const hz = useHazardData(on, time, scenario, ready, { summary: preset === "zagrozenia" || on.has("hz"), warn: preset === "zagrozenia" });
+  const hz = useHazardData(on, time, scenario, ready, { summary: true, warn: true });
   const fires = useFireData(on, time, windowDays, sel, boundsLevel);
-  const forces = useForceData(on, preset === "zagrozenia" || sel?.type === "unit" || registry);
+  const forces = useForceData(on, true);
   const [infraMeta, setInfraMeta] = useState<{ kinds: Kind[]; sectors: string[]; source?: string } | null>(null);
   useEffect(() => { get("/api/infra/meta").then(setInfraMeta).catch(() => setInfraMeta({ kinds: [], sectors: [] })); }, []);
   const kinds = useMemo(() => Object.fromEntries((infraMeta?.kinds || []).map((k) => [k.id, k])), [infraMeta]);
   const infraData = useInfraData(on, kinds);
 
   const [recs, setRecs] = useState<any[]>([]);
-  const wantRecs = preset === "zagrozenia" || on.has("recs");
+  const wantRecs = true;
   const reloadRecs = () => get(q("/api/delta/recommendations", { scenario, scope })).then(setRecs).catch(() => setRecs([]));
   useEffect(() => {
     if (!ready || !wantRecs) return;
@@ -83,7 +81,7 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
     get(q("/api/delta/briefing", { scenario, scope })).then(setBrief).catch(() => setBrief(null));
   }, [scenario, scope, ready, briefWanted]);
   const [hot, setHot] = useState<any[]>([]);
-  const wantHot = preset === "infra" || onlyHot;
+  const wantHot = true;
   useEffect(() => {
     if (!ready || !wantHot) return;
     get(q("/api/infra/exposure", { scope, scenario: scenario ? encodeURIComponent(scenario) : undefined })).then(setHot).catch(() => setHot([]));
@@ -94,12 +92,11 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
   const [alerts, setAlerts] = useState<any[]>([]);
   const [danger, setDanger] = useState<any[]>([]);
   useEffect(() => {
-    if (preset !== "pozary") return;
     let live = true;
     get(`/api/alerts?day=${time.incEnd}`).then((a) => live && setAlerts(a)).catch(() => live && setAlerts([]));
     get(`/api/forest_danger?day=${time.fireDay}`).then((d) => live && setDanger(d)).catch(() => live && setDanger([]));
     return () => { live = false; };
-  }, [preset, time.incEnd, time.fireDay]);
+  }, [time.incEnd, time.fireDay]);
   const [status, setStatus] = useState<any>(null);
   useEffect(() => {
     if (!ready) return;
@@ -111,17 +108,17 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
   }, [areaId, scenario, ready]);
 
   // ------------------------------------------------------------------ linki, tryb, zaznaczenie z zewnątrz
-  useEffect(() => { setWhole(false); }, [areaId, preset]);
+  useEffect(() => { setWhole(false); }, [areaId]);
   useEffect(() => { const h = params.get("hz"); if (h) setHazard(h); }, [params.get("hz")]);
   useEffect(() => {   // stary link „nowcast” → oś czasu na najbliższe godziny
-    if (params.get("nc") === "1") go(preset, { keepParams: true, params: { nc: undefined, t: mode ? undefined : "h0" } });
+    if (params.get("nc") === "1") go("mapa", { keepParams: true, params: { nc: undefined, t: mode ? undefined : "h0" } });
   }, [params.get("nc")]);
   useEffect(() => { if (params.get("rejestr") === "1") setRegistry(true); }, [params.get("rejestr")]);
   const recParam = params.get("rec");
   useEffect(() => {   // link z alertu: ?rec={id} — spoza obszaru: lista całego kraju
     if (!recParam || !recs.length) return;
     const r = recs.find((x) => x.id === recParam);
-    if (r) { setSel({ type: "rec", id: recParam }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); setRightOpen(true); }
+    if (r) { setSel({ type: "rec", id: recParam }); setPanel("recs"); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); setRightOpen(true); }
     else if (scope) setWhole(true);
   }, [recs, recParam]);
   const objParam = params.get("obj");
@@ -161,22 +158,24 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
     if (!html) { el.style.display = "none"; return; }
     el.innerHTML = html; el.style.display = "block"; el.style.left = `${info.x + 12}px`; el.style.top = `${info.y + 12}px`;
   }, []);
-  const pick = useCallback((s: Selection) => { setSel(s); if (s) setRightOpen(true); }, []);
+  const pick = useCallback((s: Selection) => { setSel(s); if (s) setRightOpen(true); if (s?.type === "rec") setPanel("recs"); }, []);
   const selRec = sel?.type === "rec" ? recs.find((r) => r.id === sel.id) : null;
   const shownRecs = useMemo(() => recs.filter((r) => hazard === "all" || r.hazard === hazard), [recs, hazard]);
   const selId = sel?.id;
 
   const underL = useMemo(() => buildFiresUnder(fires, { on, boundsLevel, tip, pick }), [fires.bounds, fires.risk, on, boundsLevel]);
-  const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: preset === "infra", zoom, recs: shownRecs, selRec, tip, pick }),
-    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, preset === "infra", zoom >= 12, selRec]);
+  const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: false, zoom, recs: shownRecs, selRec, tip, pick }),
+    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, zoom >= 12, selRec]);
   const infraL = useInfraLayers({ on, kinds, data: infraData, onlyQ1, onlyHot, hotIds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick });
   const fireL = useMemo(() => buildFires(fires, { on, selection: sel, scenario: spread, burned, tip, pick }),
     [fires.incidents, fires.hotspots, fires.staticSrc, fires.weather, fires.hull, on, sel, spread, burned]);
   const forceL = useMemo(() => buildForces(forces, { on, zoom, selId: sel?.type === "unit" ? selId : undefined, tip, pick }),
-    [forces.units, forces.points, forces.stations, on, zoom >= 8, sel]);
+    [forces.units, forces.points, forces.stations, on, zoom >= 8, zoom < 7, zoom < 9, sel]);
+  const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
+    [on, hot, kinds, zoom < 6.5, zoom >= 10, sel]);
   const recL = useMemo(() => buildRecs({ on, recs: shownRecs, selRec, tip, pick }), [on, shownRecs, selRec]);
-  const layers = useMemo(() => [...underL, ...hzL, ...infraL.lines, ...fireL, ...forceL, ...infraL.pts, ...recL],
-    [underL, hzL, infraL, fireL, forceL, recL]);
+  const layers = useMemo(() => [...underL, ...hzL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...recL],
+    [underL, hzL, infraL, fireL, forceL, hotL, recL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
@@ -191,9 +190,9 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
         ) : st ? (
           <>
             <span className="ss-main"><LevelDot level={st.level} /><b>{area.short}:</b> {st.text}</span>
-            <button className="ss-item link" onClick={() => go("zagrozenia")} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>
-            <span className="ss-item" title="Aktywne pożary w obszarze">pożary <b>{fmt(status.fires?.active)}</b></span>
-            <span className="ss-item" title="Obiekty krytyczne w strefach zagrożenia ≥ wysokie">zagrożone obiekty <b>{fmt(status.infra?.total)}</b></span>
+            <button className="ss-item link" onClick={() => { setPanel("recs"); setRightOpen(true); }} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>
+            <button className="ss-item link" onClick={() => { setPanel("fires"); setRightOpen(true); }} title="Aktywne pożary w obszarze">pożary <b>{fmt(status.fires?.active)}</b></button>
+            <button className="ss-item link" onClick={() => { setPanel("hot"); setRightOpen(true); }} title="Obiekty krytyczne w strefach zagrożenia ≥ wysokie">zagrożone obiekty <b>{fmt(status.infra?.total)}</b></button>
             <span className="ss-item" title="Jednostki gotowe / wszystkie (rejestr)">siły gotowe <b>{fmt(status.forces?.ready)}/{fmt(status.forces?.total)}</b></span>
             <span className="ss-item muted">wydanie {status.issued}{m.kind !== "live" ? ` · ${m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}` : ""}</span>
           </>
@@ -202,7 +201,7 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
         <button className="ss-item link" onClick={() => go("pulpit")}>Pulpit →</button>
       </div>
       <div className={`map-area${leftOpen ? " left-open" : ""}${rightOpen ? " right-open" : ""}`}>
-        {leftOpen && <LayerPanel preset={preset} on={on} toggle={toggle} setBounds={setBounds} reset={reset} hazard={hazard} setHazard={setHazard}
+        {leftOpen && <LayerPanel on={on} toggle={toggle} setBounds={setBounds} reset={reset} hazard={hazard} setHazard={setHazard}
           summary={hz.summary} windowDays={windowDays} setWindowDays={setWindowDays} infra={infraMeta} onlyQ1={onlyQ1} setOnlyQ1={setOnlyQ1}
           onlyHot={onlyHot} setOnlyHot={setOnlyHot} onClose={() => setLeftOpen(false)} />}
         <SituationMap layers={layers} area={area} focus={focus} isok={on.has("isok")} effisDay={on.has("effis") ? time.fireDay : null}
@@ -212,7 +211,7 @@ export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: Ext
           {time.kind === "hist" && on.has("hz") && <div className="map-note small">Dzień historyczny — prognoz zagrożeń Delta brak; widać pożary i ryzyko.</div>}
           <TimeBar ncMeta={mode ? null : ncMeta} />
         </SituationMap>
-        {rightOpen && <Inspector preset={preset} sel={sel} setSel={pick} setFocus={setFocus} onClose={closeSel}
+        {rightOpen && <Inspector panel={panel} setPanel={setPanel} sel={sel} setSel={pick} setFocus={setFocus} onClose={closeSel}
           recs={recs} reloadRecs={reloadRecs} hazard={hazard} whole={whole} setWhole={setWhole}
           warn={hz.warn} summary={hz.summary} units={forces.units} reloadUnits={forces.reloadUnits} openRegistry={() => setRegistry(true)}
           brief={brief} wantBrief={() => setBriefWanted(true)} ncMeta={ncMeta} hot={hot} infraKinds={infraMeta?.kinds || []} addInfra={addInfra}

@@ -94,7 +94,7 @@ NASA publikuje roczne archiwum krajowe z opóźnieniem. Do tego czasu bieżący 
 
 ## Jak korzystać — każdy szczebel
 
-Na każdym szczeblu są dwa ekrany i jeden przycisk: **Pulpit** (co się dzieje, co zrobić, co się zmieniło), **Mapa sytuacyjna** (wszystko na jednej mapie, w tym samym momencie czasu) i **Meldunek** (druk / PDF jednym kliknięciem).
+Na każdym szczeblu są dwa ekrany i jeden przycisk: **Pulpit** (co się dzieje, co zrobić, co się zmieniło), **Mapa** (zagrożenia, pożary i infrastruktura na jednej mapie, w tym samym momencie czasu) i **Meldunek** (druk / PDF jednym kliknięciem).
 
 Pożoga otwiera się na Pulpicie wybranego obszaru. Przy pierwszej wizycie pyta „Gdzie pracujesz?”: kraj, województwo, komenda PSP albo gmina. Wybór zapamiętuje przeglądarka i niesie go adres (`#/pulpit/kppsp:1331814`), więc link wysłany koledze otwiera ten sam obraz. Nie ma logowania; wybór obszaru to wygoda, nie uprawnienia.
 
@@ -106,7 +106,9 @@ Pożoga otwiera się na Pulpicie wybranego obszaru. Przy pierwszej wizycie pyta 
 
 **Co się zmieniło.** Przeglądarka zapamiętuje migawkę pulpitu (poziomy zagrożeń, otwarte zadania, pożary, wodowskazy powyżej ostrzegawczego, poziomy podjednostek) i przy następnej wizycie pokazuje pasek „Od Twojej ostatniej wizyty: ▲ powodzie umiarkowane → bardzo wysokie · 1 nowe zadanie · 6 wodowskazów powyżej stanu ostrzegawczego…”; każdy element prowadzi we właściwe miejsce. „Oznacz jako przejrzane” ustawia nowy punkt odniesienia. Zmiany liczone są od ostatniej wizyty na tym urządzeniu, nie od wydania dla wszystkich (bez kont).
 
-**Jedna mapa sytuacyjna.** Zakładki Zagrożenia, Pożary i Infrastruktura to gotowe zestawy warstw tej samej mapy: kamera, zaznaczony obiekt i moment czasu nie zmieniają się przy przejściu między nimi, a do każdego zestawu można dołożyć dowolną warstwę (np. szpitale i jednostki PSP na mapie powodzi) — wybór zapamiętuje przeglądarka. Po lewej panel warstw w grupach (zagrożenia, ostrzeżenia i wody, pożary, siły i środki, infrastruktura w 9 sektorach, granice) z legendą tylko dla włączonych warstw; po prawej zawsze ten sam panel: zaznaczony obiekt (komórka, jednostka, obiekt infrastruktury, pożar) albo lista zestawu (zadania, ostrzeżenia, siły, briefing, dziennik / alerty pożarowe / zagrożone obiekty). Nad mapą pasek stanu obszaru (poziom, zadania, pożary, zagrożone obiekty, siły gotowe) i przycisk Meldunek. Na telefonie panele są arkuszami od dołu.
+**Jedna scalona mapa** (zakładka **Mapa**, `#/mapa`). Zagrożenia, pożary i infrastruktura są na jednej mapie naraz; domyślnie: poziom zagrożenia, zadania, ostrzeżenia IMGW, wodowskazy, incydenty pożarowe, **zagrożona infrastruktura** (tylko obiekty w komórkach z zagrożeniem ≥ wysokie — kolor = sektor, obwódka = poziom) i jednostki PSP. Pełne sektory infrastruktury z OSM, ryzyko pożaru z modelu, wykrycia satelitarne, FWI, OSP, punkty wody i granice dokłada się w lewym panelu warstw (wybór zapamiętuje przeglądarka). Prawy panel jest zawsze w tym samym miejscu: zaznaczony obiekt (komórka, jednostka, obiekt infrastruktury, pożar) albo zakładki **Zadania · Ostrzeżenia · Pożary · Obiekty · Siły · Briefing · Dziennik**. Nad mapą pasek stanu obszaru — liczniki zadań, pożarów i zagrożonych obiektów otwierają właściwą zakładkę — i przycisk Meldunek. Stare adresy (`#/zagrozenia`, `#/pozary`, `#/infra`, `#/delta?rec=…`, `#/infra?obj=…`, `#/incident/…`) otwierają tę samą mapę z odpowiednią zakładką panelu. Na telefonie panele są arkuszami od dołu.
+
+**Kolory = pilność.** Jedna skala w całej aplikacji (mapa, pulpit, meldunek, ryzyko pożaru): **umiarkowane — żółty, wysokie — pomarańczowy, bardzo wysokie — czerwony**; „niskie” jest szare i na mapie w ogóle nie jest zaznaczane, więc kolor widać tylko tam, gdzie potrzebna jest uwaga lub pomoc. Rozróżnialność kolorów sprawdzona także dla daltonizmu. Akcent interfejsu (przyciski, wybór) jest niebieski, a ćwiczenia — fioletowe, żeby nic nie udawało zagrożenia. Klasy ryzyka pożaru mają te same nazwy co poziomy zagrożeń (klasa k = poziom k).
 
 ![Mapa sytuacyjna](reports/screens/mapa_sytuacyjna.png)
 
@@ -123,7 +125,7 @@ API pulpitu: `GET /api/area/{id}?scenario=` (id: `pl`, `woj:02`, `kppsp:…`, `g
 
 ## Delta: wspólny obraz sytuacji i rekomendacje wyprzedzające
 
-Delta to silnik zagrożeń i rekomendacji pod zestawem **Zagrożenia** mapy sytuacyjnej (`#/zagrozenia`; stare adresy `#/delta?rec=…` działają): wszystkie żywioły na dziś i kolejne 72 h oraz to, co z tego wynika dla sił i środków.
+Delta to silnik zagrożeń i rekomendacji, którego wynik widać na mapie (`#/mapa`; stare adresy `#/delta?rec=…` działają): wszystkie żywioły na dziś i kolejne 72 h oraz to, co z tego wynika dla sił i środków.
 
 ![Delta: ćwiczenie „Orkan”](reports/screens/delta_orkan.png)
 
@@ -171,7 +173,7 @@ Przecinek dziesiętny jest akceptowany. Raport zwraca błędy per wiersz. Począ
 
 **Pętla decyzji.** Każdą rekomendację można oznaczyć jako przyjętą, odrzuconą lub zrealizowaną, z komentarzem i podpisem. Zapis trafia do dziennika `delta_reco_log`, który tylko przyjmuje nowe wpisy (pełna historia: kto, kiedy, dlaczego); zakładka „Dziennik” pokazuje go dla bieżącego trybu. Przeliczenie silnika nie kasuje statusów, bo identyfikator rekomendacji jest stały w obrębie dnia wydania. Karta podpowiada też decyzję z poprzedniego wydania dla tej samej komendy, zagrożenia i rodzaju („poprzednio: przyjęta”). Lista ma filtr statusu i licznik otwartych (nowe + przyjęte). Pierwsze 60 kart widać od razu, resztę po „Pokaż wszystkie”. Podpis to na razie wolny tekst, bo system nie ma jeszcze logowania.
 
-**Alerty Delta.** Subskrypcja (e-mail lub webhook) dla województwa, powiatu, gminy albo komendy może mieć temat „rekomendacje Delta” z progiem poziomu (umiarkowane, wysokie, bardzo wysokie). Po każdym przeliczeniu (co godzinę) worker wysyła nowe rekomendacje ze stanu rzeczywistego (nigdy z ćwiczeń ani odtworzeń) z linkiem `#/delta?rec=…`. Ta sama rekomendacja wraca najwcześniej po 3 dniach albo przy wzroście poziomu.
+**Alerty Delta.** Subskrypcja (e-mail lub webhook) dla województwa, powiatu, gminy albo komendy może mieć temat „rekomendacje Delta” z progiem poziomu (umiarkowane, wysokie, bardzo wysokie). Po każdym przeliczeniu (co godzinę) worker wysyła nowe rekomendacje ze stanu rzeczywistego (nigdy z ćwiczeń ani odtworzeń) z linkiem `#/mapa?rec=…`. Ta sama rekomendacja wraca najwcześniej po 3 dniach albo przy wzroście poziomu.
 
 **Meldunek (druk / PDF).** Przycisk „Meldunek” na Pulpicie i w pasku stanu mapy składa stronę A4 dla bieżącego obszaru, trybu i wydania: sytuacja jednym zdaniem, zrzut mapy (MapLibre i deck.gl), tabela zagrożeń × dni (dziś…+72 h) w komórkach obszaru, ostrzeżenia i wodowskazy, 10 najważniejszych zadań ze statusami, zagrożona infrastruktura i obiekty wrażliwe, siły, pożary, podjednostki z zagrożeniem, tekst briefingu i miejsce na podpis. Ćwiczenie i odtworzenie oznacza ramka „nie stan rzeczywisty”. PDF zapisuje przeglądarka, bez biblioteki serwerowej.
 

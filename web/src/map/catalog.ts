@@ -1,8 +1,5 @@
-/** Katalog warstw jednej mapy sytuacyjnej i zestawy dla zakładek. Warstwa = identyfikator w zbiorze `on`;
- *  infrastruktura: `infra:{rodzaj}`, granice: `bounds:{poziom}` (jedna naraz). */
-import { DEFAULT_ON } from "../Infra";
-
-export type Preset = "zagrozenia" | "pozary" | "infra";
+/** Katalog warstw jednej scalonej mapy sytuacyjnej (zagrożenia + pożary + infrastruktura). Warstwa = identyfikator w
+ *  zbiorze `on`; pełne sektory infrastruktury: `infra:{rodzaj}`, granice: `bounds:{poziom}` (jedna naraz). */
 
 export type LayerDef = { id: string; label: string; hint?: string; source?: string };
 export type Group = { id: string; label: string; layers: LayerDef[] };
@@ -25,6 +22,9 @@ export const GROUPS: Group[] = [
     { id: "fwi", label: "FWI na stacjach IMGW" },
     { id: "effis", label: "FWI EFFIS (Copernicus)", source: "EFFIS" },
   ] },
+  { id: "infra", label: "Infrastruktura", layers: [
+    { id: "hotinfra", label: "Zagrożona infrastruktura", hint: "obiekty krytyczne w komórkach z zagrożeniem ≥ wysokie w 72 h; obwódka = poziom", source: "OSM + silnik Delta" },
+  ] },
   { id: "forces", label: "Siły i środki", layers: [
     { id: "psp", label: "Jednostki PSP (rejestr)" },
     { id: "osp", label: "OSP KSRG (od przybliżenia)" },
@@ -34,18 +34,14 @@ export const GROUPS: Group[] = [
 ];
 export const BOUNDS: [string, string][] = [["woj", "województwa"], ["kppsp", "komendy PSP"], ["nadl", "nadleśnictwa"], ["none", "bez granic"]];
 
-export const PRESETS: Record<Preset, string[]> = {
-  zagrozenia: ["hz", "warn", "hydro", "psp", "recs"],
-  pozary: ["risk", "incidents", "bounds:woj"],
-  infra: ["hz", ...DEFAULT_ON.map((k) => `infra:${k}`)],
-};
-export const PRESET_LABEL: Record<Preset, string> = { zagrozenia: "Zagrożenia", pozary: "Pożary", infra: "Infrastruktura" };
+/** Domyślnie: wszystko, co wymaga uwagi — zagrożenia, zadania, ostrzeżenia i wody, pożary, zagrożone obiekty, PSP. */
+export const DEFAULT_LAYERS = ["hz", "recs", "warn", "hydro", "incidents", "hotinfra", "psp"];
 
-const KEY = (p: Preset) => `pozoga.layers.${p}`;
-export function loadLayers(p: Preset): Set<string> {
-  try { const v = localStorage.getItem(KEY(p)); if (v) return new Set(JSON.parse(v)); } catch { /* */ }
-  return new Set(PRESETS[p]);
+const KEY = "pozoga.layers.mapa";
+export function loadLayers(): Set<string> {
+  try { const v = localStorage.getItem(KEY); if (v) return new Set(JSON.parse(v)); } catch { /* */ }
+  return new Set(DEFAULT_LAYERS);
 }
-export function saveLayers(p: Preset, on: Set<string>) {
-  try { localStorage.setItem(KEY(p), JSON.stringify([...on])); } catch { /* */ }
+export function saveLayers(on: Set<string>) {
+  try { localStorage.setItem(KEY, JSON.stringify([...on])); } catch { /* */ }
 }

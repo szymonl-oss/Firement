@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { GeoJsonLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { get, hexToRgb } from "../../api";
 import { SECTOR_COLOR, LINE_WIDTH, DENSE, type Kind } from "../../Infra";
+import { LEVEL_NAMES } from "../../Delta";
 import type { Tip, Pick } from "../types";
 
 export const infraKinds = (on: Set<string>) => [...on].filter((x) => x.startsWith("infra:")).map((x) => x.slice(6));
@@ -88,4 +89,23 @@ export function useInfraLayers(o: { on: Set<string>; kinds: Record<string, Kind>
     }
     return { lines, pts };
   }, [kinds, lineData, ptsData, o.selId, zb, zoom >= 7, zoom >= 10]);
+}
+
+/** Zagrożona infrastruktura (lekka warstwa scalonej mapy): tylko obiekty z listy ekspozycji — białe punkty z ciemną
+ *  obwódką, czytelne na każdym poziomie zagrożenia (poziom pokazuje komórka pod spodem, sektor — dymek).
+ *  Pełne sektory z OSM — osobno, na żądanie. */
+export function buildHotInfra(o: { on: Set<string>; hot: any[]; kinds: Record<string, Kind>; zoom: number; selId?: string; tip: Tip; pick: Pick }) {
+  if (!o.on.has("hotinfra") || !o.hot.length) return [];
+  const sid = o.selId;
+  return [new ScatterplotLayer({
+    id: "hot-infra", data: o.hot, getPosition: (r: any) => [r.lon, r.lat], radiusUnits: "pixels", pickable: true,
+    getRadius: (r: any) => (r.crit >= 3 ? 4.5 : 3.2) * (o.zoom < 6.5 ? 0.8 : o.zoom >= 10 ? 1.4 : 1),
+    stroked: true, lineWidthUnits: "pixels", getLineWidth: (r: any) => (sid === r.id ? 3 : 1.5),
+    getFillColor: [245, 246, 248, 245],
+    getLineColor: (r: any) => (sid === r.id ? [76, 141, 255, 255] : [17, 19, 23, 255]),
+    updateTriggers: { getLineColor: [sid], getLineWidth: [sid], getRadius: [o.zoom < 6.5, o.zoom >= 10] },
+    onClick: (i: any) => i.object && o.pick({ type: "infra", id: i.object.id, kind: i.object.kind, name: i.object.name }),
+    onHover: (i: any) => o.tip(i.object ? `<b>${i.object.name || i.object.label}</b><br/>${i.object.label} (${o.kinds[i.object.kind]?.sector ?? ""}) · krytyczność ${i.object.crit}` +
+      `<br/>${i.object.hazard_name}: ${LEVEL_NAMES[i.object.level]} (${String(i.object.date).slice(5)})` + (i.object.isok >= 2 ? "<br/>w strefie zalewowej ISOK" : "") : null, i),
+  })];
 }

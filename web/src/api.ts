@@ -168,8 +168,14 @@ export async function send(method: string, path: string, body?: any): Promise<an
 export const post = (path: string, body: any) => send("POST", path, body);
 export const del = (path: string) => send("DELETE", path);
 
-export const RISK_COLORS = ["#7a3518", "#a8481c", "#d26326", "#f28c3e", "#ffc58a"]; // walidowana rampa (ciemne tło)
-export const RISK_NAMES = ["niskie", "umiarkowane", "podwyższone", "wysokie", "bardzo wysokie"];
+/** Skala pilności (poziomy 0–4 Delty i klasy ryzyka pożaru): brak i niskie — neutralne szarości (na mapie nierysowane),
+ *  umiarkowane — żółty, wysokie — pomarańczowy, bardzo wysokie — czerwony. Kolory ciepłe są zarezerwowane dla zagrożeń;
+ *  rozróżnialność sprawdzona walidatorem (także dla daltonizmu) na tle #0b0c0e. */
+export const RISK_COLORS = ["#4a525d", "#8b93a1", "#f2d15c", "#f08c2a", "#d92b3a"];
+/** Krycie wypełnienia heksów wg poziomu: niskie i brak nie zasłaniają mapy, „bardzo wysokie” wyraźnie dominuje. */
+export const LEVEL_ALPHA = [0, 0, 70, 135, 165];
+// klasy ryzyka pożaru w nazewnictwie poziomów Delty (klasa k = poziom k), żeby ten sam kolor znaczył wszędzie to samo
+export const RISK_NAMES = ["bardzo niskie", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"];
 // kategorie pokrycia terenu (sloty 1–5 palety kategorycznej, tryb ciemny)
 export const LC_COLORS: Record<string, string> = {
   "las": "#0aac23",

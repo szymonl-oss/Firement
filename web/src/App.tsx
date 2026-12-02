@@ -7,14 +7,12 @@ import { useApp } from "./context";
 import { AreaPicker, ModeBanner, ModeSelect, LEVEL_OF } from "./ui";
 import { get } from "./api";
 
-const MAP_VIEWS = new Set(["zagrozenia", "pozary", "infra"]);
-
 export default function App() {
   const { view, extra, go, area, firstVisit, dismissFirst } = useApp();
   const [picker, setPicker] = useState(false);
   const [ext, setExt] = useState<External>(null);   // zaznaczenie z wyszukiwarki / analityki → mapa sytuacyjna
-  const toMap = (v: "zagrozenia" | "pozary" | "infra", e: Omit<NonNullable<External>, "n">) => {
-    setExt((x) => ({ ...e, n: (x?.n ?? 0) + 1 })); go(v);
+  const toMap = (e: Omit<NonNullable<External>, "n">) => {
+    setExt((x) => ({ ...e, n: (x?.n ?? 0) + 1 })); go("mapa");
   };
 
   if (view === "raport" && extra) {
@@ -23,9 +21,7 @@ export default function App() {
   }
   const TABS: [typeof view, string, string][] = [
     ["pulpit", "Pulpit", "Sytuacja, zadania i zagrożenia dla wybranego obszaru"],
-    ["zagrozenia", "Zagrożenia", "Mapa sytuacyjna: wszystkie zagrożenia 72 h i najbliższe godziny, ostrzeżenia, siły, zadania"],
-    ["pozary", "Pożary", "Mapa sytuacyjna: pożary, wykrycia satelitarne, ryzyko pożaru (model)"],
-    ["infra", "Infrastruktura", "Mapa sytuacyjna: energetyka, gaz, woda, drogi, kolej, szpitale… w strefach zagrożeń"],
+    ["mapa", "Mapa", "Jedna mapa sytuacyjna: zagrożenia 72 h, ostrzeżenia i wody, pożary, zagrożona infrastruktura, siły i zadania"],
     ["analityka", "Analityka", "Statystyki, walidacja modelu, porównania jednostek"]];
 
   return (
@@ -38,7 +34,7 @@ export default function App() {
         <nav className="tabs">
           {TABS.map(([v, label, title]) => (
             <button key={v} className={view === v ? "on" : ""} title={title} onClick={() => go(v)}>
-              {label}{MAP_VIEWS.has(v) && <span className="tab-map" aria-hidden>◱</span>}
+              {label}
             </button>
           ))}
         </nav>
@@ -46,10 +42,9 @@ export default function App() {
           <span className="eyebrow">{LEVEL_OF[area.level]}</span><b>{area.short}</b><span className="caret">▾</span>
         </button>
         <Search onPick={(r) => {
-          if (r.type === "infra") { go("infra", { params: { obj: r.id } }); return; }
+          if (r.type === "infra") { go("mapa", { params: { obj: r.id } }); return; }
           if (r.type === "admin_unit" && ["woj", "kppsp", "gmi"].includes(r.sub)) { go("pulpit", { area: r.id }); return; }
-          toMap(MAP_VIEWS.has(view) ? (view as any) : "pozary",
-            { sel: { type: r.type, id: r.id }, focus: { lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 } });
+          toMap({ sel: { type: r.type, id: r.id }, focus: { lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 } });
         }} />
         <ModeSelect />
       </header>
@@ -57,12 +52,12 @@ export default function App() {
       {(picker || firstVisit) && <AreaPicker first={firstVisit && !picker} onClose={() => { setPicker(false); dismissFirst(); }} />}
 
       <main className={`main view-${view}`}>
-        {MAP_VIEWS.has(view) ? (
-          <MapWorkspace preset={view as any} ext={ext} />
+        {view === "mapa" ? (
+          <MapWorkspace ext={ext} />
         ) : view === "pulpit" ? (
           <Pulpit />
         ) : (
-          <Analytics onSelectRegion={(id) => toMap("pozary", { sel: { type: "admin_unit", id } })} />
+          <Analytics onSelectRegion={(id) => toMap({ sel: { type: "admin_unit", id } })} />
         )}
       </main>
     </div>
