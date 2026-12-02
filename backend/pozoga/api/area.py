@@ -22,7 +22,7 @@ import h3
 from fastapi import APIRouter, HTTPException
 
 from .. import db
-from ..delta import actions, engine
+from ..delta import actions, engine, scenarios
 from ..delta.infra_exposure import RELEVANT_POINTS
 from .ops import _cache, _cached
 
@@ -221,6 +221,92 @@ def _risk_by_cell(d: date) -> dict[str, int]:
         "SELECT h3, risk_class FROM risk_daily WHERE date = %s", (d,))})
 
 
+VULNERABLE = ("szpital", "pogotowie", "dps", "przedszkole", "szkola")
+
+
+def _area_admin(cells: list[str] | None) -> set[str] | None:
+    """Powiaty i województwa, w których leżą komórki obszaru (ostrzeżenia IMGW wydawane są na powiat / województwo)."""
+    if cells is None:
+        return None
+    return {x for r in db.query_rows("SELECT DISTINCT pow_id, woj_id FROM grid_cell WHERE h3 = ANY(%s)", (cells,))
+            for x in (r["pow_id"], r["woj_id"]) if x}
+
+
+def _area_warnings(scenario: str, d0: date, admin: set[str] | None) -> dict:
+    """Ostrzeżenia IMGW (i syntetyczne w ćwiczeniu) obowiązujące w obszarze: jedno na zdarzenie × stopień, do kiedy."""
+    w = _cached(f"area:warn:{d0}:{scenario}", 600, lambda: engine._active_warnings(d0, scenarios.get(scenario)).to_dict("records"))
+    by: dict[tuple, dict] = {}
+    for r in w:
+        areas = [a for a in (r["areas"] or []) if admin is None or a in admin]
+        if not areas:
+            continue
+        lvl = max(0, int(r["level"] or 0)) if r["level"] == r["level"] else 0
+        ev = str(r["event"]).removeprefix(scenarios.TAG) if hasattr(scenarios, "TAG") else str(r["event"])
+        k = (ev, lvl, r["source"])
+        vt = str(r["valid_to"])[:16].replace("T", " ")
+        x = by.setdefault(k, {"event": ev, "level": lvl, "source": r["source"], "hazard": engine.warning_hazard(r["event"]),
+                              "valid_to": vt, "n_areas": 0, "synthetic": str(r["id"]).startswith("x:")})
+        x["n_areas"] += len(areas)
+        x["valid_to"] = max(x["valid_to"], vt)
+    rows = sorted(by.values(), key=lambda x: (-x["level"], x["event"]))
+    for x in rows:
+        if x["valid_to"] >= "2099":
+            x["valid_to"] = None          # do odwołania
+    return {"total": len(rows), "items": rows[:12]}
+
+
+def _area_hydro(scenario: str, d0: date, cells: list[str] | None) -> dict:
+    """Wodowskazy w komórkach obszaru i sąsiednich ze stanem ≥ 2 (blisko ostrzegawczego i rośnie) — najgroźniejsze najpierw."""
+    def load():
+        out = []
+        for r in engine._hydro_status(scenarios.get(scenario), d0).itertuples():
+            lvl, why = engine.hydro_level(r)
+            if lvl >= 2:
+                out.append({"id": r.id, "name": r.name, "river": r.river, "level": lvl, "why": why,
+                            "level_cm": float(r.level_cm), "lat": float(r.lat), "lon": float(r.lon),
+                            "h3": h3.latlng_to_cell(r.lat, r.lon, 6)})
+        return out
+    rows = _cached(f"area:hydro:{d0}:{scenario}", 600, load)
+    if cells is not None:
+        near = set(cells)
+        for c in cells:
+            near.update(h3.grid_disk(c, 1))
+        rows = [r for r in rows if r["h3"] in near]
+    rows = sorted(rows, key=lambda r: (-r["level"], r["name"] or ""))
+    return {"alarm": sum(r["level"] >= 4 for r in rows), "warn": sum(r["level"] == 3 for r in rows),
+            "rising": sum(r["level"] == 2 for r in rows), "items": [{k: v for k, v in r.items() if k != "h3"} for r in rows[:12]]}
+
+
+def _vulnerable(cells: list[str], hot: dict[str, set[str]], lv: str) -> dict:
+    """Obiekty wrażliwe (OSM): szpitale (z SOR), pogotowie, DPS, przedszkola, szkoły; flagi: strefa zalewowa ISOK Q 1%,
+    komórka z prognozowanym zagrożeniem ≥ wysokie w 72 h (powódź — tylko obiekt w strefie Q 1%, jak dla infrastruktury)."""
+    from ..ingest.infra import KINDS
+    try:
+        rows = db.query_rows("""SELECT id, kind, name, crit, isok, h3, lat, lon, (attrs->>'emergency') = 'yes' sor
+                                FROM infra WHERE kind = ANY(%s) AND h3 = ANY(%s)""", (list(VULNERABLE), cells))
+    except Exception:  # noqa: BLE001 — brak tabeli infra
+        return {"kinds": [], "items": [], "flagged": 0}
+    for r in rows:
+        q1 = (r["isok"] or 0) >= 2
+        hz = [z for z in sorted(hot.get(r["h3"], ())) if z != "flood" or q1]
+        r["hazard"] = engine.HAZARDS.get(hz[0], hz[0]) if hz else None
+    kinds = []
+    for k in VULNERABLE:
+        rs = [r for r in rows if r["kind"] == k]
+        kinds.append({"kind": k, "label": KINDS[k][0], "n": len(rs), "in_q1": sum((r["isok"] or 0) >= 2 for r in rs),
+                      "in_hazard": sum(r["hazard"] is not None for r in rs), "sor": sum(bool(r["sor"]) for r in rs) if k == "szpital" else None})
+    for r in rows:
+        r["label"] = KINDS[r["kind"]][0]
+        r["q1"] = (r.pop("isok") or 0) >= 2
+        r.pop("h3")
+        r["sor"] = bool(r["sor"])
+    order = {k: i for i, k in enumerate(VULNERABLE)}
+    rows.sort(key=lambda r: (-(bool(r["hazard"]) + r["q1"]), order[r["kind"]], r["name"] or "~"))
+    flagged = [r for r in rows if r["hazard"] or r["q1"]]
+    items = rows[:60] if lv == "gmi" else flagged[:30]
+    return {"kinds": kinds, "items": items, "flagged": len(flagged)}
+
+
 def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
     u = unit(aid)
     cells = None if aid == "pl" else u["cells"]
@@ -324,6 +410,17 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
                     "list": st[:40] if lv == "gmi" else [],
                     "psp_minutes": [round(float(reach["best"]), 1), round(float(reach["worst"]), 1)] if reach["best"] is not None else None}
 
+    # ostrzeżenia, wodowskazy, obiekty wrażliwe
+    warnings = _area_warnings(scenario, d0, _area_admin(cells))
+    hydro = _area_hydro(scenario, d0, cells)
+    vulnerable = None
+    if lv in ("kppsp", "gmi"):
+        hot_cells: dict[str, set[str]] = defaultdict(set)
+        for r in hc:
+            if r["mx"] >= 3:
+                hot_cells[r["h3"]].add(r["hazard"])
+        vulnerable = _vulnerable(u["cells"], hot_cells, lv)
+
     outline = None
     if aid != "pl":
         g = db.query_rows(f"SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, {SIMPLIFY[lv]}), 4) g FROM admin_unit WHERE id = %s",
@@ -336,6 +433,7 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
             "infra": {"total": len(hot), "crit3": sum(r["crit"] >= 3 for r in hot), "by_sector": dict(sectors.most_common()),
                       "top": hot[:8], "crit3_in_q1": q1},
             "forces": forces, "fires": fires, "stations": stations, "outline": outline,
+            "warnings": warnings, "hydro": hydro, "vulnerable": vulnerable,
             "child_level": CHILD[lv], "child_label": LEVEL_LABEL.get(CHILD[lv] or "", None),
             # komórki obszaru — do zawężania list w demo statycznym (bez serwera)
             "cells": u["cells"] if lv != "pl" else None}

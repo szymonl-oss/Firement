@@ -1,0 +1,130 @@
+import React, { useState } from "react";
+import { fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "../api";
+import { SECTOR_COLOR, type Kind } from "../Infra";
+import { STATUS_CLASS, STATUS_RGB } from "../Delta";
+import { HZ_ICON } from "../ui";
+import { GROUPS, BOUNDS, PRESET_LABEL, type Preset } from "./catalog";
+
+/** Lewa szuflada mapy: warstwy w grupach (z opisem źródła), filtr zagrożenia, okno pożarów, infrastruktura wg sektorów,
+ *  granice i legenda tylko dla włączonych warstw. */
+export default function LayerPanel({ preset, on, toggle, setBounds, reset, hazard, setHazard, summary, windowDays, setWindowDays, infra, onlyQ1, setOnlyQ1,
+  onlyHot, setOnlyHot, onClose }: {
+  preset: Preset; on: Set<string>; toggle: (ids: string[], v: boolean) => void; setBounds: (b: string) => void; reset: () => void;
+  hazard: string; setHazard: (h: string) => void; summary: any; windowDays: number; setWindowDays: (n: number) => void;
+  infra: { kinds: Kind[]; sectors: string[]; source?: string } | null; onlyQ1: boolean; setOnlyQ1: (v: boolean) => void;
+  onlyHot: boolean; setOnlyHot: (v: boolean) => void; onClose: () => void;
+}) {
+  const [openSector, setOpenSector] = useState<string | null>(null);
+  const boundsOn = [...on].find((x) => x.startsWith("bounds:"))?.slice(7) ?? "none";
+  const infraOn = [...on].some((x) => x.startsWith("infra:"));
+  const showLvl = on.has("hz"), showRisk = on.has("risk") || on.has("fwi");
+
+  return (
+    <aside className="panel left layer-panel" aria-label="Warstwy mapy">
+      <div className="lp-head">
+        <div><div className="eyebrow">zestaw: {PRESET_LABEL[preset]}</div><h3>Warstwy</h3></div>
+        <div>
+          <button className="link small" onClick={reset} title="Przywróć warstwy domyślne tego zestawu">domyślne</button>
+          <button className="icon lp-close" onClick={onClose} aria-label="Zwiń warstwy">×</button>
+        </div>
+      </div>
+
+      {GROUPS.map((g) => (
+        <section key={g.id} className="lp-group">
+          <h4>{g.label}</h4>
+          {g.layers.map((l) => (
+            <label key={l.id} className="toggle" title={[l.hint, l.source && `źródło: ${l.source}`].filter(Boolean).join(" · ")}>
+              <input type="checkbox" checked={on.has(l.id)} onChange={() => toggle([l.id], !on.has(l.id))} /><span>{l.label}</span>
+            </label>
+          ))}
+          {g.id === "hazards" && on.has("hz") && (
+            <div className="hz-filter">
+              <button className={hazard === "all" ? "on" : ""} onClick={() => setHazard("all")}>wszystkie</button>
+              {(summary?.hazards || []).map((h: any) => (
+                <button key={h.hazard} className={hazard === h.hazard ? "on" : ""} onClick={() => setHazard(h.hazard)}
+                  title={h.cells_2plus ? `${fmt(h.cells_2plus)} kom. ≥ umiarkowane · szczyt ${h.peak_date?.slice(5)}` : "brak zagrożenia ≥ umiarkowane"}>
+                  {HZ_ICON[h.hazard]} {h.name.split(" ")[0].replace(",", "")} <i style={{ background: RISK_COLORS[h.max_level] }} />
+                </button>
+              ))}
+            </div>
+          )}
+          {g.id === "water" && on.has("isok") && <p className="small muted">Heksy: komórki ze strefą Q 1%. Od przybliżenia 12 — obrysy z WMS Wód Polskich (zielony Q 10%, pomarańczowy Q 1%, czerwony Q 0,2%).</p>}
+          {g.id === "fires" && (on.has("incidents") || on.has("hotspots")) && (
+            <div className="lp-sub">
+              <span className="small muted">okno pożarów:</span>
+              <div className="seg">
+                {[1, 7, 14, 30].map((w) => <button key={w} className={windowDays === w ? "on" : ""} onClick={() => setWindowDays(w)}>{w} d</button>)}
+              </div>
+            </div>
+          )}
+        </section>
+      ))}
+
+      <section className="lp-group">
+        <h4>Infrastruktura</h4>
+        {!infra ? <p className="small muted">…</p> : infra.sectors.map((s) => {
+          const ks = infra.kinds.filter((k) => k.sector === s && k.count);
+          const n = ks.filter((k) => on.has(`infra:${k.id}`)).length;
+          return (
+            <div key={s} className="infra-sector">
+              <div className="lp-sector">
+                <label className="toggle">
+                  <input type="checkbox" checked={n === ks.length && n > 0} ref={(el) => { if (el) el.indeterminate = n > 0 && n < ks.length; }}
+                    onChange={() => toggle(ks.map((k) => `infra:${k.id}`), n < ks.length)} />
+                  <i className="sw" style={{ background: SECTOR_COLOR[s] }} /><span>{s}</span>
+                </label>
+                <button className="link small" onClick={() => setOpenSector(openSector === s ? null : s)} aria-expanded={openSector === s}>
+                  {n ? `${n}/${ks.length}` : ks.length} {openSector === s ? "▴" : "▾"}</button>
+              </div>
+              {openSector === s && ks.map((k) => (
+                <label key={k.id} className="toggle small infra-kind" title={k.geom === "line" ? `${fmt(k.km)} km` : `${fmt(k.count)} obiektów`}>
+                  <input type="checkbox" checked={on.has(`infra:${k.id}`)} onChange={() => toggle([`infra:${k.id}`], !on.has(`infra:${k.id}`))} />
+                  <span>{k.label}</span><span className="muted">{k.geom === "line" ? `${fmt(k.km)} km` : fmt(k.count)}</span>
+                </label>
+              ))}
+            </div>
+          );
+        })}
+        {infraOn && (
+          <>
+            <label className="toggle small"><input type="checkbox" checked={onlyQ1} onChange={() => setOnlyQ1(!onlyQ1)} />tylko w strefie zalewowej ISOK Q 1%</label>
+            <label className="toggle small"><input type="checkbox" checked={onlyHot} onChange={() => setOnlyHot(!onlyHot)} />tylko obiekty w strefie zagrożenia ≥ wysokie (72 h)</label>
+            <p className="small muted">Obiekty gęste (szkoły, stacje paliw, maszty…) widać od przybliżenia 8. {infra?.source ? `${infra.source}. ` : ""}Dane społecznościowe — to nie urzędowy wykaz infrastruktury krytycznej.</p>
+          </>
+        )}
+      </section>
+
+      <section className="lp-group">
+        <h4>Granice</h4>
+        <div className="seg">
+          {BOUNDS.map(([b, label]) => <button key={b} className={boundsOn === b ? "on" : ""} onClick={() => setBounds(b)}>{label}</button>)}
+        </div>
+      </section>
+
+      {(showLvl || showRisk || on.has("incidents") || on.has("psp") || on.has("osp")) && (
+        <section className="lp-group legend-block">
+          <h4>Legenda</h4>
+          {(showLvl || showRisk) && (
+            <>
+              <div className="eyebrow">{showLvl && showRisk ? "poziom zagrożenia · ryzyko pożaru · FWI" : showLvl ? "poziom zagrożenia" : "ryzyko pożaru · FWI"}</div>
+              <div className="ramp">{RISK_COLORS.slice(1).map((c, i) => <span key={c} style={{ background: c }} title={RISK_NAMES[i + 1]} />)}</div>
+              <div className="ramp-labels"><span>niskie</span><span>bardzo wysokie</span></div>
+            </>
+          )}
+          {on.has("incidents") && (
+            <>
+              <div className="eyebrow" style={{ marginTop: 8 }}>pożar wg terenu (wielkość = ślad)</div>
+              {LC_LABELS.map(([k, l]) => <div key={k} className="lg"><i style={{ background: LC_COLORS[k] }} />{l}</div>)}
+            </>
+          )}
+          {(on.has("psp") || on.has("osp")) && (
+            <>
+              <div className="eyebrow" style={{ marginTop: 8 }}>gotowość jednostek (obwódka)</div>
+              {Object.keys(STATUS_RGB).map((s) => <div key={s} className="lg"><i className={`st st-${STATUS_CLASS[s]}`} />{s}</div>)}
+            </>
+          )}
+        </section>
+      )}
+    </aside>
+  );
+}

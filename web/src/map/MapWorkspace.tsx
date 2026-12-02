@@ -1,0 +1,224 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { get, STATIC, fmt } from "../api";
+import { useApp, modeInfo } from "../context";
+import { LevelDot } from "../ui";
+import { PrintBriefing } from "../RecCard";
+import { Registry, q } from "../Delta";
+import type { Kind } from "../Infra";
+import TimeBar from "../TimeBar";
+import SituationMap, { type MapApi } from "./SituationMap";
+import LayerPanel from "./LayerPanel";
+import Inspector from "./Inspector";
+import { loadLayers, saveLayers, PRESETS, type Preset } from "./catalog";
+import { useHazardData, buildHazards, buildRecs } from "./layers/hazards";
+import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
+import { useForceData, buildForces } from "./layers/forces";
+import { useInfraData, useInfraLayers } from "./layers/infra";
+import type { Selection, Focus } from "./types";
+
+export type External = { sel?: Selection; focus?: Focus; n: number } | null;
+
+/** Jedna mapa sytuacyjna dla zakładek Zagrożenia / Pożary / Infrastruktura. Zakładka = zestaw warstw (zapamiętany);
+ *  kamera, zaznaczenie i moment na osi czasu nie resetują się przy zmianie zakładki. */
+export default function MapWorkspace({ preset, ext }: { preset: Preset; ext: External }) {
+  const { area, areaId, scenario, mode, deltaMeta, params, extra, time, setTime, go, fireReplay, rday } = useApp();
+  const [layersBy, setLayersBy] = useState<Record<Preset, Set<string>>>(() => ({
+    zagrozenia: loadLayers("zagrozenia"), pozary: loadLayers("pozary"), infra: loadLayers("infra") }));
+  const on = layersBy[preset];
+  const setOn = (f: (s: Set<string>) => Set<string>) => setLayersBy((all) => {
+    const n = f(all[preset]); saveLayers(preset, n); return { ...all, [preset]: n };
+  });
+  const toggle = (ids: string[], v: boolean) => setOn((s) => { const n = new Set(s); ids.forEach((i) => (v ? n.add(i) : n.delete(i))); return n; });
+  const setBounds = (b: string) => setOn((s) => { const n = new Set([...s].filter((x) => !x.startsWith("bounds:"))); if (b !== "none") n.add(`bounds:${b}`); return n; });
+  const reset = () => setOn(() => new Set(PRESETS[preset]));
+  const addInfra = (k: string) => setOn((s) => (s.has(`infra:${k}`) ? s : new Set([...s, `infra:${k}`])));
+
+  const [sel, setSel] = useState<Selection>(null);
+  const [focus, setFocus] = useState<Focus>(null);
+  const [zoom, setZoom] = useState(5.6);
+  const [hazard, setHazard] = useState(params.get("hz") || "all");
+  const [windowDays, setWindowDays] = useState(7);
+  const [spread, setSpread] = useState<any>(null);
+  const [burned, setBurned] = useState<any>(null);
+  const [onlyQ1, setOnlyQ1] = useState(false);
+  const [onlyHot, setOnlyHot] = useState(false);
+  const [whole, setWhole] = useState(false);
+  const [registry, setRegistry] = useState(params.get("rejestr") === "1");
+  const [printing, setPrinting] = useState(false);
+  const [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 760);
+  const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
+  const mapApi = useRef<MapApi | null>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+
+  const replay = mode ? deltaMeta?.replays?.find((s: any) => s.id === mode) : null;
+  const ready = !(replay && !rday);
+  const scope = areaId !== "pl" && !whole ? areaId : undefined;
+  const boundsLevel = [...on].find((x) => x.startsWith("bounds:"))?.slice(7) ?? "none";
+
+  // ------------------------------------------------------------------ dane
+  const hz = useHazardData(on, time, scenario, ready, { summary: preset === "zagrozenia" || on.has("hz"), warn: preset === "zagrozenia" });
+  const fires = useFireData(on, time, windowDays, sel, boundsLevel);
+  const forces = useForceData(on, preset === "zagrozenia" || sel?.type === "unit" || registry);
+  const [infraMeta, setInfraMeta] = useState<{ kinds: Kind[]; sectors: string[]; source?: string } | null>(null);
+  useEffect(() => { get("/api/infra/meta").then(setInfraMeta).catch(() => setInfraMeta({ kinds: [], sectors: [] })); }, []);
+  const kinds = useMemo(() => Object.fromEntries((infraMeta?.kinds || []).map((k) => [k.id, k])), [infraMeta]);
+  const infraData = useInfraData(on, kinds);
+
+  const [recs, setRecs] = useState<any[]>([]);
+  const wantRecs = preset === "zagrozenia" || on.has("recs");
+  const reloadRecs = () => get(q("/api/delta/recommendations", { scenario, scope })).then(setRecs).catch(() => setRecs([]));
+  useEffect(() => {
+    if (!ready || !wantRecs) return;
+    let live = true;
+    get(q("/api/delta/recommendations", { scenario, scope })).then((r) => live && setRecs(r)).catch(() => live && setRecs([]));
+    return () => { live = false; };
+  }, [scenario, scope, ready, wantRecs]);
+  const [brief, setBrief] = useState<any>(null);
+  const [briefWanted, setBriefWanted] = useState(false);
+  useEffect(() => {
+    if (!ready || !briefWanted) return;
+    setBrief(null);
+    get(q("/api/delta/briefing", { scenario, scope })).then(setBrief).catch(() => setBrief(null));
+  }, [scenario, scope, ready, briefWanted]);
+  const [hot, setHot] = useState<any[]>([]);
+  const wantHot = preset === "infra" || onlyHot;
+  useEffect(() => {
+    if (!ready || !wantHot) return;
+    get(q("/api/infra/exposure", { scope, scenario: scenario ? encodeURIComponent(scenario) : undefined })).then(setHot).catch(() => setHot([]));
+  }, [scope, scenario, ready, wantHot]);
+  const hotIds = useMemo(() => new Set(hot.map((h) => h.id)), [hot]);
+  const [ncMeta, setNcMeta] = useState<any>(null);
+  useEffect(() => { get("/api/delta/nowcast/meta").then(setNcMeta).catch(() => setNcMeta(null)); }, []);
+  const [alerts, setAlerts] = useState<any[]>([]);
+  const [danger, setDanger] = useState<any[]>([]);
+  useEffect(() => {
+    if (preset !== "pozary") return;
+    let live = true;
+    get(`/api/alerts?day=${time.incEnd}`).then((a) => live && setAlerts(a)).catch(() => live && setAlerts([]));
+    get(`/api/forest_danger?day=${time.fireDay}`).then((d) => live && setDanger(d)).catch(() => live && setDanger([]));
+    return () => { live = false; };
+  }, [preset, time.incEnd, time.fireDay]);
+  const [status, setStatus] = useState<any>(null);
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    setStatus(null);
+    get(q(`/api/area/${areaId}`, { scenario: scenario ? encodeURIComponent(scenario) : undefined }))
+      .then((d) => live && d.area.id === areaId && setStatus(d)).catch(() => live && setStatus(null));
+    return () => { live = false; };
+  }, [areaId, scenario, ready]);
+
+  // ------------------------------------------------------------------ linki, tryb, zaznaczenie z zewnątrz
+  useEffect(() => { setWhole(false); }, [areaId, preset]);
+  useEffect(() => { const h = params.get("hz"); if (h) setHazard(h); }, [params.get("hz")]);
+  useEffect(() => {   // stary link „nowcast” → oś czasu na najbliższe godziny
+    if (params.get("nc") === "1") go(preset, { keepParams: true, params: { nc: undefined, t: mode ? undefined : "h0" } });
+  }, [params.get("nc")]);
+  useEffect(() => { if (params.get("rejestr") === "1") setRegistry(true); }, [params.get("rejestr")]);
+  const recParam = params.get("rec");
+  useEffect(() => {   // link z alertu: ?rec={id} — spoza obszaru: lista całego kraju
+    if (!recParam || !recs.length) return;
+    const r = recs.find((x) => x.id === recParam);
+    if (r) { setSel({ type: "rec", id: recParam }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); setRightOpen(true); }
+    else if (scope) setWhole(true);
+  }, [recs, recParam]);
+  const objParam = params.get("obj");
+  useEffect(() => {   // link: ?obj={id} obiektu infrastruktury
+    if (!objParam) return;
+    const k = objParam.split(":")[1];
+    if (k) addInfra(k);
+    setSel({ type: "infra", id: objParam, kind: k }); setRightOpen(true);
+  }, [objParam]);
+  useEffect(() => {   // link: #/incident/{id}
+    if (!extra || !/^\d+$/.test(extra)) return;
+    setSel({ type: "incident", id: extra }); setRightOpen(true);
+    get(`/api/ontology/incident/${extra}`).then((d) => {
+      const i = d.incident;
+      setFocus({ lat: i.lat, lon: i.lon, zoom: 11 });
+      if (!STATIC) setTime(i.start_ts.slice(0, 10));
+    }).catch(() => undefined);
+  }, [extra]);
+  useEffect(() => {
+    if (!ext) return;
+    if (ext.sel !== undefined) { setSel(ext.sel); setRightOpen(true); }
+    if (ext.focus) setFocus(ext.focus);
+  }, [ext?.n]);
+  useEffect(() => {
+    // tryb ma swój rejon — kamera tam tylko, gdy pracujemy na poziomie kraju; odtworzenie pożarowe: okno i kamera
+    if (sel && (sel.type === "cell" || sel.type === "rec")) setSel(null);
+    if (fireReplay) { setWindowDays(fireReplay.window); if (fireReplay.focus) setFocus(fireReplay.focus); return; }
+    const sc = deltaMeta?.scenarios?.find((s: any) => s.id === mode) || deltaMeta?.replays?.find((s: any) => s.id === mode);
+    if (sc?.focus && areaId === "pl") setFocus(sc.focus);
+  }, [mode, deltaMeta]);
+
+  // ------------------------------------------------------------------ warstwy
+  // podpowiedź i wybór stabilne między renderami (warstwy są memoizowane)
+  const tip = useCallback((html: string | null, info: any) => {
+    const el = tipRef.current;
+    if (!el) return;
+    if (!html) { el.style.display = "none"; return; }
+    el.innerHTML = html; el.style.display = "block"; el.style.left = `${info.x + 12}px`; el.style.top = `${info.y + 12}px`;
+  }, []);
+  const pick = useCallback((s: Selection) => { setSel(s); if (s) setRightOpen(true); }, []);
+  const selRec = sel?.type === "rec" ? recs.find((r) => r.id === sel.id) : null;
+  const shownRecs = useMemo(() => recs.filter((r) => hazard === "all" || r.hazard === hazard), [recs, hazard]);
+  const selId = sel?.id;
+
+  const underL = useMemo(() => buildFiresUnder(fires, { on, boundsLevel, tip, pick }), [fires.bounds, fires.risk, on, boundsLevel]);
+  const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: preset === "infra", zoom, recs: shownRecs, selRec, tip, pick }),
+    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, preset === "infra", zoom >= 12, selRec]);
+  const infraL = useInfraLayers({ on, kinds, data: infraData, onlyQ1, onlyHot, hotIds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick });
+  const fireL = useMemo(() => buildFires(fires, { on, selection: sel, scenario: spread, burned, tip, pick }),
+    [fires.incidents, fires.hotspots, fires.staticSrc, fires.weather, fires.hull, on, sel, spread, burned]);
+  const forceL = useMemo(() => buildForces(forces, { on, zoom, selId: sel?.type === "unit" ? selId : undefined, tip, pick }),
+    [forces.units, forces.points, forces.stations, on, zoom >= 8, sel]);
+  const recL = useMemo(() => buildRecs({ on, recs: shownRecs, selRec, tip, pick }), [on, shownRecs, selRec]);
+  const layers = useMemo(() => [...underL, ...hzL, ...infraL.lines, ...fireL, ...forceL, ...infraL.pts, ...recL],
+    [underL, hzL, infraL, fireL, forceL, recL]);
+
+  const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
+  const st = status?.status;
+  const m = modeInfo(mode, deltaMeta);
+
+  return (
+    <div className="workspace">
+      <div className="status-strip" aria-label="Stan obszaru">
+        {time.kind === "hist" ? (
+          <span className="ss-main"><b>{area.short}: dzień {time.t}</b>
+            <span className="muted">{fireReplay ? ` · ${fireReplay.name.split(" — ").pop()}` : ""} · widok historyczny: pożary, wykrycia i ryzyko pożarowe</span></span>
+        ) : st ? (
+          <>
+            <span className="ss-main"><LevelDot level={st.level} /><b>{area.short}:</b> {st.text}</span>
+            <button className="ss-item link" onClick={() => go("zagrozenia")} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>
+            <span className="ss-item" title="Aktywne pożary w obszarze">pożary <b>{fmt(status.fires?.active)}</b></span>
+            <span className="ss-item" title="Obiekty krytyczne w strefach zagrożenia ≥ wysokie">zagrożone obiekty <b>{fmt(status.infra?.total)}</b></span>
+            <span className="ss-item" title="Jednostki gotowe / wszystkie (rejestr)">siły gotowe <b>{fmt(status.forces?.ready)}/{fmt(status.forces?.total)}</b></span>
+            <span className="ss-item muted">wydanie {status.issued}{m.kind !== "live" ? ` · ${m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}` : ""}</span>
+          </>
+        ) : <span className="muted small">{ready ? "…" : "wybierz dzień wydania"}</span>}
+        <button className="ss-item link" onClick={() => go("pulpit")}>Pulpit →</button>
+      </div>
+      <div className={`map-area${leftOpen ? " left-open" : ""}${rightOpen ? " right-open" : ""}`}>
+        {leftOpen && <LayerPanel preset={preset} on={on} toggle={toggle} setBounds={setBounds} reset={reset} hazard={hazard} setHazard={setHazard}
+          summary={hz.summary} windowDays={windowDays} setWindowDays={setWindowDays} infra={infraMeta} onlyQ1={onlyQ1} setOnlyQ1={setOnlyQ1}
+          onlyHot={onlyHot} setOnlyHot={setOnlyHot} onClose={() => setLeftOpen(false)} />}
+        <SituationMap layers={layers} area={area} focus={focus} isok={on.has("isok")} effisDay={on.has("effis") ? time.fireDay : null}
+          apiRef={mapApi} onZoom={setZoom} tipRef={tipRef}>
+          {!leftOpen && <button className="map-btn map-btn-left" onClick={() => setLeftOpen(true)}>☰ Warstwy</button>}
+          {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
+          {time.kind === "hist" && on.has("hz") && <div className="map-note small">Dzień historyczny — prognoz zagrożeń Delta brak; widać pożary i ryzyko.</div>}
+          <TimeBar ncMeta={mode ? null : ncMeta} />
+        </SituationMap>
+        {rightOpen && <Inspector preset={preset} sel={sel} setSel={pick} setFocus={setFocus} onClose={closeSel}
+          recs={recs} reloadRecs={reloadRecs} hazard={hazard} whole={whole} setWhole={setWhole}
+          warn={hz.warn} summary={hz.summary} units={forces.units} reloadUnits={forces.reloadUnits} openRegistry={() => setRegistry(true)}
+          brief={brief} wantBrief={() => setBriefWanted(true)} ncMeta={ncMeta} hot={hot} infraKinds={infraMeta?.kinds || []} addInfra={addInfra}
+          alerts={alerts} danger={danger} onScenario={setSpread} onBurned={setBurned} onPrint={() => setPrinting(true)} />}
+      </div>
+      {printing && <PrintBriefing brief={brief} recs={shownRecs.slice(0, 15)} summary={hz.summary}
+        label={[scope ? area.name : null, m.kind === "exercise" ? `ĆWICZENIE · ${m.name}` : m.kind === "replay" ? `ODTWORZENIE · ${m.name.split(" — ").pop()}${rday ? ` · wydanie ${rday}` : ""}` : null].filter(Boolean).join(" · ") || null}
+        issued={status?.issued ?? deltaMeta?.issued} map={mapApi.current?.snapshot() ?? null} onClose={() => setPrinting(false)} />}
+      {registry && <Registry meta={deltaMeta} units={forces.units} onClose={() => setRegistry(false)} onChanged={forces.reloadUnits} />}
+    </div>
+  );
+}

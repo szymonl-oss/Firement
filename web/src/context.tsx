@@ -11,6 +11,22 @@ export type AreaInfo = { id: string; level: "pl" | "woj" | "kppsp" | "gmi"; name
   approx?: boolean; outline?: any };
 
 const VIEWS: View[] = ["pulpit", "zagrozenia", "pozary", "infra", "analityka", "raport"];
+
+/** Odtworzenia pożarowe (dawne „Przykładowe zdarzenia” mapy pożarów): dzień, okno incydentów, kamera. */
+export const FIRE_REPLAYS: { id: string; name: string; description: string; day: string; window: number;
+  focus?: { lat: number; lon: number; zoom: number } }[] = [
+  { id: "biebrza2020", name: "Odtworzenie — pożar Biebrzy IV 2020", day: "2020-04-23", window: 7,
+    description: "Największy pożar torfowisk ostatnich lat: wykrycia satelitarne, obrys incydentu, ryzyko i FWI dzień po dniu.",
+    focus: { lat: 53.55, lon: 22.8, zoom: 9.5 } },
+  { id: "susza2022", name: "Odtworzenie — susza VII 2022", day: "2022-07-28", window: 14,
+    description: "Fala pożarów upraw i nieużytków w suchym lipcu 2022." },
+  { id: "wiosna2025", name: "Odtworzenie — wiosna 2025", day: "2025-04-10", window: 14,
+    description: "Wiosenne wypalanie traw i pożary nieużytków." },
+];
+
+/** Moment na wspólnej osi czasu: najbliższe godziny (nowcast), dzień horyzontu 72 h albo dzień historyczny. */
+export type Time = { kind: "h" | "d" | "hist"; t: string; h: number; k: number; fireDay: string; incEnd: string; delta: boolean };
+const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const ALIAS: Record<string, View> = { delta: "zagrozenia", mapa: "pozary", incident: "pozary" };
 const MY_AREA = "pozoga.area";
 export const PL: AreaInfo = { id: "pl", level: "pl", name: "Polska", short: "Polska", level_label: "kraj", parents: [],
@@ -36,6 +52,7 @@ export function buildHash(view: View, area: string, params?: Record<string, stri
 
 type Ctx = {
   view: View; extra?: string; params: URLSearchParams; areaId: string; area: AreaInfo; mode: string; rday: string; scenario: string; deltaMeta: any;
+  fireMeta: any; time: Time; setTime: (t: string) => void; fireReplay: (typeof FIRE_REPLAYS)[number] | null;
   myArea: string | null; firstVisit: boolean;
   go: (view: View, opts?: { area?: string; params?: Record<string, string | undefined>; keepParams?: boolean }) => void;
   setMode: (m: string) => void; setRday: (d: string) => void; setMyArea: (id: string | null) => void; dismissFirst: () => void;
@@ -50,6 +67,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [firstVisit, setFirst] = useState(!stored && !location.hash.replace(/^#\/?/, ""));
   const [area, setArea] = useState<AreaInfo>(PL);
   const [deltaMeta, setDeltaMeta] = useState<any>(null);
+  const [fireMeta, setFireMeta] = useState<any>(null);
   const [rday, setRday] = useState("");
   const areaId = route.area || myArea || "pl";
   const mode = route.params.get("tryb") || "";
@@ -60,6 +78,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   useEffect(() => { get("/api/delta/meta").then(setDeltaMeta).catch(() => setDeltaMeta(null)); }, []);
+  useEffect(() => { get("/api/meta").then(setFireMeta).catch(() => setFireMeta(null)); }, []);
   useEffect(() => {
     if (areaId === "pl") { setArea(PL); return; }
     let live = true;
@@ -69,18 +88,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const replay = mode ? deltaMeta?.replays?.find((s: any) => s.id === mode) : null;
   useEffect(() => { if (replay && !rday) setRday(replay.days[Math.min(4, replay.days.length - 1)]); if (!replay) setRday(""); }, [replay?.id]);
-  const scenario = replay ? (rday ? `${mode}@${rday}` : "") : mode;
+  const fireReplay = FIRE_REPLAYS.find((r) => r.id === mode) ?? null;
+  const scenario = fireReplay ? "" : replay ? (rday ? `${mode}@${rday}` : "") : mode;
+  const tp = route.params.get("t") || "";
+  const time = useMemo<Time>(() => {
+    const today = deltaMeta?.issued || fireMeta?.default_day || new Date().toISOString().slice(0, 10);
+    const base = replay && rday ? rday : today;
+    const hist = /^\d{4}-\d{2}-\d{2}$/.test(tp) ? tp : fireReplay ? fireReplay.day : null;
+    if (hist) return { kind: "hist", t: hist, h: 0, k: 0, fireDay: hist, incEnd: hist, delta: false };
+    const hm = tp.match(/^h(\d+)$/);
+    if (hm && !mode) return { kind: "h", t: tp, h: +hm[1], k: 0, fireDay: base, incEnd: base, delta: true };
+    const k = Math.min(3, +(tp.match(/^d(\d)$/)?.[1] ?? 0));
+    return { kind: "d", t: `d${k}`, h: 0, k, fireDay: addDays(base, k), incEnd: base, delta: true };
+  }, [tp, mode, rday, replay?.id, fireReplay?.id, deltaMeta?.issued, fireMeta?.default_day]);
 
   const go = useCallback((view: View, opts: { area?: string; params?: Record<string, string | undefined>; keepParams?: boolean } = {}) => {
     const keep: Record<string, string | undefined> = {};
     if (opts.keepParams) route.params.forEach((v, k) => { keep[k] = v; });
-    const h = buildHash(view, opts.area || areaId, { tryb: mode || undefined, ...keep, ...(opts.params || {}) });
+    const t = route.params.get("t") || undefined;   // moment na osi czasu idzie za użytkownikiem jak tryb
+    const h = buildHash(view, opts.area || areaId, { tryb: mode || undefined, t, ...keep, ...(opts.params || {}) });
     if (h !== location.hash) location.hash = h;
   }, [route, areaId, mode]);
   const setMode = useCallback((m: string) => {
     const keep: Record<string, string | undefined> = {};
-    route.params.forEach((v, k) => { if (k !== "rec") keep[k] = v; });
-    location.hash = buildHash(route.view, areaId, { ...keep, tryb: m || undefined });
+    route.params.forEach((v, k) => { if (k !== "rec" && k !== "t") keep[k] = v; });
+    const fr = FIRE_REPLAYS.find((r) => r.id === m);
+    location.hash = buildHash(route.view === "pulpit" && fr ? "pozary" : route.view, areaId, { ...keep, tryb: m || undefined, t: fr ? fr.day : undefined });
+  }, [route, areaId]);
+  const setTime = useCallback((t: string) => {
+    const keep: Record<string, string | undefined> = {};
+    route.params.forEach((v, k) => { keep[k] = v; });
+    location.hash = buildHash(route.view, areaId, { ...keep, t: t === "d0" ? undefined : t });
   }, [route, areaId]);
   const setMyArea = useCallback((id: string | null) => {
     try { id ? localStorage.setItem(MY_AREA, id) : localStorage.removeItem(MY_AREA); } catch { /* prywatny tryb */ }
@@ -89,8 +127,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<Ctx>(() => ({
     view: route.view, extra: route.extra, params: route.params, areaId, area, mode, rday, scenario, deltaMeta, myArea, firstVisit,
+    fireMeta, time, setTime, fireReplay,
     go, setMode, setRday, setMyArea, dismissFirst: () => setFirst(false),
-  }), [route.view, route.extra, route.params, areaId, area, mode, rday, scenario, deltaMeta, myArea, firstVisit, go, setMode, setMyArea]);
+  }), [route.view, route.extra, route.params, areaId, area, mode, rday, scenario, deltaMeta, fireMeta, time, fireReplay, myArea, firstVisit, go, setMode, setTime, setMyArea]);
   return <C.Provider value={value}>{children}</C.Provider>;
 }
 
@@ -101,5 +140,7 @@ export function modeInfo(mode: string, meta: any): { kind: "live" | "exercise" |
   if (ex) return { kind: "exercise", name: ex.name, description: ex.description };
   const rp = meta?.replays?.find((s: any) => s.id === mode);
   if (rp) return { kind: "replay", name: rp.name, description: rp.description };
+  const fr = FIRE_REPLAYS.find((s) => s.id === mode);
+  if (fr) return { kind: "replay", name: fr.name, description: fr.description };
   return { kind: "exercise", name: mode };
 }

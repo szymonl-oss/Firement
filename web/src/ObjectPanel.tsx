@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { get, STATIC, fmt, pct, RISK_COLORS, RISK_NAMES, LC_COLORS } from "./api";
 import { LineChart } from "./charts";
 import { BurnedBox, FeedbackBox, SubscribeBox } from "./Ops";
-import type { Selection } from "./MapView";
+import type { Selection } from "./map/types";
 
 const REL_LABEL: Record<string, string> = {
   located_in: "położony w", nearest_station: "najbliższa remiza", weather_from: "pogoda ze stacji",

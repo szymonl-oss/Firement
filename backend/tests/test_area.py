@@ -138,3 +138,57 @@ def test_exercise_does_not_leak_into_live(real):
     live = {r["id"] for r in A.scoped_recommendations("pl", "", real, 1000)}
     ex = {r["id"] for r in A.scoped_recommendations("pl", "orkan", _issued("orkan"), 1000)}
     assert not (live & ex)
+
+
+def test_area_warnings_filter_and_dedupe(monkeypatch):
+    """Ostrzeżenie trafia do obszaru, gdy obejmuje jego powiat lub województwo; zdarzenie × stopień liczone raz."""
+    import pandas as pd
+    w = pd.DataFrame([
+        {"id": "a", "source": "meteo", "event": "Silny wiatr", "level": 2, "valid_from": "2026-12-02T06:00", "valid_to": "2026-12-03T06:00", "areas": ["pow:0208"]},
+        {"id": "b", "source": "meteo", "event": "Silny wiatr", "level": 2, "valid_from": "2026-12-02T06:00", "valid_to": "2026-12-04T06:00", "areas": ["pow:0209"]},
+        {"id": "c", "source": "hydro", "event": "Susza hydrologiczna", "level": -1, "valid_from": "2026-11-01T00:00", "valid_to": "2100-01-01T00:00", "areas": ["woj:02"]},
+        {"id": "d", "source": "meteo", "event": "Mróz", "level": 1, "valid_from": "2026-12-02T06:00", "valid_to": "2026-12-03T06:00", "areas": ["pow:1465"]},
+    ])
+    monkeypatch.setattr(A.engine, "_active_warnings", lambda d0, sc=None: w)
+    A._cache.clear()
+    r = A._area_warnings("", date(2026, 12, 2), {"pow:0208", "pow:0209", "woj:02"})
+    assert r["total"] == 2
+    wind = r["items"][0]
+    assert wind["event"] == "Silny wiatr" and wind["n_areas"] == 2 and wind["valid_to"].startswith("2026-12-04")
+    drought = r["items"][1]
+    assert drought["level"] == 0 and drought["valid_to"] is None       # „do odwołania”
+    assert A._area_warnings("", date(2026, 12, 2), None)["total"] == 3  # kraj — wszystkie
+    A._cache.clear()
+
+
+def test_area_hydro_neighbourhood(monkeypatch):
+    """Wodowskaz w komórce sąsiedniej obszaru wchodzi do pulpitu; daleki — nie."""
+    import pandas as pd
+    c = h3.latlng_to_cell(50.4, 16.6, 6)
+    nb = [x for x in h3.grid_disk(c, 1) if x != c][0]
+    far = h3.latlng_to_cell(54.0, 18.6, 6)
+    rows = []
+    for i, cell in enumerate((nb, far)):
+        la, lo = h3.cell_to_latlng(cell)
+        rows.append({"id": i, "name": f"W{i}", "river": "Nysa", "warn_cm": 300, "alarm_cm": 400, "lat": la, "lon": lo,
+                     "level_cm": 420, "ts": None, "ice": None, "prev_cm": 380})
+    monkeypatch.setattr(A.engine, "_hydro_status", lambda sc=None, d0=None: pd.DataFrame(rows))
+    A._cache.clear()
+    r = A._area_hydro("", date(2026, 12, 2), [c])
+    assert [x["name"] for x in r["items"]] == ["W0"] and r["alarm"] == 1
+    assert A._area_hydro("", date(2026, 12, 2), None)["alarm"] == 2
+    A._cache.clear()
+
+
+@db_only
+def test_area_build_has_situation_fields(real):
+    kp = A.hierarchy()["children"]["woj:02"][0]
+    d = A.build(kp, "", real)
+    assert {"warnings", "hydro", "vulnerable"} <= d.keys()
+    v = d["vulnerable"]
+    assert [k["kind"] for k in v["kinds"]] == list(A.VULNERABLE)
+    assert all(k["in_q1"] <= k["n"] and k["in_hazard"] <= k["n"] for k in v["kinds"])
+    assert A.build("woj:02", "", real)["vulnerable"] is None           # obiekty wrażliwe od komendy w dół
+    g = A.hierarchy()["children"][kp][0]
+    gv = A.build(g, "", real)["vulnerable"]
+    assert sum(k["n"] for k in gv["kinds"]) <= sum(k["n"] for k in v["kinds"])

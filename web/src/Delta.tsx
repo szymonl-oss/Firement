@@ -1,422 +1,28 @@
-import { createPortal } from "react-dom";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import maplibregl from "maplibre-gl";
-import { MapboxOverlay } from "@deck.gl/mapbox";
-import { GeoJsonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
-import { H3HexagonLayer } from "@deck.gl/geo-layers";
-import { latLngToCell, cellToLatLng } from "h3-js";
+import React, { useEffect, useMemo, useState } from "react";
 import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS } from "./api";
-import { RecCard, PrintBriefing, REC_STATUS, KIND_LABEL } from "./RecCard";
-import { useApp } from "./context";
-import { AreaBackLink, ScopeToggle, areaOutlineLayer, fitArea } from "./ui";
+import { AreaBackLink } from "./ui";
 
-/** Delta — wspólny obraz sytuacji (wszystkie zagrożenia, siły, ostrzeżenia) i rekomendacje wyprzedzające. */
+/** Panele Delty (komórka, jednostka, siły, rejestr, dziennik decyzji, ocena odtworzenia, nowcast) — używane przez mapę sytuacyjną. */
 
-const STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
-const LEVEL_NAMES = ["brak", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"];
+export const LEVEL_NAMES = ["brak", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"];
 // poziom zagrożenia = jedna rampa sekwencyjna (ta sama, zwalidowana, co ryzyko pożaru); typ zagrożenia = etykieta
-const levelColor = (l: number, a = 255) => hexToRgb(RISK_COLORS[Math.max(0, Math.min(4, l))], a);
+export const levelColor = (l: number, a = 255) => hexToRgb(RISK_COLORS[Math.max(0, Math.min(4, l))], a);
 const HZ_ICON: Record<string, string> = { wildfire: "🔥", flood: "🌊", wind: "🌪", heat: "☀", cold: "❄" };
-const STATUS_CLASS: Record<string, string> = { "gotowa": "good", "w akcji": "critical", "ograniczona": "warning", "wyłączona": "off" };
-const STATUS_RGB: Record<string, [number, number, number]> = {
+export const STATUS_CLASS: Record<string, string> = { "gotowa": "good", "w akcji": "critical", "ograniczona": "warning", "wyłączona": "off" };
+export const STATUS_RGB: Record<string, [number, number, number]> = {
   "gotowa": [10, 172, 35], "w akcji": [220, 60, 61], "ograniczona": [251, 179, 21], "wyłączona": [120, 120, 120] };
-const LIST_LIMIT = 60;
+export const LIST_LIMIT = 60;
 
-type Unit = [string, string, string, boolean, string, number, number, Record<string, number>];
-type Sel = { type: "cell"; id: string } | { type: "unit"; id: string } | { type: "rec"; id: string } | null;
+export type Unit = [string, string, string, boolean, string, number, number, Record<string, number>];
+export type Sel = { type: "cell"; id: string } | { type: "unit"; id: string } | { type: "rec"; id: string } | null;
 
-function q(path: string, params: Record<string, string | number | undefined>) {
+export function q(path: string, params: Record<string, string | number | undefined>) {
   const s = Object.entries(params).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${v}`).join("&");
   return s ? `${path}?${s}` : path;
 }
 
-export default function Delta() {
-  // tryb (stan rzeczywisty / ćwiczenie / odtworzenie) i obszar są wspólne dla całej aplikacji
-  const { mode, setMode, rday, setRday, scenario, area, areaId, params, go } = useApp();
-  const [meta, setMeta] = useState<any>(null);
-  const [whole, setWhole] = useState(false);         // lista: cały kraj zamiast bieżącego obszaru
-  const scope = areaId !== "pl" && !whole ? areaId : undefined;
-  const [statusFilter, setStatusFilter] = useState("wszystkie");
-  const [showAll, setShowAll] = useState(false);
-  const [printing, setPrinting] = useState(false);
-  const mapApi = useRef<{ snapshot: () => string | null } | null>(null);
-  const [k, setK] = useState(0);
-  const [nc, setNc] = useState(false);               // nowcast 0–12 h (tylko stan rzeczywisty)
-  const [ncH, setNcH] = useState(0);
-  const [ncMeta, setNcMeta] = useState<any>(null);
-  const [hazard, setHazard] = useState<string>(params.get("hz") || "all");
-  const [summary, setSummary] = useState<any>(null);
-  const [cells, setCells] = useState<any[]>([]);
-  const [recs, setRecs] = useState<any[]>([]);
-  const [warn, setWarn] = useState<any>(null);
-  const [hydro, setHydro] = useState<any[]>([]);
-  const [units, setUnits] = useState<Unit[]>([]);
-  const [points, setPoints] = useState<any[]>([]);
-  const [zones, setZones] = useState<any[]>([]);
-  const [brief, setBrief] = useState<any>(null);
-  const [sel, setSel] = useState<Sel>(null);
-  const [tab, setTab] = useState<"recs" | "brief" | "log" | "eval">("recs");
-  const [registry, setRegistry] = useState(params.get("rejestr") === "1");
-  const [zoom, setZoom] = useState(5.6);
-  const [layers, setLayers] = useState({ hazards: true, warnings: true, hydro: true, isok: false, psp: true, osp: false, water: false, recs: true });
-  const [err, setErr] = useState<string | null>(null);
-
-  const reloadUnits = () => get("/api/delta/units").then(setUnits).catch(() => setUnits([]));
-  useEffect(() => {
-    get("/api/delta/meta").then(setMeta).catch((e) => setErr(String(e.message || e)));
-    reloadUnits();
-    get("/api/delta/points").then(setPoints).catch(() => setPoints([]));
-    get("/api/delta/floodzones").then(setZones).catch(() => setZones([]));
-  }, []);
-  const replay = mode ? meta?.replays?.find((s: any) => s.id === mode) : null;
-  useEffect(() => {
-    if (replay && !rday) return;
-    const p = { scenario };
-    setSel(null);
-    get(q("/api/delta/summary", p)).then(setSummary).catch(() => setSummary(null));
-    get(q("/api/delta/warnings", p)).then(setWarn).catch(() => setWarn(null));
-    get(q("/api/delta/hydro", p)).then(setHydro).catch(() => setHydro([]));
-  }, [scenario, meta]);
-  useEffect(() => {
-    if (replay && !rday) return;
-    const p = { scenario, scope };
-    get(q("/api/delta/recommendations", p)).then(setRecs).catch(() => setRecs([]));
-    setBrief(null);
-    get(q("/api/delta/briefing", p)).then(setBrief).catch(() => setBrief(null));
-  }, [scenario, scope, meta]);
-  useEffect(() => { setWhole(false); }, [areaId]);
-  useEffect(() => {
-    // ćwiczenie / odtworzenie ma swój rejon — kamera tam tylko, gdy pracujemy na poziomie kraju
-    const sc = meta?.scenarios?.find((s: any) => s.id === mode) || meta?.replays?.find((s: any) => s.id === mode);
-    if (sc?.focus && areaId === "pl") setFocus(sc.focus);
-    if (tab === "eval" && !meta?.replays?.some((s: any) => s.id === mode)) setTab("recs");
-  }, [mode, meta]);
-  useEffect(() => { const h = params.get("hz"); if (h) setHazard(h); if (params.get("nc") === "1" && !mode) setNc(true); }, [params.get("hz"), params.get("nc")]);
-  // link z alertu: #/zagrozenia/{obszar}?rec={id} (także stary #/delta?rec=) — spoza obszaru: lista całego kraju
-  const recParam = params.get("rec");
-  useEffect(() => {
-    if (!recParam || !recs.length) return;
-    const r = recs.find((x) => x.id === recParam);
-    if (r) { setSel({ type: "rec", id: recParam }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); setShowAll(true); }
-    else if (scope) setWhole(true);
-  }, [recs, recParam]);
-  const reloadRecs = () => get(q("/api/delta/recommendations", { scenario, scope })).then(setRecs).catch(() => {});
-  useEffect(() => {
-    if (replay && !rday) return;
-    if (nc && !mode) { get(`/api/delta/nowcast?h=${ncH}`).then(setCells).catch(() => setCells([])); return; }
-    get(q("/api/delta/hazards", { k, scenario })).then(setCells).catch(() => setCells([]));
-  }, [k, scenario, nc, ncH]);
-  useEffect(() => { get("/api/delta/nowcast/meta").then(setNcMeta).catch(() => setNcMeta(null)); }, []);
-  useEffect(() => { if (mode) setNc(false); }, [mode]);
-
-  const [focus, setFocus] = useState<{ lat: number; lon: number; zoom?: number } | null>(null);
-  const hzRecs = useMemo(() => recs.filter((r) => hazard === "all" || r.hazard === hazard), [recs, hazard]);
-  const shownRecs = useMemo(() => hzRecs.filter((r) => statusFilter === "wszystkie" || (r.status || "nowa") === statusFilter), [hzRecs, statusFilter]);
-  const openCount = hzRecs.filter((r) => (r.status || "nowa") === "nowa" || r.status === "przyjęta").length;
-  const days = replay && rday ? [0, 1, 2, 3].map((i) => new Date(Date.parse(rday) + i * 864e5).toISOString().slice(0, 10)) : meta?.days || [];
-  const selRec = sel?.type === "rec" ? recs.find((r) => r.id === sel.id) : null;
-  const selUnit = sel?.type === "unit" ? units.find((u) => u[0] === sel.id) : null;
-  const exercise = mode && !replay ? meta?.scenarios?.find((s: any) => s.id === mode) : null;
-
-  if (err) return <div className="delta-empty">Widok Delta niedostępny: {err}</div>;
-
-  return (
-    <div className="delta">
-      <aside className="panel left delta-left">
-        <section>
-          <h3>Tryb</h3>
-          <div className="seg">
-            <button className={mode === "" ? "on" : ""} onClick={() => setMode("")}>Stan rzeczywisty</button>
-            {(meta?.scenarios || []).map((s: any) => (
-              <button key={s.id} className={mode === s.id ? "on exercise" : ""} onClick={() => setMode(s.id)} title={s.description}>
-                Ćwiczenie: {s.name.split(" — ")[0]}
-              </button>
-            ))}
-            {(meta?.replays || []).map((s: any) => (
-              <button key={s.id} className={mode === s.id ? "on replay" : ""} onClick={() => setMode(s.id)} title={s.description}>
-                Odtworzenie: {s.name.split(" — ")[1] || s.name}
-              </button>
-            ))}
-          </div>
-          {exercise && <p className="exercise-note"><b>ĆWICZENIE — {exercise.name}.</b> {exercise.description} Dane syntetyczne nałożone na bieżące 72 h.</p>}
-          {replay && (
-            <>
-              <p className="exercise-note replay-note"><b>ODTWORZENIE — {replay.name.split(" — ").pop()}.</b> {replay.description}</p>
-              <div className="eyebrow">dzień wydania (rano)</div>
-              <input type="range" min={0} max={replay.days.length - 1} value={Math.max(0, replay.days.indexOf(rday))}
-                onChange={(e) => { setRday(replay.days[+e.target.value]); setK(0); }} className="day-slider" aria-label="Dzień wydania" />
-              <div className="small"><b>{rday}</b> <span className="muted">· {replay.days[0]} … {replay.days[replay.days.length - 1]}</span></div>
-            </>
-          )}
-        </section>
-        <section>
-          <h3>Horyzont</h3>
-          <div className="seg">
-            {!mode && ncMeta?.hours?.length > 0 && (
-              <button className={nc ? "on" : ""} onClick={() => setNc(true)} title="Nowcast: godzinowa prognoza ICON-D2/ICON-EU na najbliższe 12 h">0–12 h</button>
-            )}
-            {days.map((d: string, i: number) => (
-              <button key={d} className={!nc && k === i ? "on" : ""} onClick={() => { setNc(false); setK(i); }}>{i === 0 ? (replay ? "d0" : "dziś") : `+${i * 24} h`}<small> {d.slice(5)}</small></button>
-            ))}
-          </div>
-          {nc && ncMeta && (
-            <>
-              <input type="range" min={0} max={ncMeta.hours.length - 1} value={ncH} onChange={(e) => setNcH(+e.target.value)}
-                className="day-slider" aria-label="Godzina prognozy" />
-              <div className="small"><b>{hourLabel(ncMeta.hours[ncH])}</b> <span className="muted">· +{ncH} h · przebieg {hourLabel(ncMeta.run_at)}</span></div>
-              <p className="small muted">Godzinowe porywy, burze (kod pogody, potencjał wyładowań ICON-D2, CAPE) i nawalny opad. Węzły co ~{Math.round(ncMeta.step_deg * 111)} km — wskazanie, gdzie warunki sprzyjają, nie radar.</p>
-            </>
-          )}
-        </section>
-        {nc && ncMeta && <NowcastRecs recs={ncMeta.recommendations} onPick={(r: any) => {
-          const c = r.cells[0]; if (c) { const [la, lo] = cellToLatLng(c); setFocus({ lat: la, lon: lo, zoom: 8 }); }
-        }} />}
-        <section>
-          <h3>Zagrożenia (72 h)</h3>
-          <div className="hz-tiles">
-            <button className={`hz-tile ${hazard === "all" ? "on" : ""}`} onClick={() => setHazard("all")}>
-              <span className="hz-name">Wszystkie</span><span className="muted small">najwyższy poziom w komórce</span>
-            </button>
-            {(summary?.hazards || []).map((h: any) => (
-              <button key={h.hazard} className={`hz-tile ${hazard === h.hazard ? "on" : ""}`} onClick={() => setHazard(h.hazard)}>
-                <span className="hz-name">{HZ_ICON[h.hazard]} {h.name}</span>
-                <span className="lvl"><i style={{ background: RISK_COLORS[h.max_level] }} />{h.level_name}</span>
-                <span className="muted small">{h.cells_2plus ? `${fmt(h.cells_2plus)} kom. ≥ umiarkowane · szczyt ${h.peak_date?.slice(5)}` : "brak zagrożenia ≥ umiarkowane"}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h3>Warstwy</h3>
-          {([["hazards", "Poziom zagrożenia (siatka)"], ["warnings", "Ostrzeżenia IMGW"], ["hydro", "Wodowskazy IMGW"], ["isok", "Strefy zalewowe ISOK (Q 1%)"],
-            ["psp", "Jednostki PSP"], ["osp", "OSP (od przybliżenia)"], ["water", "Punkty wody i lądowiska (OSM)"], ["recs", "Rekomendacje"]] as const).map(([key, label]) => (
-            <label key={key} className="toggle"><input type="checkbox" checked={(layers as any)[key]} onChange={() => setLayers((l) => ({ ...l, [key]: !(l as any)[key] }))} /><span>{label}</span></label>
-          ))}
-          {layers.isok && <p className="small muted">Heksy: komórki ze strefą zagrożenia powodziowego Q 1% (mapy ISOK). Po dużym przybliżeniu — obrysy stref z WMS Wód Polskich: zielony Q 10%, pomarańczowy Q 1%, czerwony Q 0,2%.</p>}
-          <div className="eyebrow" style={{ marginTop: 10 }}>poziom zagrożenia</div>
-          <div className="ramp">{[1, 2, 3, 4].map((l) => <span key={l} style={{ background: RISK_COLORS[l] }} title={LEVEL_NAMES[l]} />)}</div>
-          <div className="ramp-labels"><span>niskie</span><span>bardzo wysokie</span></div>
-          <div className="eyebrow" style={{ marginTop: 8 }}>gotowość jednostek</div>
-          {Object.keys(STATUS_RGB).map((s) => <div key={s} className="lg"><i className={`st st-${STATUS_CLASS[s]}`} />{s}</div>)}
-        </section>
-        <Forces summary={summary?.resources} sample={meta?.sample_resources} onOpen={() => setRegistry(true)} />
-        <section>
-          <h3>Ostrzeżenia ({warn?.warnings?.length ?? 0})</h3>
-          <ul className="warn-list">
-            {(warn?.warnings || []).slice(0, 14).map((w: any) => (
-              <li key={w.id + w.event}>
-                <span className={`chip lvl-chip lvl-${w.level > 0 ? Math.min(4, w.level + 1) : 1}`}>{w.level > 0 ? `st. ${w.level}` : "info"}</span>
-                <b>{w.event}</b>
-                <div className="small muted">{w.source === "hydro" ? "hydro" : "meteo"} · {w.n_areas} obsz. · do {String(w.valid_to).slice(0, 16).replace("T", " ").replace("2100-01-01 00:00", "odwołania")}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      </aside>
-
-      <DeltaMap apiRef={mapApi} area={area} cells={cells} hazard={hazard} warn={warn} hydro={hydro} units={units} points={points} zones={zones} recs={shownRecs}
-        layers={layers} sel={sel} selRec={selRec} focus={focus} onZoom={setZoom} zoom={zoom}
-        onSelect={(s: Sel) => { setSel(s); if (s?.type === "rec") setTab("recs"); }} />
-
-      <aside className="panel right delta-right">
-        {sel?.type === "cell" && <CellView h3={sel.id} scenario={scenario} onClose={() => setSel(null)} onUnit={(id) => setSel({ type: "unit", id })}
-          onInfra={(id) => go("infra", { params: { obj: id } })} />}
-        {sel?.type === "unit" && selUnit && <UnitView unit={selUnit} meta={meta} onClose={() => setSel(null)} onSaved={reloadUnits} />}
-        {(!sel || sel.type === "rec") && (
-          <>
-            <div className="seg" style={{ marginTop: 10 }}>
-              <button className={tab === "recs" ? "on" : ""} onClick={() => setTab("recs")}>Rekomendacje ({hzRecs.length})</button>
-              <button className={tab === "brief" ? "on" : ""} onClick={() => setTab("brief")}>Briefing</button>
-              <button className={tab === "log" ? "on" : ""} onClick={() => setTab("log")}>Dziennik</button>
-              {replay && <button className={tab === "eval" ? "on" : ""} onClick={() => setTab("eval")}>Ocena</button>}
-            </div>
-            {tab === "eval" && replay ? <Evaluation replay={replay} onPick={(id) => { const d = replay.days; setRday(d[d.length - 1]); setTab("recs"); }} />
-            : tab === "log" ? <Journal scenario={scenario} onPick={(id) => { setSel({ type: "rec", id }); setTab("recs"); setShowAll(true); }} />
-            : tab === "brief" ? (
-              <div className="briefing">
-                <pre>{brief?.text ?? "…"}</pre>
-                <p className="small muted">
-                  Redakcja: {brief?.provider === "template" ? "szablon (silnik własny)" : `model językowy (${brief?.provider})`}
-                  {brief?.fallback ? " — dostawca LLM niedostępny, użyto szablonu" : ""}.
-                  Priorytety i działania wylicza deterministyczny silnik Delta; model językowy (jeśli włączony) tylko redaguje tekst.
-                </p>
-                <button className="btn" onClick={() => setPrinting(true)}>Wersja do druku / PDF…</button>
-              </div>
-            ) : (
-              <div className="recs">
-                <ScopeToggle whole={whole} setWhole={setWhole} />
-                <div className="rec-filter">
-                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filtr statusu">
-                    {["wszystkie", ...REC_STATUS].map((x) => <option key={x}>{x}</option>)}
-                  </select>
-                  <span className="small muted">otwarte (nowe + przyjęte): <b>{openCount}</b></span>
-                </div>
-                {shownRecs.length === 0 && <p className="muted small">Brak rekomendacji dla wybranych filtrów w horyzoncie 72 h{scope ? ` w obszarze ${area.short}` : ""}.</p>}
-                {(showAll ? shownRecs : shownRecs.slice(0, LIST_LIMIT)).map((r) => (
-                  <RecCard key={r.id} r={r} open={selRec?.id === r.id} onStatus={reloadRecs}
-                    onClick={() => { setSel(selRec?.id === r.id ? null : { type: "rec", id: r.id }); setFocus({ lat: r.lat, lon: r.lon, zoom: r.regional ? 7 : 9 }); }} />
-                ))}
-                {!showAll && shownRecs.length > LIST_LIMIT && (
-                  <button className="btn" onClick={() => setShowAll(true)}>Pokaż wszystkie ({shownRecs.length}) — kolejne {shownRecs.length - LIST_LIMIT} o niższym priorytecie</button>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </aside>
-
-      {printing && <PrintBriefing brief={brief} recs={hzRecs.slice(0, 15)} summary={summary} label={[scope ? area.name : null, exercise ? `ĆWICZENIE · ${exercise.name}` : replay ? `ODTWORZENIE · ${replay.name.split(" — ").pop()} · wydanie ${rday}` : null].filter(Boolean).join(" · ") || null}
-        issued={days[0]} map={mapApi.current?.snapshot() ?? null} onClose={() => setPrinting(false)} />}
-      {registry && <Registry meta={meta} units={units} onClose={() => setRegistry(false)} onChanged={reloadUnits} />}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------ mapa
-const ISOK_WMS = "https://wody.isok.gov.pl/wss/INSPIRE/INSPIRE_NZ_HY_MZPMRP_WMS";
-function DeltaMap({ apiRef, area, cells, hazard, warn, hydro, units, points, zones, recs, layers, sel, selRec, focus, onSelect, onZoom, zoom }: any) {
-  const ref = useRef<HTMLDivElement>(null);
-  const map = useRef<maplibregl.Map | null>(null);
-  const overlay = useRef<MapboxOverlay | null>(null);
-  const [hover, setHover] = useState<{ x: number; y: number; html: string } | null>(null);
-
-  useEffect(() => {
-    const m = new maplibregl.Map({ container: ref.current!, style: STYLE, center: [19.3, 52.0], zoom: 5.6, attributionControl: { compact: true },
-      canvasContextAttributes: { preserveDrawingBuffer: true } });
-    // zrzut mapy do briefingu: podkład MapLibre + kanwa deck.gl (składane w kolejności DOM)
-    apiRef.current = {
-      snapshot: () => {
-        const cs = Array.from(ref.current!.querySelectorAll("canvas")) as HTMLCanvasElement[];
-        if (!cs.length) return null;
-        const w = cs[0].width, h = cs[0].height, out = document.createElement("canvas");
-        out.width = w; out.height = h;
-        const ctx = out.getContext("2d")!;
-        try { cs.forEach((c) => ctx.drawImage(c, 0, 0, w, h)); return out.toDataURL("image/png"); } catch { return null; }
-      },
-    };
-    m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-    m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "top-left");
-    const ov = new MapboxOverlay({ interleaved: false, layers: [] });
-    m.addControl(ov as any);
-    m.on("zoomend", () => onZoom(m.getZoom()));
-    // podgląd stref ISOK na żywo z WMS Wód Polskich (usługa renderuje dopiero od skali ok. 1:50 000)
-    m.on("load", () => {
-      m.addSource("isok", { type: "raster", tileSize: 256, minzoom: 12, attribution: "Strefy zagrożenia powodziowego: Wody Polskie / ISOK",
-        tiles: [ISOK_WMS + "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=NZ.Fluvial&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true"] });
-      m.addLayer({ id: "isok", type: "raster", source: "isok", minzoom: 12, layout: { visibility: "none" }, paint: { "raster-opacity": 0.9 } });
-    });
-    map.current = m; overlay.current = ov;
-    return () => m.remove();
-  }, []);
-  useEffect(() => {
-    const m = map.current;
-    const apply = () => m?.getLayer("isok") && m.setLayoutProperty("isok", "visibility", layers.isok ? "visible" : "none");
-    if (m?.isStyleLoaded()) apply(); else m?.once("load", apply);
-  }, [layers.isok]);
-  useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 8, speed: 1.6 }); }, [focus]);
-  useEffect(() => { if (area.id !== "pl") fitArea(map.current, area); }, [area.id]);
-
-  const data = useMemo(() => cells.map((c: any) => ({ ...c, l: hazard === "all" ? c.mx : (c.lv[hazard] ?? 0) })).filter((c: any) => c.l > 0), [cells, hazard]);
-  const tip = (html: string | null, i: any) => setHover(html ? { x: i.x, y: i.y, html } : null);
-
-  const deckLayers = useMemo(() => {
-    const L: any[] = [];
-    const ol = areaOutlineLayer(area);
-    if (layers.hazards && data.length) {
-      L.push(new H3HexagonLayer({
-        id: "hz", data, getHexagon: (d: any) => d.h3, extruded: false, stroked: false, pickable: true,
-        getFillColor: (d: any) => levelColor(d.l, 30 + d.l * 30), updateTriggers: { getFillColor: [hazard] },
-        onClick: (i: any) => i.object && onSelect({ type: "cell", id: i.object.h3 }),
-        onHover: (i: any) => tip(i.object ? `<b>${LEVEL_NAMES[i.object.l]}</b>${hazard === "all" ? "" : ""}<br/>` +
-          Object.entries(i.object.lv).sort((a: any, b: any) => b[1] - a[1]).map(([h, l]: any) => `${HZ_ICON[h]} ${LEVEL_NAMES[l]}`).join("<br/>") +
-          `<br/><span class="muted">kliknij: powody i najbliższe siły</span>` : null, i),
-      }));
-    }
-    if (selRec?.cells?.length) {
-      L.push(new H3HexagonLayer({ id: "selcells", data: selRec.cells.map((h: string) => ({ h3: h })), getHexagon: (d: any) => d.h3,
-        filled: false, stroked: true, extruded: false, getLineColor: [255, 255, 255, 230], lineWidthMinPixels: 1.5 }));
-    }
-    if (layers.warnings && warn?.areas?.features?.length) {
-      L.push(new GeoJsonLayer({
-        id: "warn", data: warn.areas, filled: true, stroked: true, pickable: true,
-        getFillColor: (f: any) => levelColor(f.properties.level, 18), getLineColor: (f: any) => levelColor(f.properties.level, 220),
-        lineWidthMinPixels: 1.2, getDashArray: [3, 2],
-        onHover: (i: any) => tip(i.object ? `<b>${i.object.properties.name}</b><br/>${i.object.properties.events.join("<br/>")}` : null, i),
-        // klik w obszar ostrzeżenia (pod nim brak heksa ≥ niskie) → komórka siatki pod kursorem
-        onClick: (i: any) => i.coordinate && onSelect({ type: "cell", id: latLngToCell(i.coordinate[1], i.coordinate[0], 6) }),
-      }));
-    }
-    if (layers.isok && zones.length) {
-      L.push(new H3HexagonLayer({
-        id: "isok-hex", data: zones, getHexagon: (z: any) => z[0], extruded: false, filled: true, stroked: true, pickable: true,
-        getFillColor: (z: any) => [51, 140, 237, Math.min(150, 25 + z[1] * 12)], getLineColor: [51, 140, 237, 200], lineWidthMinPixels: 1,
-        visible: zoom < 12,
-        onHover: (i: any) => tip(i.object ? `<b>Strefa zalewowa ISOK</b><br/>Q 1%: ${fmt(i.object[1])} km² w komórce<br/>budynki w strefie: Q 10% ~${fmt(i.object[2])} · Q 1% ~${fmt(i.object[3])} · Q 0,2% ~${fmt(i.object[4])}` : null, i),
-        onClick: (i: any) => i.object && onSelect({ type: "cell", id: i.object[0] }),
-      }));
-    }
-    if (layers.water && points.length) {
-      L.push(new ScatterplotLayer({
-        id: "pts", data: points, getPosition: (d: any) => [d.lon, d.lat], radiusUnits: "pixels",
-        getRadius: (d: any) => (d.kind === "woda" ? 2.5 : 4), pickable: true,
-        getFillColor: (d: any) => (d.kind === "woda" ? [51, 140, 237, 200] : [239, 239, 239, 220]),
-        onHover: (i: any) => tip(i.object ? `<b>${i.object.kind === "woda" ? "Punkt wody" : "Lądowisko"}</b><br/>${i.object.subkind}${i.object.name ? " · " + i.object.name : ""}` : null, i),
-      }));
-    }
-    if (layers.hydro && hydro.length) {
-      L.push(new ScatterplotLayer({
-        id: "hydro", data: hydro, getPosition: (d: any) => [d.lon, d.lat], radiusUnits: "pixels",
-        getRadius: (d: any) => (d.status ? 4 + d.status * 1.5 : 2.5), stroked: true, lineWidthMinPixels: 1,
-        getFillColor: (d: any) => (d.status ? levelColor(d.status) : [110, 120, 135, 160]), getLineColor: [17, 19, 23, 255], pickable: true,
-        onHover: (i: any) => tip(i.object ? `<b>Wodowskaz ${i.object.name}</b> (${i.object.river ?? "—"})<br/>stan ${fmt(i.object.level_cm)} cm · ostrz. ${fmt(i.object.warn_cm)} · alarm. ${fmt(i.object.alarm_cm)}` +
-          (i.object.why ? `<br/>${i.object.why}` : "") : null, i),
-      }));
-    }
-    const vis = units.filter((u: Unit) => (u[2] === "PSP" ? layers.psp : layers.osp && u[3] && zoom >= 8));
-    if (vis.length) {
-      L.push(new ScatterplotLayer({
-        id: "units", data: vis, getPosition: (u: Unit) => [u[6], u[5]], radiusUnits: "pixels",
-        getRadius: (u: Unit) => (u[2] === "PSP" ? 5 : 3), stroked: true, lineWidthMinPixels: 1.5, pickable: true,
-        getFillColor: (u: Unit) => (u[4] === "wyłączona" ? [90, 90, 90, 220] : u[2] === "PSP" ? [51, 140, 237, 255] : [51, 140, 237, 150]),
-        getLineColor: (u: Unit) => (u[4] === "gotowa" ? [17, 19, 23, 255] : [...STATUS_RGB[u[4]], 255]),
-        getLineWidth: (u: Unit) => (u[4] === "gotowa" ? 1 : 2.5), lineWidthUnits: "pixels",
-        updateTriggers: { getFillColor: [vis], getLineColor: [vis] },
-        onClick: (i: any) => i.object && onSelect({ type: "unit", id: i.object[0] }),
-        onHover: (i: any) => tip(i.object ? `<b>${i.object[1]}</b><br/>${i.object[2]}${i.object[2] === "OSP" && i.object[3] ? " (KSRG)" : ""} · ${i.object[4]}<br/>` +
-          Object.entries(i.object[7]).map(([t, n]) => `${t}×${n}`).join(" ") : null, i),
-      }));
-    }
-    if (layers.recs && recs.length) {
-      const top = recs.slice(0, 40);
-      L.push(new ScatterplotLayer({
-        id: "recs", data: top, getPosition: (r: any) => [r.lon, r.lat], radiusUnits: "pixels", getRadius: 9,
-        stroked: true, lineWidthMinPixels: 2, filled: true, pickable: true,
-        getFillColor: (r: any) => (selRec?.id === r.id ? [255, 255, 255, 255] : [17, 19, 23, 230]), getLineColor: (r: any) => levelColor(r.level),
-        updateTriggers: { getFillColor: [selRec?.id] },
-        onClick: (i: any) => i.object && onSelect({ type: "rec", id: i.object.id }),
-        onHover: (i: any) => tip(i.object ? `<b>#${i.object.rank} ${i.object.title}</b><br/>${i.object.area_name}` : null, i),
-      }));
-      L.push(new TextLayer({
-        id: "recs-t", data: top, getPosition: (r: any) => [r.lon, r.lat], getText: (r: any) => String(r.rank), getSize: 11,
-        getColor: (r: any) => (selRec?.id === r.id ? [17, 19, 23, 255] : [239, 239, 239, 255]), fontWeight: 700,
-        updateTriggers: { getColor: [selRec?.id] }, getTextAnchor: "middle", getAlignmentBaseline: "center",
-      }));
-    }
-    if (ol) L.push(ol);
-    return L;
-  }, [data, hazard, warn, hydro, units, points, zones, recs, layers, selRec, zoom, area]);
-  useEffect(() => { overlay.current?.setProps({ layers: deckLayers }); }, [deckLayers]);
-
-  return (
-    <div className="map-wrap">
-      <div ref={ref} className="map" />
-      {hover && <div className="map-tip" style={{ left: hover.x + 12, top: hover.y + 12 }} dangerouslySetInnerHTML={{ __html: hover.html }} />}
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------ panele
-function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: string; scenario: string; onClose: () => void; onUnit: (id: string) => void; onInfra: (id: string) => void }) {
+export function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: string; scenario: string; onClose: () => void; onUnit: (id: string) => void; onInfra: (id: string) => void }) {
   const [d, setD] = useState<any>(null);
   const [e, setE] = useState<string | null>(null);
   useEffect(() => { setD(null); setE(null); get(q(`/api/delta/cell/${h3}`, { scenario })).then(setD).catch((x) => setE(String(x.message || x))); }, [h3, scenario]);
@@ -479,7 +85,7 @@ function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: string; scen
   );
 }
 
-function UnitView({ unit, meta, onClose, onSaved }: { unit: Unit; meta: any; onClose: () => void; onSaved: () => void }) {
+export function UnitView({ unit, meta, onClose, onSaved }: { unit: Unit; meta: any; onClose: () => void; onSaved: () => void }) {
   const [status, setStatus] = useState(unit[4]);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
@@ -508,7 +114,7 @@ function UnitView({ unit, meta, onClose, onSaved }: { unit: Unit; meta: any; onC
   );
 }
 
-function Forces({ summary, sample, onOpen }: { summary: any; sample: boolean; onOpen: () => void }) {
+export function Forces({ summary, sample, onOpen }: { summary: any; sample: boolean; onOpen: () => void }) {
   if (!summary) return null;
   return (
     <section>
@@ -526,7 +132,7 @@ function Forces({ summary, sample, onOpen }: { summary: any; sample: boolean; on
 }
 
 // ------------------------------------------------------------------ rejestr
-function Registry({ meta, units, onClose, onChanged }: { meta: any; units: Unit[]; onClose: () => void; onChanged: () => void }) {
+export function Registry({ meta, units, onClose, onChanged }: { meta: any; units: Unit[]; onClose: () => void; onChanged: () => void }) {
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState("PSP");
   const [edit, setEdit] = useState<any>(null);
@@ -619,7 +225,7 @@ function Registry({ meta, units, onClose, onChanged }: { meta: any; units: Unit[
 }
 
 // ------------------------------------------------------------------ pętla decyzji
-function Journal({ scenario, onPick }: { scenario: string; onPick: (id: string) => void }) {
+export function Journal({ scenario, onPick }: { scenario: string; onPick: (id: string) => void }) {
   const [rows, setRows] = useState<any[] | null>(null);
   useEffect(() => { get(q("/api/delta/journal", { scenario })).then(setRows).catch(() => setRows([])); }, [scenario]);
   if (STATIC) return <p className="muted small">Dziennik decyzji (kto, kiedy i dlaczego przyjął lub odrzucił rekomendację) działa w instalacji z bazą danych; wersja demonstracyjna jest tylko do odczytu.</p>;
@@ -639,7 +245,7 @@ function Journal({ scenario, onPick }: { scenario: string; onPick: (id: string) 
 
 // ------------------------------------------------------------------ briefing do druku
 // ------------------------------------------------------------------ ocena odtworzenia
-function Evaluation({ replay, onPick }: { replay: any; onPick: (id: string) => void }) {
+export function Evaluation({ replay, onPick }: { replay: any; onPick: (id: string) => void }) {
   const [d, setD] = useState<any>(null);
   const [view, setView] = useState<"chart" | "table">("chart");
   const [hover, setHover] = useState<any>(null);
@@ -728,12 +334,12 @@ function Backtest({ rows }: { rows: any[] }) {
 }
 
 // ------------------------------------------------------------------ nowcast 0–12 h
-function hourLabel(iso: string | null) {
+export function hourLabel(iso: string | null) {
   if (!iso) return "—";
   return new Date(iso).toLocaleString("pl-PL", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw" });
 }
 
-function NowcastRecs({ recs, onPick }: { recs: any[]; onPick: (r: any) => void }) {
+export function NowcastRecs({ recs, onPick }: { recs: any[]; onPick: (r: any) => void }) {
   return (
     <section>
       <h3>Najbliższe godziny</h3>

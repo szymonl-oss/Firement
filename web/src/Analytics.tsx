@@ -29,6 +29,7 @@ export default function Analytics({ onSelectRegion }: { onSelectRegion: (id: str
 
   return (
     <div className="analytics">
+      <FireKpis />
       <div className="cards">
         <div className="card wide">
           <h3>Incydenty pożarowe wg rodzaju terenu, 2012–2026</h3>
@@ -158,3 +159,25 @@ const FEATURE_PL: Record<string, string> = {
   lat: "szer. geogr.", lon: "dł. geogr.", buildings: "zabudowa", buildings_wui: "zabudowa WUI", road_km: "drogi",
   rail_km: "kolej", station_km: "odległość do remizy",
 };
+
+/** Krajowe wskaźniki pożarowe (dawny pasek nad mapą pożarów) — dzień analizy z /api/meta. */
+function FireKpis() {
+  const [meta, setMeta] = useState<any>(null);
+  const [s, setS] = useState<any>(null);
+  useEffect(() => { get("/api/meta").then((m) => { setMeta(m); return get(`/api/summary?day=${m.default_day}`); }).then(setS).catch(() => setS(null)); }, []);
+  if (!s) return null;
+  const forecast = meta?.weather_obs_to && meta.default_day > meta.weather_obs_to;
+  const high = (s.risk_distribution || []).filter((r: any) => r.risk_class >= 3).reduce((a: number, r: any) => a + r.n, 0);
+  const K = ({ label, value, sub }: { label: string; value: any; sub?: string }) =>
+    <div className="kpi"><div className="kpi-val">{value ?? "—"}</div><div className="kpi-label">{label}</div>{sub && <div className="kpi-sub">{sub}</div>}</div>;
+  return (
+    <div className="kpis" aria-label="Pożary — kraj">
+      <K label="dzień analizy (kraj)" value={meta.default_day} sub={forecast ? "prognoza" : "obserwacje"} />
+      <K label="aktywne incydenty" value={fmt(s.active)} />
+      <K label="wykrycia roślinne 24 h / 7 dni" value={`${fmt(s.hs_24h)} / ${fmt(s.hs_7d)}`} sub={`+${fmt(s.hs_static_7d)} statycznych odfiltrowanych`} />
+      <K label="incydenty od 1 I" value={fmt(s.incidents_ytd)} sub={`${fmt(s.area_ytd)} ha śladu`} />
+      <K label="maks. FWI (stacje)" value={fmt(s.fwi_max, 1)} sub={s.fwi_max_class ?? ""} />
+      <K label="komórki ryzyka ≥ wysokie" value={fmt(high)} sub="z 9 727" />
+    </div>
+  );
+}

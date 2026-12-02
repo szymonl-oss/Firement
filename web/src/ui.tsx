@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GeoJsonLayer } from "@deck.gl/layers";
 import { get, RISK_COLORS } from "./api";
-import { modeInfo, useApp } from "./context";
+import { FIRE_REPLAYS, modeInfo, useApp } from "./context";
 
 /** Wspólne drobne komponenty: poziom zagrożenia, okruszki obszaru, baner i przełącznik trybu, wybór obszaru. */
 
@@ -38,13 +38,13 @@ export function AreaBreadcrumb() {
 }
 
 export function ModeBanner() {
-  const { mode, deltaMeta, rday, setMode } = useApp();
+  const { mode, deltaMeta, rday, setMode, fireReplay } = useApp();
   if (!mode) return null;
   const m = modeInfo(mode, deltaMeta);
   return (
     <div className={`mode-banner ${m.kind}`} role="status">
       <b>{m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}</b>
-      <span>{m.name}{m.kind === "replay" && rday ? ` · wydanie z ${rday}` : ""} — {m.kind === "replay" ? "dane archiwalne, nie stan bieżący" : "dane syntetyczne, nie stan rzeczywisty"}</span>
+      <span>{m.name}{m.kind === "replay" && rday && !fireReplay ? ` · wydanie z ${rday}` : ""} — {m.kind === "replay" ? "dane archiwalne, nie stan bieżący" : "dane syntetyczne, nie stan rzeczywisty"}</span>
       <button className="link" onClick={() => setMode("")}>wróć do stanu rzeczywistego</button>
     </div>
   );
@@ -59,6 +59,7 @@ export function ModeSelect() {
         <option value="">Stan rzeczywisty</option>
         {(deltaMeta?.scenarios || []).map((s: any) => <option key={s.id} value={s.id}>Ćwiczenie: {s.name.split(" — ")[0]}</option>)}
         {(deltaMeta?.replays || []).map((s: any) => <option key={s.id} value={s.id}>Odtworzenie: {s.name.split(" — ")[1] || s.name}</option>)}
+        {FIRE_REPLAYS.map((s) => <option key={s.id} value={s.id}>Odtworzenie: {s.name.split(" — ")[1]}</option>)}
       </select>
     </label>
   );
