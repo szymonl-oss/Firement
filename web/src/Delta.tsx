@@ -43,7 +43,7 @@ export function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: strin
             {d.cell.flood_q1_km2 > 0 && <tr><td>strefa zalewowa ISOK</td><td>Q 1%: {fmt(d.cell.flood_q1_km2)} km²; budynki Q 10% ~{fmt(d.cell.bld_q10)} · Q 1% ~{fmt(d.cell.bld_q1)} · Q 0,2% ~{fmt(d.cell.bld_q02)}</td></tr>}
             <tr><td>budynki · las</td><td>{fmt(d.cell.buildings)} · {fmt((d.cell.lc_forest || 0) * 100)}%</td></tr>
             <tr><td>komenda</td><td>{d.cell.kppsp}</td></tr>
-            {d.radar24 && <tr><td>radar 24 h</td><td>{fmt(d.radar24.mm)} mm opadu{d.radar24.calibrated ? "" : " (radar niekalibrowany)"}</td></tr>}
+            {d.radar24 && <tr><td>opad obserwowany</td><td>1 h {fmt(d.radar24.h1 ?? 0)} · 3 h {fmt(d.radar24.h3 ?? 0)} · 24 h {fmt(d.radar24.mm)} mm{d.radar24.calibrated ? "" : " (radar niekalibrowany)"}</td></tr>}
           </tbody></table>
           <h4>Zagrożenia i powody</h4>
           {Object.keys(byDay).length === 0 && <p className="muted small">Brak zagrożeń w horyzoncie 72 h.</p>}

@@ -17,7 +17,7 @@ import { useForceData, buildForces } from "./layers/forces";
 import { useInfraData, useInfraLayers, buildHotInfra } from "./layers/infra";
 import { useRadar, buildRadar } from "./layers/radar";
 import { useObserved, buildObserved } from "./layers/observed";
-import { useRadarAccum, buildRadarAccum, hhmm } from "./layers/radar24";
+import { useRadarAccum, buildRadarAccum, hhmm, calText } from "./layers/radar24";
 import type { Selection, Focus } from "./types";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
@@ -185,7 +185,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const obsDate = time.kind === "hist" ? time.t : replay ? (rday || null) : mode ? null : undefined;
   const observed = useObserved(on.has("observed") && ready, obsDate);
   const obsL = useMemo(() => buildObserved(observed, { on: on.has("observed"), zoom, tip, pick }), [observed, on, zoom < 9.5]);
-  const rain = useRadarAccum(on.has("radar24") && ready, !mode && time.kind !== "hist");
+  const [rainH, setRainH] = useState<number>(() => +(localStorage.getItem("pozoga.rainH") || 24) || 24);
+  useEffect(() => { localStorage.setItem("pozoga.rainH", String(rainH)); }, [rainH]);
+  const rain = useRadarAccum(on.has("radar24") && ready, !mode && time.kind !== "hist", rainH);
   const rainL = useMemo(() => buildRadarAccum(rain, { on: on.has("radar24") && !mode && time.kind !== "hist", tip, pick }), [rain, on, mode, time.kind]);
   const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL],
     [underL, rainL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL]);
@@ -216,7 +218,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       <div className={`map-area${leftOpen ? " left-open" : ""}${rightOpen ? " right-open" : ""}`}>
         {leftOpen && <LayerPanel on={on} toggle={toggle} setBounds={setBounds} reset={reset} hazard={hazard} setHazard={setHazard}
           summary={hz.summary} windowDays={windowDays} setWindowDays={setWindowDays} infra={infraMeta} onlyQ1={onlyQ1} setOnlyQ1={setOnlyQ1}
-          onlyHot={onlyHot} setOnlyHot={setOnlyHot} onClose={() => setLeftOpen(false)} />}
+          onlyHot={onlyHot} setOnlyHot={setOnlyHot} onClose={() => setLeftOpen(false)} rainH={rainH} setRainH={setRainH} />}
         <SituationMap layers={layers} area={area} focus={focus} isok={on.has("isok")} effisDay={on.has("effis") ? time.fireDay : null}
           gfmRange={on.has("observed") && observed?.day ? `${observed.from}/${observed.day}` : null}
           apiRef={mapApi} onZoom={setZoom} tipRef={tipRef}>
@@ -230,8 +232,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           {on.has("prob") && time.delta && hz.cells.length > 0 && !hz.cells.some((c: any) => c.p != null) && <div className="map-note small">
             Szansa zagrożenia: w tym wydaniu brak prognozy zespołowej{mode ? " (ćwiczenia i odtworzenia liczone deterministycznie)" : " (dzienny limit Open-Meteo)"} — poziomy z prognozy deterministycznej.</div>}
           {on.has("radar24") && !mode && time.kind !== "hist" && rain && <div className="map-note small">
-            Opad z radaru (24 h): {rain.from ? `${hhmm(rain.from)} – ${hhmm(rain.to)} · maks. ${fmt(rain.max_mm)} mm` : "brak klatek"}
-            {rain.hours_covered < rain.hours ? ` · ${rain.hours_covered} z ${rain.hours} h` : ""} · {rain.calibration?.calibrated ? "skalibrowany do posterunków" : "niekalibrowany"}</div>}
+            Opad obserwowany ({rain.hours} h): {rain.from ? `${hhmm(rain.from)} – ${hhmm(rain.to)} · maks. ${fmt(rain.max_mm)} mm` : "brak klatek radaru w oknie"}
+            {rain.from && rain.hours_covered < rain.hours ? ` · ${rain.hours_covered} z ${rain.hours} h` : ""} · {calText(rain.calibration)}
+            {rain.gauges ? ` · posterunki z kompletem: ${rain.gauges.length}` : ""}</div>}
           {on.has("observed") && observed?.day && time.kind !== "hist" && <div className="map-note small">
             Zalew z satelity (Sentinel-1, GFM): okno {observed.from?.slice(5).split("-").reverse().join(".")}–{observed.day.slice(5).split("-").reverse().join(".")} · {fmt(observed.obs_km2)} km²{observed.bld_obs ? ` · ~${fmt(observed.bld_obs)} bud.` : ""}</div>}
           </div>

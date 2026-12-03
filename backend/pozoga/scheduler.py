@@ -16,7 +16,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from . import db
 from .analytics import incidents, static_mask
 from .delta import coverage, engine, verify
-from .ingest import danger_ibl, ecmwf_ens, firms, gfm, hazards, landcover, ndvi, nowcast, opad, power, radar, weather
+from .ingest import danger_ibl, ecmwf_ens, firms, gfm, hazards, landcover, ndvi, nowcast, opad, power, radar, telemetry, weather
 from .ops import alerts
 from .model import predict
 from .ontology import links
@@ -80,6 +80,8 @@ def main():
     s.add_job(lambda: _safe("coverage", coverage.compute), "cron", day_of_week="sun", hour=3, id="coverage")
     # burze z radaru IMGW (skan co 5 min; komórki i ekstrapolacja 0–2 h → nowcast)
     s.add_job(lambda: _safe("radar", radar.update), "interval", minutes=10, id="radar")
+    # posterunki telemetryczne IMGW: API podaje tylko bieżący pomiar 10-min — szereg buduje się z odpytywania co 10 min
+    s.add_job(lambda: _safe("telemetry", telemetry.update), "interval", minutes=10, id="telemetry")
     # prognoza zespołowa ECMWF ENS (przebiegi 00/12 UTC dostępne ~7 h później) i zalew z satelity GFM (raz dziennie,
     # po porannych przelotach Sentinel-1); silnik Delty bierze je przy najbliższym przeliczeniu
     # ENS z ECMWF Open Data (bieg 00 UTC publikowany ~8:00 UTC); przy awarii — Open-Meteo Ensemble

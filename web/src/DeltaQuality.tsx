@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { get, fmt, RISK_COLORS, RISK_NAMES } from "./api";
 import { useApp } from "./context";
-import { EnsembleCard, GfmCard, ImpactCard } from "./ImpactQuality";
+import { EnsembleCard, GfmCard, ImpactCard, RainObsCard } from "./ImpactQuality";
 
 const HZ: Record<string, string> = { wind: "wichury i burze", flood: "opad / podtopienia", cold: "śnieg", heat: "upał", wildfire: "pożary" };
 const VAR: Record<string, [string, string]> = { gust_max: ["poryw", "km/h"], precip: ["opad dobowy", "mm"], snow: ["świeży śnieg", "cm"] };
@@ -62,6 +62,7 @@ export default function DeltaQuality() {
 
       <ImpactCard q={q} />
       <EnsembleCard q={q} />
+      <RainObsCard q={q} />
       <GfmCard q={q} />
 
       {q.fire?.length > 0 && (

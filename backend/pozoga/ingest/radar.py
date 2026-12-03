@@ -175,9 +175,47 @@ def backfill(hours: int = 72) -> int:
         return accumulate(client, [f for f in fr if f[0] > t0], max_frames=10_000)
 
 
-def calibration() -> dict:
-    """Radar (CMAX, Z–R) → skala posterunków: mediana(posterunek) / mediana(radar) w parach posterunek-doba ≥ 1 mm
-    (komórka r6 posterunku). Do CAL_MIN_PAIRS par — współczynnik 1 i flaga „niekalibrowany”."""
+CAL_HOURS = 72               # okno kalibracji godzinowej (posterunki telemetryczne × radar)
+CAL_MIN_STATIONS = 10
+CAL_WET_MM = 0.5             # para godzinowa liczy się, gdy posterunek lub radar ma ≥ 0,5 mm
+MERGE_W = {0: 1.0, 1: 0.5}   # korekta resztowa przy posterunku: jego komórka i pierścień sąsiadów
+
+
+def mfb(pairs: pd.DataFrame) -> dict:
+    """Mean-field bias: Σ posterunek / Σ radar (obcięty do 0,2–3) i ocena leave-one-station-out:
+    MAE godzinowe radaru surowego i po korekcie współczynnikiem z pozostałych posterunków. pairs: station, g, r."""
+    n, ns = len(pairs), int(pairs.station.nunique()) if len(pairs) else 0
+    if n < CAL_MIN_PAIRS or ns < CAL_MIN_STATIONS or pairs.r.sum() <= 0:
+        return {"factor": 1.0, "pairs": n, "stations": ns, "calibrated": False}
+    f = float(np.clip(pairs.g.sum() / pairs.r.sum(), 0.2, 3.0))
+    tot_g, tot_r = pairs.g.sum(), pairs.r.sum()
+    sg, sr = pairs.groupby("station").g.sum(), pairs.groupby("station").r.sum()
+    loo = ((tot_g - sg) / (tot_r - sr).where(lambda x: x > 0)).clip(0.2, 3.0).fillna(1.0)
+    after = (pairs.r * pairs.station.map(loo) - pairs.g).abs().mean()
+    return {"factor": round(f, 3), "pairs": n, "stations": ns, "calibrated": True, "method": "godzinowe (telemetria IMGW)",
+            "mae_before": round(float((pairs.r - pairs.g).abs().mean()), 2), "mae_after": round(float(after), 2)}
+
+
+def hourly_pairs(hours: int = CAL_HOURS) -> pd.DataFrame:
+    """Pary godzinowe posterunek telemetryczny × komórka r6 z radaru. Brak komórki w radar_accum przy działającym
+    radarze (godzina z jakimkolwiek echem) = 0 mm. Zostają pary „mokre” (≥ 0,5 mm po którejkolwiek stronie)."""
+    from . import telemetry
+    g = telemetry.hourly(hours)
+    if g.empty:
+        return pd.DataFrame(columns=["station", "hour", "g", "r"])
+    ra = db.query_df("SELECT h3, hour, mm FROM radar_accum WHERE hour >= date_trunc('hour', now()) - %s::interval",
+                     (f"{hours} hours",))
+    if ra.empty:
+        return pd.DataFrame(columns=["station", "hour", "g", "r"])
+    on = set(ra.hour)
+    g = g[g.hour.isin(on)]
+    pr = g.merge(ra, on=["h3", "hour"], how="left", suffixes=("", "_r"))
+    pr = pr.rename(columns={"mm": "g", "mm_r": "r"}).fillna({"r": 0.0})
+    return pr[(pr.g >= CAL_WET_MM) | (pr.r >= CAL_WET_MM)][["station", "hour", "g", "r"]]
+
+
+def _daily_calibration() -> dict:
+    """Zapas: pary posterunek-doba (sieć opadowa IMGW, paczki z opóźnieniem ~2–3 mies.) × radar_daily."""
     try:
         rd = db.query_df("SELECT h3, date, mm FROM radar_daily WHERE mm >= 1")
         if rd.empty:
@@ -188,20 +226,68 @@ def calibration() -> dict:
         pr = od.merge(st[["station", "h3"]], on="station").merge(rd, on=["h3", "date"])
     except Exception:  # noqa: BLE001 — brak tabel
         return {"factor": 1.0, "pairs": 0, "calibrated": False}
-    n = len(pr)
-    if n < CAL_MIN_PAIRS:
-        return {"factor": 1.0, "pairs": n, "calibrated": False}
-    return {"factor": round(float(np.clip(pr.precip.median() / pr.mm.median(), 0.2, 3.0)), 3), "pairs": n, "calibrated": True}
+    out = mfb(pr.rename(columns={"precip": "g", "mm": "r"})[["station", "g", "r"]])
+    if out["calibrated"]:
+        out["method"] = "dobowe (sieć opadowa IMGW)"
+    return out
 
 
-def sums(hours: int = 24) -> pd.DataFrame:
-    """Suma opadu z radaru z ostatnich `hours` godzin w komórkach r6 (po kalibracji)."""
+_CAL: dict = {}
+
+
+def calibration() -> dict:
+    """Współczynnik radar → posterunki: godzinowo z telemetrii IMGW (72 h), a gdy za mało par — dobowo z sieci opadowej.
+    Do CAL_MIN_PAIRS par / CAL_MIN_STATIONS posterunków — współczynnik 1 i flaga „niekalibrowany”. Pamięć 10 min."""
+    now = datetime.now(timezone.utc)
+    if _CAL and (now - _CAL["at"]).total_seconds() < 600:
+        return _CAL["v"]
+    try:
+        out = mfb(hourly_pairs())
+    except Exception:  # noqa: BLE001
+        out = {"factor": 1.0, "pairs": 0, "stations": 0, "calibrated": False}
+    if not out["calibrated"]:
+        d = _daily_calibration()
+        if d["calibrated"]:
+            out = d
+    _CAL.update(at=now, v=out)
+    return out
+
+
+def merge_gauges(df: pd.DataFrame, gauges: pd.DataFrame) -> pd.DataFrame:
+    """Prosta korekta resztowa („conditional merging”): w komórce posterunku i jej sąsiadach pole radaru przesuwa się
+    o średnią ważoną różnicę posterunek − radar (wagi 1 / 0,5); wynik ≥ 0. df: h3, mm (po kalibracji); gauges: h3, mm."""
+    if gauges is None or gauges.empty:
+        return df
+    base = dict(zip(df.h3, df.mm))
+    num: dict = {}
+    den: dict = {}
+    for g in gauges.itertuples():
+        res = float(g.mm) - base.get(g.h3, 0.0)
+        for k, w in MERGE_W.items():
+            for c in (h3.grid_ring(g.h3, k) if k else [g.h3]):
+                num[c] = num.get(c, 0.0) + w * res
+                den[c] = den.get(c, 0.0) + w
+    cells = set(base) | set(num)
+    out = pd.DataFrame({"h3": list(cells)})
+    out["mm"] = [max(0.0, base.get(c, 0.0) + (num[c] / den[c] if c in num else 0.0)) for c in out.h3]
+    out["merged"] = out.h3.isin(num)
+    return out
+
+
+def sums(hours: int = 24, merge: bool = True) -> pd.DataFrame:
+    """Opad obserwowany z ostatnich `hours` godzin w komórkach r6: radar × współczynnik kalibracji, przy posterunkach
+    telemetrycznych skorygowany ich pomiarem. attrs: calibration, gauges (posterunki z kompletem ≥ 80% godzin)."""
+    from . import telemetry
     cal = calibration()
     df = db.query_df("""SELECT h3, sum(mm) mm, sum(frames) frames FROM radar_accum
                         WHERE hour >= date_trunc('hour', now()) - %s::interval GROUP BY 1""", (f"{hours - 1} hours",))
     if not df.empty:
         df["mm"] = df.mm * cal["factor"]
+    gauges = telemetry.gauge_sums(hours) if merge else pd.DataFrame()
+    if merge and not gauges.empty and not df.empty:
+        df = merge_gauges(df[["h3", "mm"]], gauges)
     df.attrs["calibration"] = cal
+    df.attrs["gauges"] = gauges
     return df
 
 

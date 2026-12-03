@@ -148,7 +148,8 @@ def export_delta(ex: "Exporter") -> None:
     ex.save("/api/delta/impact")
     ex.save("/api/delta/observed")
     ex.save("/api/delta/radar")
-    ex.save("/api/delta/radar/accum?hours=24")          # opad z radaru (24 h) — migawka stanu z chwili eksportu
+    for hrs in (1, 3, 6, 24):                           # opad obserwowany — migawka stanu z chwili eksportu
+        ex.save(f"/api/delta/radar/accum?hours={hrs}")
     ex.save("/api/auth/audit")                          # dziennik zmian: przykładowe wpisy kont demo (bez adresów IP)
     issues = ex.save("/api/delta/issues") or []
     for d0 in sorted({i["d0"] for i in issues}):

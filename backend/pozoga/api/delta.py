@@ -91,7 +91,7 @@ def quality():
     fire = db.query_rows("SELECT * FROM delta_fire_reliability ORDER BY risk_class")
     skill = db.query_rows("SELECT * FROM delta_skill_monthly ORDER BY month DESC, hazard, lead, level")
     return {"calibration": cal, "fire": fire, "skill": skill, "calibrated": engine.CALIBRATED,
-            "impact": _impact_summary(), "ensemble": _ensemble_info(), "gfm": _gfm_validation(),
+            "impact": _impact_summary(), "ensemble": _ensemble_info(), "gfm": _gfm_validation(), "rain_obs": _rain_obs_info(),
             "thresholds": {"gust_max": engine.GUST, "precip": engine.PRECIP, "snow": engine.SNOW},
             "expert": {"gust_max": engine.GUST_DEFAULT, "precip": engine.PRECIP_DEFAULT, "snow": engine.SNOW_DEFAULT}}
 
@@ -102,6 +102,23 @@ def _impact_summary() -> dict:
     return {"p_level": m.get("p_level"), "hazards": {
         h: {k: v[k] for k in ("adopted", "label", "variable", "eval", "eval_synop", "gauge", "period", "importance", "deciles") if k in v}
         for h, v in m.get("hazards", {}).items()}}
+
+
+def _rain_obs_info() -> dict | None:
+    """Opad obserwowany: kalibracja radaru do posterunków telemetrycznych, aktywne posterunki, progi doby 0."""
+    from ..delta import observed
+    from ..ingest import radar as rd
+    from ..ingest import telemetry
+    try:
+        db.execute(telemetry.DDL)
+        st = db.query_rows("""SELECT count(DISTINCT station) n, max(ts) t, min(ts) t0 FROM tele_obs
+                              WHERE ts >= now() - interval '24 hours'""")[0]
+        days = db.query_rows("SELECT count(DISTINCT date) n FROM tele_daily")[0]["n"]
+    except Exception:  # noqa: BLE001
+        return None
+    return {"calibration": rd.calibration(), "stations_24h": st["n"], "last": st["t"].isoformat() if st["t"] else None,
+            "since": st["t0"].isoformat() if st["t0"] else None, "days_collected": days,
+            "thresholds": {str(k): v for k, v in observed.RAIN.items()}}
 
 
 def _ensemble_info() -> dict | None:
@@ -197,19 +214,35 @@ def cell(h3: str, scenario: str | None = None):
             "radar24": _cell_radar(h3) if not s else None}
 
 
+_OBS: dict = {}
+
+
+def _obs_field(hours: int) -> dict:
+    """Pole opadu obserwowanego {h3: mm} z pamięcią 120 s (szczegóły komórek i eksport demo pytają wielokrotnie)."""
+    import time
+    from ..ingest import radar as rd
+    hit = _OBS.get(hours)
+    if hit and time.monotonic() - hit[0] < 120:
+        return hit[1]
+    df = rd.sums(hours)
+    v = {} if df.empty else dict(zip(df.h3, df.mm.astype(float)))
+    _OBS[hours] = (time.monotonic(), v)
+    return v
+
+
 def _cell_radar(h3: str) -> dict | None:
-    """Opad z radaru w komórce z ostatnich 24 h (po kalibracji) — obserwacja doby bieżącej."""
+    """Opad obserwowany w komórce: 1 / 3 / 24 h (radar po kalibracji; przy posterunku — skorygowany pomiarem)."""
     from ..ingest import radar as rd
     try:
-        r = db.query_rows("""SELECT sum(mm) mm, min(hour) a, max(hour) b FROM radar_accum
-                             WHERE h3 = %s AND hour >= date_trunc('hour', now()) - interval '23 hours'""", (h3,))[0]
-    except Exception:  # noqa: BLE001 — brak tabeli
-        return None
-    if r["mm"] is None:
+        out = {}
+        for hrs in (1, 3, 24):
+            out[f"h{hrs}"] = round(_obs_field(hrs).get(h3, 0.0), 1)
+        if not any(out.values()) and not db.query_rows("SELECT 1 FROM radar_accum WHERE h3 = %s LIMIT 1", (h3,)):
+            return None
+    except Exception:  # noqa: BLE001 — brak tabel
         return None
     cal = rd.calibration()
-    return {"mm": round(float(r["mm"]) * cal["factor"], 1), "calibrated": cal["calibrated"],
-            "from": r["a"].isoformat(), "to": r["b"].isoformat()}
+    return {**out, "mm": out["h24"], "calibrated": cal["calibrated"]}
 
 
 def _cell_infra(h3: str) -> dict:
@@ -428,18 +461,27 @@ def radar():
 
 @router.get("/radar/accum")
 def radar_accum(hours: int = 24):
-    """Suma opadu z radaru (CMAX, Z–R, kalibracja do posterunków IMGW) z ostatnich `hours` godzin na komórkach r6."""
+    """Opad obserwowany z ostatnich `hours` godzin (1 / 3 / 6 / 24): radar CMAX (Z–R) × współczynnik kalibracji do
+    posterunków telemetrycznych IMGW, przy posterunkach skorygowany ich pomiarem; do tego punkty posterunków."""
     from ..ingest import radar as rd
+    from ..ingest import telemetry
     hours = max(1, min(hours, 72))
     db.execute(rd.DDL)
+    db.execute(telemetry.DDL)
     df = rd.sums(hours)
     cal = df.attrs.get("calibration", {})
+    gauges = df.attrs.get("gauges")
     span = db.query_rows("""SELECT min(hour) a, max(hour) b, count(DISTINCT hour) n FROM radar_accum
                             WHERE hour >= date_trunc('hour', now()) - %s::interval""", (f"{hours - 1} hours",))[0]
     cells = [] if df.empty else [{"h3": r.h3, "mm": round(float(r.mm), 1)} for r in df[df.mm >= 0.5].itertuples()]
+    g = [] if gauges is None or gauges.empty else [
+        {"id": r.station, "name": r.name, "lat": round(float(r.lat), 4), "lon": round(float(r.lon), 4),
+         "mm": round(float(r.mm), 1)} for r in gauges.itertuples()]
+    last = telemetry.latest()
     return {"hours": hours, "from": span["a"].isoformat() if span["a"] else None,
             "to": span["b"].isoformat() if span["b"] else None, "hours_covered": span["n"] or 0,
-            "calibration": cal, "max_mm": max((c["mm"] for c in cells), default=0), "cells": cells}
+            "calibration": cal, "max_mm": max((c["mm"] for c in cells), default=0), "cells": cells, "gauges": g,
+            "telemetry_at": last.isoformat() if last else None}
 
 
 @router.get("/nowcast")

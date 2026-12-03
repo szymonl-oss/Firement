@@ -303,6 +303,12 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
             elif p and (r.lc_wet > 0.02 or r.lc_urban > 0.1):
                 add(r.h3, r.k, "flood", p, why + " (podtopienia lokalne)", pp)
 
+    # doba 0 z obserwacji (radar skalibrowany do posterunków, porywy zmierzone) — tylko stan rzeczywisty, wydanie na dziś
+    if scenario is None and d0 == date.today():
+        from . import observed
+        for h, hzd, lv, why in observed.signals(cells, GUST):
+            add(h, 0, hzd, lv, why)
+
     # model skutków (interwencje PSP): poziom regionu stacji z rozkładu spodziewanych interwencji (zespół lub prognoza)
     imp_rows = []
     for hzd in sorted(model_hz):

@@ -148,3 +148,31 @@ export function GfmCard({ q }: { q: any }) {
     </div>
   );
 }
+
+/** Opad obserwowany: radar skalibrowany na bieżąco do posterunków telemetrycznych IMGW i progi doby 0. */
+export function RainObsCard({ q }: { q: any }) {
+  const r = q.rain_obs;
+  if (!r) return null;
+  const c = r.calibration || {};
+  const th = r.thresholds || {};
+  return (
+    <div className="card">
+      <h3>Opad obserwowany (radar + posterunki)</h3>
+      <p className="muted small">Radar IMGW (klatki CMAX co 5 min, Z = 200 R^1,6) sumowany na komórkach siatki i przeliczany współczynnikiem
+        z par godzinowych z automatycznymi posterunkami telemetrycznymi IMGW (Σ posterunki / Σ radar z 72 h, pary z ≥ 0,5 mm).
+        Przy posterunku pole jest dodatkowo korygowane jego pomiarem. Posterunki odpytywane są co 10 min — API podaje tylko bieżący pomiar.</p>
+      <table className="table small"><tbody>
+        <tr><td>kalibracja</td><td>{c.calibrated
+          ? <><b>×{n2(c.factor)}</b> · {fmt(c.pairs)} par z {fmt(c.stations)} posterunków ({c.method})</>
+          : <>niekalibrowany — {fmt(c.pairs || 0)} mokrych par (potrzeba ≥ 30 z ≥ 10 posterunków; pojawią się przy pierwszym większym opadzie)</>}</td></tr>
+        {c.mae_before != null && <tr><td>błąd godzinowy (leave-one-out)</td><td>{n2(c.mae_before)} mm surowy radar → <b>{n2(c.mae_after)} mm</b> po kalibracji</td></tr>}
+        <tr><td>posterunki aktywne (24 h)</td><td>{fmt(r.stations_24h)}{r.last ? ` · ostatni pomiar ${new Date(r.last).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" })}` : ""}</td></tr>
+        <tr><td>szereg telemetrii</td><td>{fmt(r.days_collected)} {r.days_collected === 1 ? "doba" : "dób"} (zbierany od XII 2026)</td></tr>
+      </tbody></table>
+      <p className="muted small">Doba 0: opad obserwowany ≥ kryteriów ostrzeżeń IMGW (24 h: {(th["24"] || []).join(" / ")} mm; 12 h: {(th["12"] || []).join(" / ")} mm)
+        lub opadów nawalnych (1 h: {(th["1"] || []).join(" / ")} mm; 3 h: {(th["3"] || []).join(" / ")} mm) daje poziom umiarkowany / wysoki / bardzo wysoki
+        w komórkach z zabudową, wodą lub strefą ISOK; poryw zmierzony — progi jak w prognozie. Progi są eksperckie: skuteczności nie da się
+        sprawdzić na interwencjach PSP, bo radar i telemetria IMGW nie mają publicznego archiwum — ocena od XII 2026.</p>
+    </div>
+  );
+}

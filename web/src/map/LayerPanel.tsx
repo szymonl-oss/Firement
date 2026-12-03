@@ -1,5 +1,5 @@
 import { OBS_RGB } from "./layers/observed";
-import { RAIN_BINS, RAIN_COLORS } from "./layers/radar24";
+import { RAIN_BINS_H, RAIN_COLORS, RAIN_HOURS } from "./layers/radar24";
 import React, { useState } from "react";
 import { fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES, PROB_BINS, PROB_COLORS } from "../api";
 import { SECTOR_COLOR, type Kind } from "../Infra";
@@ -10,12 +10,13 @@ import { GROUPS, BOUNDS } from "./catalog";
 /** Lewa szuflada mapy: warstwy w grupach (z opisem źródła), filtr zagrożenia, okno pożarów, infrastruktura wg sektorów,
  *  granice i legenda tylko dla włączonych warstw. */
 export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHazard, summary, windowDays, setWindowDays, infra, onlyQ1, setOnlyQ1,
-  onlyHot, setOnlyHot, onClose }: {
+  onlyHot, setOnlyHot, onClose, rainH = 24, setRainH }: {
   on: Set<string>; toggle: (ids: string[], v: boolean) => void; setBounds: (b: string) => void; reset: () => void;
   hazard: string; setHazard: (h: string) => void; summary: any; windowDays: number; setWindowDays: (n: number) => void;
   infra: { kinds: Kind[]; sectors: string[]; source?: string } | null; onlyQ1: boolean; setOnlyQ1: (v: boolean) => void;
-  onlyHot: boolean; setOnlyHot: (v: boolean) => void; onClose: () => void;
+  onlyHot: boolean; setOnlyHot: (v: boolean) => void; onClose: () => void; rainH?: number; setRainH?: (h: number) => void;
 }) {
+  const rainBins = RAIN_BINS_H[rainH] || RAIN_BINS_H[24];
   const [openSector, setOpenSector] = useState<string | null>(null);
   const boundsOn = [...on].find((x) => x.startsWith("bounds:"))?.slice(7) ?? "none";
   const infraOn = [...on].some((x) => x.startsWith("infra:"));
@@ -51,7 +52,17 @@ export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHa
             </div>
           )}
           {g.id === "water" && on.has("observed") && <p className="small muted">Heksy: komórki z zalewem w oknie obserwacji (~4 dni). Od przybliżenia 9 — piksele radarowe GFM. Radar widzi wodę przez chmury, ale nie w gęstej zabudowie i lesie; mokry śnieg i zamarznięta gleba dają fałszywe sygnały — silnik podnosi poziom tylko z potwierdzeniem wodowskazem lub ostrzeżeniem.</p>}
-          {g.id === "water" && on.has("radar24") && <p className="small muted">Suma z kompozytu CMAX (Z = 200 R^1,6). Radar nie był w treningu modelu podtopień (brak publicznego archiwum) — model uczy się na posterunkach opadowych IMGW; radar zastępuje je w dobie bieżącej. Do zebrania ≥ 30 par z posterunkami — „niekalibrowany”.</p>}
+          {g.id === "water" && on.has("radar24") && (
+            <div className="lp-sub">
+              <span className="small muted">okno opadu:</span>
+              <div className="seg rain-hours">
+                {RAIN_HOURS.map((h) => <button key={h} className={rainH === h ? "on" : ""} onClick={() => setRainH?.(h)}>{h} h</button>)}
+              </div>
+              <p className="small muted">Radar (Z = 200 R^1,6) przeliczony współczynnikiem z par godzinowych z posterunkami telemetrycznymi IMGW (72 h),
+                przy posterunkach skorygowany ich pomiarem; punkty — posterunki z sumą. W dobie bieżącej opad ≥ kryteriów IMGW
+                podnosi poziom podtopień w komórkach z zabudową, wodą lub strefą ISOK.</p>
+            </div>
+          )}
           {g.id === "water" && on.has("isok") && <p className="small muted">Heksy: komórki ze strefą Q 1%. Od przybliżenia 12 — obrysy z WMS Wód Polskich (zielony Q 10%, pomarańczowy Q 1%, czerwony Q 0,2%).</p>}
           {g.id === "fires" && (on.has("incidents") || on.has("hotspots")) && (
             <div className="lp-sub">
@@ -130,9 +141,10 @@ export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHa
           )}
           {on.has("radar24") && (
             <>
-              <div className="eyebrow" style={{ marginTop: 8 }}>opad z radaru, 24 h</div>
+              <div className="eyebrow" style={{ marginTop: 8 }}>opad obserwowany, {rainH} h</div>
               {RAIN_COLORS.map((c, i) => [c, i] as const).reverse().map(([c, i]) => <div key={c} className="lg"><i style={{ background: c }} />
-                {i === RAIN_BINS.length - 1 ? `≥ ${RAIN_BINS[i]} mm` : `${RAIN_BINS[i]}–${RAIN_BINS[i + 1]} mm`}</div>)}
+                {i === rainBins.length - 1 ? `≥ ${fmt(rainBins[i])} mm` : `${fmt(rainBins[i])}–${fmt(rainBins[i + 1])} mm`}</div>)}
+              <div className="lg"><i style={{ background: RAIN_COLORS[2], borderRadius: 8, boxShadow: "0 0 0 1.5px #f5f6f8" }} />posterunek (pomiar)</div>
             </>
           )}
           {on.has("observed") && (
