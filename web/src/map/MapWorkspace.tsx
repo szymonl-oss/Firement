@@ -65,6 +65,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const scope = areaId !== "pl" && !whole ? areaId : undefined;
   const boundsLevel = [...on].find((x) => x.startsWith("bounds:"))?.slice(7) ?? "none";
 
+  const plural = (n: number, one: string, few: string, many: string) =>
+  n === 1 ? one : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? few : many;
+
   // ------------------------------------------------------------------ dane
   const hz = useHazardData(on, time, scenario, ready, { summary: true, warn: true });
   const fires = useFireData(on, time, windowDays, sel, boundsLevel);
@@ -182,21 +185,25 @@ export default function MapWorkspace({ ext }: { ext: External }) {
 
   const underL = useMemo(() => buildFiresUnder(fires, { on, boundsLevel, tip, pick }), [fires.bounds, fires.risk, on, boundsLevel]);
   const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: false, zoom, recs: shownRecs, selRec, tip, pick, minLevel }),
-    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, zoom >= 12, zoom >= 8, selRec, minLevel]);
+    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, zoom >= 12, zoom >= 8, zoom >= 7, selRec, minLevel]);
   // umiarkowane ukryte progiem ≥ wysokie: ile komórek i których zjawisk — jedna linijka zamiast zamalowanej mapy
   const hiddenModerate = useMemo(() => {
-    if (minLevel < 3 || !on.has("hz") || !time.delta) return null;
+    if (minLevel < 3 || !time.delta) return null;
     const by: Record<string, number> = {};
     let n = 0;
-    for (const c of hz.cells) {
+    if (on.has("hz")) for (const c of hz.cells) {
       const l = hazard === "all" ? c.mx : (c.lv?.[hazard] ?? 0);
       if (l !== 2) continue;
       n++;
       for (const [h, v] of Object.entries(c.lv || {})) if (v === 2 && (hazard === "all" || h === hazard)) by[h] = (by[h] || 0) + 1;
     }
-    if (!n) return null;
-    return { n, hz: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([h]) => HZ_SHORT[h] || h) };
-  }, [hz.cells, hazard, minLevel, on, time.delta]);
+    const recs = on.has("recs") ? shownRecs.filter((r) => r.level === 2).length : 0;
+    const warn = on.has("warn") ? (hz.warn?.areas?.features || []).filter((f: any) => f.properties.level === 2).length : 0;
+    if (!n && !recs && !warn) return null;
+    const parts = [n ? `${fmt(n)} ${n === 1 ? "komórka" : "komórek"}` : null, recs ? `${recs} ${plural(recs, "zadanie", "zadania", "zadań")}` : null,
+      warn ? `ostrzeżenia 1. stopnia w ${warn} ${warn === 1 ? "powiecie" : "powiatach"}` : null].filter(Boolean).join(", ");
+    return { parts, hz: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([h]) => HZ_SHORT[h] || h) };
+  }, [hz.cells, hz.warn, shownRecs, hazard, minLevel, on, time.delta]);
   const infraL = useInfraLayers({ on, kinds, data: infraData, onlyQ1, onlyHot, hotIds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick });
   const fireL = useMemo(() => buildFires(fires, { on, selection: sel, scenario: spread, burned, tip, pick }),
     [fires.incidents, fires.hotspots, fires.staticSrc, fires.weather, fires.hull, on, sel, spread, burned]);
@@ -204,7 +211,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     [forces.units, forces.points, forces.stations, on, zoom >= 8, zoom < 7, zoom < 9, sel]);
   const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
     [on, hot, kinds, zoom < 6.5, zoom >= 10, sel]);
-  const recL = useMemo(() => buildRecs({ on, recs: shownRecs, selRec, tip, pick }), [on, shownRecs, selRec]);
+  const zoomTo = useCallback((lat: number, lon: number, z: number) => setFocus({ lat, lon, zoom: z }), []);
+  const listAll = useCallback(() => { setPanel("recs"); setRightOpen(true); }, []);
+  const zq = Math.round(zoom * 2);
+  const recL = useMemo(() => buildRecs({ on, recs: shownRecs, selRec, tip, pick, minLevel, zoom: zq / 2, zoomTo, listAll }),
+    [on, shownRecs, selRec, minLevel, zq]);
   const radar = useRadar(on.has("radar"), !mode);
   const radarL = useMemo(() => buildRadar(radar, { on: on.has("radar") && !mode, tip }), [radar, on, mode]);
   // zalew z satelity: stan rzeczywisty — ostatnia obserwacja; odtworzenie — do dnia wydania; dzień historyczny — do tego dnia;
@@ -254,7 +265,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
           <div className="map-notes">
           {hiddenModerate && <div className="map-note map-banner small">
-            <span>Poziom umiarkowany ({hiddenModerate.hz.join(", ")}): {fmt(hiddenModerate.n)} {hiddenModerate.n === 1 ? "komórka" : "komórek"} — ukryte, by było widać wysokie.</span>
+            <span>Poziom umiarkowany{hiddenModerate.hz.length ? ` (${hiddenModerate.hz.join(", ")})` : ""}: {hiddenModerate.parts} — ukryte, by było widać wysokie.</span>
             <button className="link" onClick={() => setMinLevel(2)}>Pokaż</button></div>}
           {on.has("radar") && !mode && radar?.ts && time.kind !== "hist" && <div className="map-note small" title={radar.stale ? "Skan starszy niż 30 min (opóźnienie danych IMGW) — nie zasila prognozy na najbliższe godziny." : undefined}>
             Radar {hhmm(radar.ts)}: {radar.cells.length

@@ -930,3 +930,4 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .map-note.map-banner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-note.map-banner .link { padding: 0; flex-shrink: 0; font-weight: 600; }
 .chip-ico { display: inline-flex; align-items: center; gap: 3px; } .ev-icon { display: inline-flex; color: var(--text-tertiary); }
+.map-note.map-banner span { white-space: normal; overflow: visible; }

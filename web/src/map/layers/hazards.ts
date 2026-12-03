@@ -7,7 +7,7 @@ import { latLngToCell } from "h3-js";
 import { get, fmt, hexToRgb, LEVEL_ALPHA, PROB_COLORS, probBin } from "../../api";
 
 import { LEVEL_NAMES, levelColor, q } from "../../Delta";
-import { HZ_SHORT } from "../../ui";
+import { HZ_SHORT, shortUnit } from "../../ui";
 import { getTheme, INK } from "../../theme";
 import type { Time } from "../../context";
 import type { Tip, Pick } from "../types";
@@ -97,10 +97,13 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
     L.push(new H3HexagonLayer({ id: "selcells", data: o.selRec.cells.map((h: string) => ({ h3: h })), getHexagon: (c: any) => c.h3,
       filled: false, stroked: true, extruded: false, getLineColor: [...INK[getTheme()], 230], lineWidthMinPixels: 1.5 }));
   }
-  if (on.has("warn") && d.warn?.areas?.features?.length) {
+  // ostrzeżenia: `properties.level` to już poziom Delty (API: engine.warning_level, stopień 1 → umiarkowane), ten sam próg co
+  // siatka; susza (poziom 1) nigdy. Bez obrysów w skali kraju — sąsiednie powiaty zlewają się w jedną plamę zamiast siatki granic.
+  const warnF = (d.warn?.areas?.features || []).filter((f: any) => f.properties.level >= Math.max(2, o.minLevel ?? 2));
+  if (on.has("warn") && warnF.length) {
     L.push(new GeoJsonLayer({
-      id: "warn", data: d.warn.areas, filled: true, stroked: true, pickable: true,
-      getFillColor: (f: any) => levelColor(Math.min(4, f.properties.level + 1), 10), getLineColor: (f: any) => levelColor(Math.min(4, f.properties.level + 1), 170),   // stopień IMGW 1/2/3 → poziom 2/3/4
+      id: "warn", data: { type: "FeatureCollection", features: warnF } as any, filled: true, stroked: o.zoom >= 7, pickable: true,
+      getFillColor: (f: any) => levelColor(f.properties.level, 30), getLineColor: (f: any) => levelColor(f.properties.level, 140),
       lineWidthMinPixels: 1,
       onHover: (i: any) => tip(i.object ? `<b>${i.object.properties.name}</b><br/>${i.object.properties.events.join("<br/>")}` : null, i),
       // klik w obszar ostrzeżenia (pod nim brak heksa ≥ niskie) → komórka siatki pod kursorem
@@ -132,24 +135,61 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
   return L;
 }
 
-/** Rekomendacje na wierzch (nad siłami). */
-export function buildRecs(o: { on: Set<string>; recs: any[]; selRec: any; tip: Tip; pick: Pick }) {
+export type RecGroup = { lat: number; lon: number; top: any; recs: any[]; level: number };
+
+/** Zachłanne grupowanie znaczników zadań bliższych niż `px` pikseli przy danym przybliżeniu (Web Mercator, kafel 512 px).
+ *  Kolejność wejścia = priorytet, więc grupę reprezentuje zadanie o najwyższym priorytecie. */
+export function clusterRecs(recs: any[], zoom: number, px = 26): RecGroup[] {
+  const deg = (px * 360) / (512 * 2 ** zoom);
+  const out: RecGroup[] = [];
+  for (const r of recs) {
+    const k = Math.cos((r.lat * Math.PI) / 180);
+    const g = out.find((g) => Math.hypot((g.lon - r.lon) * k, (g.lat - r.lat) * 1.35) < deg);   // 1,35 ≈ rozciągnięcie Merkatora w PL
+    if (g) { g.recs.push(r); g.level = Math.max(g.level, r.level); }
+    else out.push({ lat: r.lat, lon: r.lon, top: r, recs: [r], level: r.level });
+  }
+  return out;
+}
+
+/** Rekomendacje na wierzch (nad siłami): tylko od progu poziomu (zaznaczona zawsze), bliskie znaczniki zgrupowane. */
+export function buildRecs(o: { on: Set<string>; recs: any[]; selRec: any; tip: Tip; pick: Pick; minLevel?: number; zoom?: number;
+  zoomTo?: (lat: number, lon: number, zoom: number) => void; listAll?: () => void }) {
   if (!o.on.has("recs") || !o.recs.length) return [];
-  const top = o.recs.slice(0, 40);
   const sid = o.selRec?.id;
+  const vis = o.recs.filter((r: any) => r.level >= (o.minLevel ?? 2) || r.id === sid).slice(0, 60);
+  const zoom = o.zoom ?? 6;
+  const groups = clusterRecs(vis, zoom);
+  if (typeof window !== "undefined" && /[?&]debug=1/.test(location.hash)) (window as any).__recGroups = groups.map((g) => ({ lat: g.lat, lon: g.lon, n: g.recs.length, level: g.level }));
+  const isSel = (g: RecGroup) => g.recs.some((r) => r.id === sid);
+  const multi = groups.filter((g) => g.recs.length > 1);
   return [
     new ScatterplotLayer({
-      id: "recs", data: top, getPosition: (r: any) => [r.lon, r.lat], radiusUnits: "pixels", getRadius: 9,
+      id: "recs", data: groups, getPosition: (g: RecGroup) => [g.lon, g.lat], radiusUnits: "pixels", getRadius: (g: RecGroup) => (g.recs.length > 1 ? 11 : 9),
       stroked: true, lineWidthMinPixels: 2, filled: true, pickable: true,
-      getFillColor: (r: any) => (sid === r.id ? [255, 255, 255, 255] : [17, 19, 23, 230]), getLineColor: (r: any) => levelColor(r.level),
+      getFillColor: (g: RecGroup) => (isSel(g) ? [255, 255, 255, 255] : [17, 19, 23, 230]), getLineColor: (g: RecGroup) => levelColor(g.level),
       updateTriggers: { getFillColor: [sid] },
-      onClick: (i: any) => i.object && o.pick({ type: "rec", id: i.object.id }),
-      onHover: (i: any) => o.tip(i.object ? `<b>#${i.object.rank} ${i.object.title}</b><br/>${i.object.area_name}` : null, i),
+      onClick: (i: any) => {
+        const g: RecGroup | undefined = i.object; if (!g) return;
+        if (g.recs.length === 1) o.pick({ type: "rec", id: g.top.id });
+        else if (zoom < 10 && o.zoomTo) o.zoomTo(g.lat, g.lon, Math.min(12, zoom + 2));
+        else { o.pick({ type: "rec", id: g.top.id }); o.listAll?.(); }
+      },
+      onHover: (i: any) => {
+        const g: RecGroup | undefined = i.object;
+        o.tip(!g ? null : g.recs.length === 1 ? `<b>#${g.top.rank} ${g.top.title}</b><br/>${shortUnit(g.top.area_name)}`
+          : `<b>${g.recs.length} zadania w tym miejscu</b><br/>` + g.recs.slice(0, 4).map((r) => `#${r.rank} ${r.title}`).join("<br/>")
+            + (g.recs.length > 4 ? `<br/>… i ${g.recs.length - 4} więcej` : "") + `<br/><span class="muted">kliknij: przybliż</span>`, i);
+      },
     }),
     new TextLayer({
-      id: "recs-t", data: top, getPosition: (r: any) => [r.lon, r.lat], getText: (r: any) => String(r.rank), getSize: 11,
-      getColor: (r: any) => (sid === r.id ? [17, 19, 23, 255] : [239, 239, 239, 255]), fontWeight: 700,
+      id: "recs-t", data: groups, getPosition: (g: RecGroup) => [g.lon, g.lat], getText: (g: RecGroup) => String(g.top.rank), getSize: 11,
+      getColor: (g: RecGroup) => (isSel(g) ? [17, 19, 23, 255] : [239, 239, 239, 255]), fontWeight: 700,
       updateTriggers: { getColor: [sid] }, getTextAnchor: "middle", getAlignmentBaseline: "center",
+    }),
+    new TextLayer({   // „+2”: ile zadań jeszcze w grupie
+      id: "recs-more", data: multi, getPosition: (g: RecGroup) => [g.lon, g.lat], getText: (g: RecGroup) => `+${g.recs.length - 1}`, getSize: 10,
+      getPixelOffset: [14, -11], getColor: [17, 19, 23, 255], background: true, getBackgroundColor: [255, 255, 255, 235],
+      backgroundPadding: [3, 1], fontWeight: 700, getTextAnchor: "start", getAlignmentBaseline: "center",
     }),
   ];
 }

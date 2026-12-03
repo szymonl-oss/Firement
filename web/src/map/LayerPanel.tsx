@@ -138,7 +138,7 @@ export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHa
         </div>
       </section>
 
-      {(showLvl || showRisk || on.has("prob") || on.has("radar24") || on.has("observed") || on.has("incidents") || on.has("hotinfra") || on.has("psp") || on.has("osp")) && (
+      {(showLvl || showRisk || on.has("warn") || on.has("prob") || on.has("radar24") || on.has("observed") || on.has("incidents") || on.has("hotinfra") || on.has("psp") || on.has("osp")) && (
         <section className="lp-group legend-block">
           <h4>Legenda</h4>
           {(showLvl || showRisk) && (
@@ -161,6 +161,13 @@ export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHa
               {RAIN_COLORS.map((c, i) => [c, i] as const).reverse().map(([c, i]) => <div key={c} className="lg"><i style={{ background: c }} />
                 {i === rainBins.length - 1 ? `≥ ${fmt(rainBins[i])} mm` : `${fmt(rainBins[i])}–${fmt(rainBins[i + 1])} mm`}</div>)}
               <div className="lg"><i style={{ background: RAIN_COLORS[2], borderRadius: 8, boxShadow: "0 0 0 1.5px var(--surface-1)" }} />posterunek (pomiar)</div>
+            </>
+          )}
+          {on.has("warn") && (
+            <>
+              <div className="eyebrow" style={{ marginTop: 8 }}>ostrzeżenia IMGW (powiaty)</div>
+              {[[4, "3. stopnia"], [3, "2. stopnia"], [2, "1. stopnia"]].map(([l, t]) => <div key={l} className={`lg${l === 2 && minLevel > 2 ? " muted" : ""}`}>
+                <i style={{ background: RISK_COLORS[l as number], opacity: .55 }} />{t}{l === 2 && minLevel > 2 ? " — ukryte" : ""}</div>)}
             </>
           )}
           {on.has("observed") && (
