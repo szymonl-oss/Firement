@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [".github/workflows/demo-daily.yml"]
+    paths: [".github/workflows/demo-daily.yml", "backend/pyproject.toml"]   # zmiana potoku lub zależności
 
 permissions:
   contents: write

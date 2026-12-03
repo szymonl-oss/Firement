@@ -92,6 +92,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const hotIds = useMemo(() => new Set(hot.map((h) => h.id)), [hot]);
   const [ncMeta, setNcMeta] = useState<any>(null);
   useEffect(() => { get("/api/delta/nowcast/meta").then(setNcMeta).catch(() => setNcMeta(null)); }, []);
+  const [ensInfo, setEnsInfo] = useState<any>(null);   // prognoza zespołowa pobrana? (notka warstwy P)
+  useEffect(() => { get("/api/delta/quality").then((x: any) => setEnsInfo(x?.ensemble ?? null)).catch(() => setEnsInfo(null)); }, []);
   const [alerts, setAlerts] = useState<any[]>([]);
   const [danger, setDanger] = useState<any[]>([]);
   useEffect(() => {
@@ -230,7 +232,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
               ? `${radar.cells.length} ${radar.cells.length === 1 ? "komórka burzowa" : "komórek burzowych"} ≥ 45 dBZ`
               : "brak komórek burzowych ≥ 45 dBZ"}{radar.stale ? " · skan starszy niż 30 min (opóźnienie danych IMGW) — nie zasila nowcastu" : ""}</div>}
           {on.has("prob") && time.delta && hz.cells.length > 0 && !hz.cells.some((c: any) => c.p != null) && <div className="map-note small">
-            Szansa zagrożenia: w tym wydaniu brak prognozy zespołowej{mode ? " (ćwiczenia i odtworzenia liczone deterministycznie)" : " (dzienny limit Open-Meteo)"} — poziomy z prognozy deterministycznej.</div>}
+            {!mode && ensInfo?.members
+              ? `Szansa zagrożenia: prognoza zespołowa ECMWF (${ensInfo.members} członków${ensInfo.run ? `, bieg ${new Date(ensInfo.run).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}) nie daje w tym wydaniu ≥ 10% szans na poziom umiarkowany w żadnej komórce.`
+              : <>Szansa zagrożenia: w tym wydaniu brak prognozy zespołowej{mode ? " (ćwiczenia i odtworzenia liczone deterministycznie)" : " (dzienny limit Open-Meteo)"} — poziomy z prognozy deterministycznej.</>}</div>}
           {on.has("radar24") && !mode && time.kind !== "hist" && rain && <div className="map-note small">
             Opad obserwowany ({rain.hours} h): {rain.from ? `${hhmm(rain.from)} – ${hhmm(rain.to)} · maks. ${fmt(rain.max_mm)} mm` : "brak klatek radaru w oknie"}
             {rain.from && rain.hours_covered < rain.hours ? ` · ${rain.hours_covered} z ${rain.hours} h` : ""} · {calText(rain.calibration)}
