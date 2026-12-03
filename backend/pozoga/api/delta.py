@@ -61,9 +61,17 @@ def hazards(k: int = 0, scenario: str | None = None):
     s = _scn(scenario)
     d = _issued(s) + timedelta(days=k)
     rows = db.query_rows("""SELECT h3, jsonb_object_agg(hazard, level) lv, max(level) mx,
-                                   (array_agg(hazard ORDER BY score DESC))[1] top
+                                   (array_agg(hazard ORDER BY score DESC))[1] top, round(max(prob)::numeric, 2) p,
+                                   jsonb_object_agg(hazard, round(prob::numeric, 2)) FILTER (WHERE prob IS NOT NULL) pr
                             FROM hazard_cell WHERE date = %s AND scenario = %s GROUP BY h3""", (d, s))
-    return [{"h3": r["h3"], "lv": r["lv"], "mx": r["mx"], "top": r["top"]} for r in rows]
+    out = []
+    for r in rows:
+        x = {"h3": r["h3"], "lv": r["lv"], "mx": r["mx"], "top": r["top"]}
+        if r["p"] is not None:
+            x["p"] = float(r["p"])      # P(≥ umiarkowane): prognoza zespołowa / model skutków (maks. i per zagrożenie)
+            x["pr"] = r["pr"]
+        out.append(x)
+    return out
 
 
 @router.get("/issues")
@@ -83,8 +91,74 @@ def quality():
     fire = db.query_rows("SELECT * FROM delta_fire_reliability ORDER BY risk_class")
     skill = db.query_rows("SELECT * FROM delta_skill_monthly ORDER BY month DESC, hazard, lead, level")
     return {"calibration": cal, "fire": fire, "skill": skill, "calibrated": engine.CALIBRATED,
+            "impact": _impact_summary(), "ensemble": _ensemble_info(), "gfm": _gfm_validation(),
             "thresholds": {"gust_max": engine.GUST, "precip": engine.PRECIP, "snow": engine.SNOW},
             "expert": {"gust_max": engine.GUST_DEFAULT, "precip": engine.PRECIP_DEFAULT, "snow": engine.SNOW_DEFAULT}}
+
+
+def _impact_summary() -> dict:
+    from ..delta import impact
+    m = impact.meta()
+    return {"p_level": m.get("p_level"), "hazards": {
+        h: {k: v[k] for k in ("adopted", "label", "variable", "eval", "period", "importance", "deciles") if k in v}
+        for h, v in m.get("hazards", {}).items()}}
+
+
+def _ensemble_info() -> dict | None:
+    from ..ingest import ensemble
+    x = ensemble.info()
+    if x and x.get("fetched_at"):
+        x["fetched_at"] = x["fetched_at"].isoformat()
+    return x
+
+
+def _gfm_validation() -> dict | None:
+    from pathlib import Path
+    p = Path(engine.__file__).with_name("gfm_validation.json")
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+@router.get("/impact")
+def impact_view(scenario: str | None = None):
+    """Model skutków: ocena na 2025 (CSI model vs progi), ważność cech, kalibracja w decylach, spodziewane interwencje
+    komend PSP w bieżącym wydaniu (mediana i zakres 10–90% z członków prognozy zespołowej)."""
+    s = _scn(scenario)
+    try:
+        rows = db.query_rows("""SELECT i.kppsp_id, a.name, i.date, i.hazard, i.n, i.n_lo, i.n_hi, i.p2, i.p3, i.ens
+                                FROM delta_impact i LEFT JOIN admin_unit a ON a.id = i.kppsp_id
+                                WHERE i.scenario = %s AND i.date >= %s ORDER BY i.n DESC LIMIT 400""", (s, _issued(s)))
+    except Exception:  # noqa: BLE001 — tabela jeszcze nie istnieje
+        rows = []
+    for r in rows:
+        r["date"] = r["date"].isoformat()
+        for k in ("n", "n_lo", "n_hi", "p2", "p3"):
+            r[k] = None if r[k] is None or (k in ("p2", "p3") and not r["ens"]) else round(float(r[k]), 2)
+    return {**_impact_summary(), "forecast": rows, "ensemble": _ensemble_info()}
+
+
+@router.get("/observed")
+def observed(date: str | None = None):
+    """Zalew zaobserwowany z satelity (GFM / Sentinel-1): ostatnia obserwacja nie starsza niż 4 dni przed `date`
+    (domyślnie dziś) — komórki r6 z powierzchnią zalewu i budynkami w zalewie."""
+    from datetime import date as _d
+    try:
+        day = _d.fromisoformat(date) if date else _d.today()
+    except ValueError:
+        raise HTTPException(400, "Zła data")
+    try:
+        m = db.query_rows("""SELECT day, window_days, fetched_at, obs_km2, bld_obs, cells FROM gfm_meta
+                             WHERE day BETWEEN %s AND %s AND tiles > 0 ORDER BY day DESC LIMIT 1""", (day - timedelta(days=4), day))
+    except Exception:  # noqa: BLE001
+        m = []
+    if not m:
+        return {"day": None, "cells": []}
+    x = m[0]
+    cells = db.query_rows("SELECT h3, round(obs_km2::numeric, 2) km2, round(bld_obs::numeric) bld FROM gfm_cell WHERE day = %s",
+                          (x["day"],))
+    w = x["window_days"] or 3
+    return {"day": x["day"].isoformat(), "from": (x["day"] - timedelta(days=w - 1)).isoformat(), "window_days": w,
+            "obs_km2": round(float(x["obs_km2"] or 0), 1), "bld_obs": round(float(x["bld_obs"] or 0)),
+            "cells": [{"h3": c["h3"], "km2": float(c["km2"]), "bld": int(c["bld"])} for c in cells]}
 
 
 @router.get("/archive/hazards")
@@ -103,7 +177,7 @@ def archive_hazards(date: str):
 @router.get("/cell/{h3}")
 def cell(h3: str, scenario: str | None = None):
     s = _scn(scenario)
-    rows = db.query_rows("""SELECT date, hazard, level, reasons FROM hazard_cell WHERE h3 = %s AND date >= %s
+    rows = db.query_rows("""SELECT date, hazard, level, reasons, prob FROM hazard_cell WHERE h3 = %s AND date >= %s
                             AND scenario = %s ORDER BY date, level DESC""", (h3, _issued(s), s))
     g = db.query_rows("""SELECT g.h3, g.t_psp, g.t_osp, g.n_psp_20, g.hydrants, g.buildings, g.lc_forest,
                                 g.bld_q10, g.bld_q1, g.bld_q02, g.flood_q1_km2,

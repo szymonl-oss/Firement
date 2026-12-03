@@ -1,0 +1,335 @@
+{
+ "hazards": {
+  "wind": {
+   "adopted": true,
+   "label": "silne wiatry",
+   "variable": "gust_max",
+   "n_iter": 666,
+   "thr": {
+    "2": 1.6584466980012524,
+    "3": 6.360420289222421
+   },
+   "eval": [
+    {
+     "level": 2,
+     "events": 810,
+     "csi_model": 0.27724358974358976,
+     "pod_model": 0.4271604938271605,
+     "far_model": 0.5586734693877551,
+     "thr_model": 1.6584466980012524,
+     "csi_base": 0.23324851569126379,
+     "pod_base": 0.37012113055181695,
+     "far_base": 0.6132208157524613,
+     "thr_base": 61.20000076293945
+    },
+    {
+     "level": 3,
+     "events": 113,
+     "csi_model": 0.16,
+     "pod_model": 0.24778761061946902,
+     "far_model": 0.6888888888888889,
+     "thr_model": 6.360420289222421,
+     "csi_base": 0.10493827160493827,
+     "pod_base": 0.1559633027522936,
+     "far_base": 0.7571428571428571,
+     "thr_base": 79.19999694824219
+    }
+   ],
+   "period": "strojenie 2021–2024 (prognozy poza próbą, rok po roku), test 2025; 2347 gmin",
+   "importance": {
+    "gust_nb": 0.3363,
+    "gust_max": 0.2435,
+    "doy_cos": 0.0749,
+    "log_pop": 0.0706,
+    "precip3": 0.0539,
+    "doy_sin": 0.051,
+    "precip_nb": 0.0394,
+    "precip": 0.0366,
+    "log_bld": 0.032,
+    "road_km": 0.0138,
+    "urban": 0.0106,
+    "forest": 0.0096,
+    "wet": 0.0086,
+    "q1_share": 0.005,
+    "area_km2": 0.0044,
+    "hv_km": 0.0044,
+    "snow3": 0.0025,
+    "snow": 0.0019,
+    "seveso": 0.001
+   },
+   "deciles": [
+    {
+     "decile": 1,
+     "pred": 0.074,
+     "obs": 0.086
+    },
+    {
+     "decile": 2,
+     "pred": 0.1,
+     "obs": 0.106
+    },
+    {
+     "decile": 3,
+     "pred": 0.117,
+     "obs": 0.11
+    },
+    {
+     "decile": 4,
+     "pred": 0.136,
+     "obs": 0.121
+    },
+    {
+     "decile": 5,
+     "pred": 0.162,
+     "obs": 0.154
+    },
+    {
+     "decile": 6,
+     "pred": 0.2,
+     "obs": 0.181
+    },
+    {
+     "decile": 7,
+     "pred": 0.262,
+     "obs": 0.277
+    },
+    {
+     "decile": 8,
+     "pred": 0.365,
+     "obs": 0.381
+    },
+    {
+     "decile": 9,
+     "pred": 0.593,
+     "obs": 0.659
+    },
+    {
+     "decile": 10,
+     "pred": 2.178,
+     "obs": 2.595
+    }
+   ]
+  },
+  "flood": {
+   "adopted": false,
+   "label": "opady deszczu (podtopienia; wezbrania rzek — wodowskazy i GloFAS)",
+   "variable": "precip",
+   "n_iter": 242,
+   "thr": {
+    "2": 1.2146841757411126,
+    "3": 4.282715158870877
+   },
+   "eval": [
+    {
+     "level": 2,
+     "events": 190,
+     "csi_model": 0.19574468085106383,
+     "pod_model": 0.4842105263157895,
+     "far_model": 0.7526881720430108,
+     "thr_model": 1.2146841757411126,
+     "csi_base": 0.17183098591549295,
+     "pod_base": 0.32275132275132273,
+     "far_base": 0.7312775330396476,
+     "thr_base": 18.799999237060547
+    },
+    {
+     "level": 3,
+     "events": 31,
+     "csi_model": 0.1643835616438356,
+     "pod_model": 0.3870967741935484,
+     "far_model": 0.7777777777777778,
+     "thr_model": 4.282715158870877,
+     "csi_base": 0.21153846153846154,
+     "pod_base": 0.3548387096774194,
+     "far_base": 0.65625,
+     "thr_base": 37.33163507818735
+    }
+   ],
+   "period": "strojenie 2021–2024 (prognozy poza próbą, rok po roku), test 2025; 2347 gmin",
+   "importance": {
+    "precip": 0.4717,
+    "precip3": 0.1078,
+    "urban": 0.1056,
+    "doy_sin": 0.0943,
+    "doy_cos": 0.0856,
+    "precip_nb": 0.0396,
+    "log_pop": 0.0314,
+    "gust_max": 0.0124,
+    "log_bld": 0.0123,
+    "gust_nb": 0.01,
+    "forest": 0.0061,
+    "wet": 0.0059,
+    "q1_share": 0.0058,
+    "road_km": 0.0045,
+    "hv_km": 0.0032,
+    "area_km2": 0.0022,
+    "seveso": 0.001,
+    "snow": 0.0003,
+    "snow3": 0.0002
+   },
+   "deciles": [
+    {
+     "decile": 1,
+     "pred": 0.01,
+     "obs": 0.002
+    },
+    {
+     "decile": 2,
+     "pred": 0.015,
+     "obs": 0.008
+    },
+    {
+     "decile": 3,
+     "pred": 0.019,
+     "obs": 0.003
+    },
+    {
+     "decile": 4,
+     "pred": 0.023,
+     "obs": 0.024
+    },
+    {
+     "decile": 5,
+     "pred": 0.028,
+     "obs": 0.009
+    },
+    {
+     "decile": 6,
+     "pred": 0.037,
+     "obs": 0.007
+    },
+    {
+     "decile": 7,
+     "pred": 0.052,
+     "obs": 0.032
+    },
+    {
+     "decile": 8,
+     "pred": 0.084,
+     "obs": 0.043
+    },
+    {
+     "decile": 9,
+     "pred": 0.17,
+     "obs": 0.093
+    },
+    {
+     "decile": 10,
+     "pred": 1.049,
+     "obs": 0.786
+    }
+   ]
+  },
+  "cold": {
+   "adopted": false,
+   "label": "opady śniegu",
+   "variable": "snow",
+   "n_iter": 413,
+   "thr": {
+    "2": 0.4267363758174366,
+    "3": 1.4548353635819447
+   },
+   "eval": [
+    {
+     "level": 2,
+     "events": 115,
+     "csi_model": 0.235,
+     "pod_model": 0.40869565217391307,
+     "far_model": 0.6439393939393939,
+     "thr_model": 0.4267363758174366,
+     "csi_base": 0.28104575163398693,
+     "pod_base": 0.4387755102040816,
+     "far_base": 0.5612244897959183,
+     "thr_base": 7.0
+    },
+    {
+     "level": 3,
+     "events": 47,
+     "csi_model": 0.14473684210526316,
+     "pod_model": 0.23404255319148937,
+     "far_model": 0.725,
+     "thr_model": 1.4548353635819447,
+     "csi_base": 0.2112676056338028,
+     "pod_base": 0.39473684210526316,
+     "far_base": 0.6875,
+     "thr_base": 10.0
+    }
+   ],
+   "period": "strojenie 2021–2024 (prognozy poza próbą, rok po roku), test 2025; 2347 gmin",
+   "importance": {
+    "snow": 0.4186,
+    "doy_sin": 0.1208,
+    "snow3": 0.1086,
+    "doy_cos": 0.1067,
+    "precip": 0.0607,
+    "log_pop": 0.0552,
+    "precip3": 0.0257,
+    "precip_nb": 0.0243,
+    "gust_max": 0.0181,
+    "gust_nb": 0.0137,
+    "log_bld": 0.0119,
+    "forest": 0.0117,
+    "urban": 0.0066,
+    "road_km": 0.0049,
+    "wet": 0.0037,
+    "q1_share": 0.003,
+    "hv_km": 0.0026,
+    "area_km2": 0.0026,
+    "seveso": 0.0007
+   },
+   "deciles": [
+    {
+     "decile": 1,
+     "pred": 0.0,
+     "obs": 0.0
+    },
+    {
+     "decile": 2,
+     "pred": 0.0,
+     "obs": 0.0
+    },
+    {
+     "decile": 3,
+     "pred": 0.0,
+     "obs": 0.0
+    },
+    {
+     "decile": 4,
+     "pred": 0.0,
+     "obs": 0.0
+    },
+    {
+     "decile": 5,
+     "pred": 0.001,
+     "obs": 0.0
+    },
+    {
+     "decile": 6,
+     "pred": 0.001,
+     "obs": 0.001
+    },
+    {
+     "decile": 7,
+     "pred": 0.003,
+     "obs": 0.006
+    },
+    {
+     "decile": 8,
+     "pred": 0.008,
+     "obs": 0.011
+    },
+    {
+     "decile": 9,
+     "pred": 0.017,
+     "obs": 0.096
+    },
+    {
+     "decile": 10,
+     "pred": 0.377,
+     "obs": 0.886
+    }
+   ]
+  }
+ },
+ "p_level": 0.4
+}

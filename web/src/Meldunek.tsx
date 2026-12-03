@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { get, fmt, RISK_NAMES, people } from "./api";
 import { useApp, modeInfo } from "./context";
 import { q } from "./Delta";
+import { impactText } from "./ui";
 
 /** Meldunek jednym klikiem — strona do druku / PDF dla bieżącego obszaru, trybu i wydania: sytuacja jednym zdaniem,
  *  zagrożenia × dni, ostrzeżenia i wodowskazy, zadania, zagrożona infrastruktura i obiekty wrażliwe, siły, pożary,
@@ -18,6 +19,7 @@ export default function Meldunek({ map, onClose }: { map: string | null; onClose
   const [recs, setRecs] = useState<any[]>([]);
   const [brief, setBrief] = useState<any>(null);
   const [grid, setGrid] = useState<Record<string, number[]> | null>(null);
+  const [prob, setProb] = useState<Record<string, (number | null)[]> | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const m = modeInfo(mode, deltaMeta);
   const scope = areaId !== "pl" ? areaId : undefined;
@@ -31,12 +33,15 @@ export default function Meldunek({ map, onClose }: { map: string | null; onClose
       Promise.all([0, 1, 2, 3].map((k) => get(q("/api/delta/hazards", { k, scenario })).catch(() => []))).then((days) => {
         const own = x.cells ? new Set<string>(x.cells) : null;
         const g: Record<string, number[]> = {};
-        x.hazards.forEach((h: any) => { g[h.hazard] = [1, 1, 1, 1]; });
+        const gp: Record<string, (number | null)[]> = {};
+        x.hazards.forEach((h: any) => { g[h.hazard] = [1, 1, 1, 1]; gp[h.hazard] = [null, null, null, null]; });
         days.forEach((rows: any[], k) => rows.forEach((c) => {
           if (own && !own.has(c.h3)) return;
           for (const [hz, l] of Object.entries(c.lv as Record<string, number>)) if (g[hz]) g[hz][k] = Math.max(g[hz][k], l);
+          for (const [hz, p] of Object.entries((c.pr || {}) as Record<string, number>)) if (gp[hz]) gp[hz][k] = Math.max(gp[hz][k] ?? 0, p);
         }));
         setGrid(g);
+        setProb(gp);
       });
     }).catch((e) => setErr(String(e.message || e)));
     get(q(`/api/area/${areaId}/children`, sq)).then(setKids).catch(() => setKids([]));
@@ -78,9 +83,11 @@ export default function Meldunek({ map, onClose }: { map: string | null; onClose
                 <table className="m-grid"><thead><tr><th>zagrożenie</th>{[0, 1, 2, 3].map((k) => <th key={k}>{addDays(d.issued, k).slice(5)}</th>)}</tr></thead>
                   <tbody>{d.hazards.map((h: any) => (
                     <tr key={h.hazard}><td>{h.name}</td>{(grid?.[h.hazard] || [h.level, null, null, null]).map((l: any, k: number) => (
-                      <td key={k} className={l >= 2 ? `m-l${l}` : ""}>{l == null ? "…" : LV[l]}</td>))}</tr>
+                      <td key={k} className={l >= 2 ? `m-l${l}` : ""}>{l == null ? "…" : LV[l]}
+                        {prob?.[h.hazard]?.[k] != null && <span className="m-p" title="szansa ≥ umiarkowane (prognoza zespołowa / model skutków)"> · {Math.round(prob[h.hazard][k]! * 100)}%</span>}</td>))}</tr>
                   ))}</tbody>
                 </table>
+                {prob && Object.values(prob).some((v) => v.some((p) => p != null)) && <p className="small">Procent — szansa poziomu ≥ umiarkowane (51 scenariuszy prognozy zespołowej ECMWF lub model skutków).</p>}
               </section>
             </div>
             <section>
@@ -94,7 +101,7 @@ export default function Meldunek({ map, onClose }: { map: string | null; onClose
               <h2>Zadania (10 najważniejszych)</h2>
               {!recs.length ? <p>Brak zadań w horyzoncie.</p> : (
                 <table><thead><tr><th>#</th><th>zadanie</th><th>obszar</th><th>ludność</th><th>pierwsze działanie</th><th>status</th></tr></thead><tbody>
-                  {recs.map((r) => <tr key={r.id}><td>{r.rank}</td><td>{r.title}</td><td>{r.area_name}</td><td>{r.people ? people(r.people, false) : "—"}</td><td>{r.actions?.[0]}</td><td>{r.status || "nowa"}</td></tr>)}
+                  {recs.map((r) => <tr key={r.id}><td>{r.rank}</td><td>{r.title}{r.impact ? ` — ${impactText(r.impact)}` : ""}</td><td>{r.area_name}</td><td>{r.people ? people(r.people, false) : "—"}</td><td>{r.actions?.[0]}</td><td>{r.status || "nowa"}</td></tr>)}
                 </tbody></table>
               )}
             </section>

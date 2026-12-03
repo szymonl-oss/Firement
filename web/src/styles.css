@@ -453,6 +453,8 @@ i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; mar
 .map-btn-right { right: 50px; }
 .map-wrap .map-note { bottom: auto; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; }
 .map-wrap:has(.map-btn-left) .map-note { left: 50%; }
+.map-wrap .map-notes { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+.map-wrap .map-notes .map-note { position: static; transform: none; }
 .timebar.timebar-v2 { left: 12px; right: 12px; bottom: 28px; padding: 6px 10px; display: flex; flex-direction: column; gap: 4px; }
 .tb-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tb-row input[type=range] { flex: 1; min-width: 120px; width: auto; }
@@ -524,3 +526,13 @@ i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; mar
 
 .chips.tight { margin: 0; gap: 4px; }
 .chips.tight .chip { font-size: 11px; padding: 1px 7px; }
+
+/* pasek prawdopodobieństwa (P ≥ umiarkowane) */
+.probbar { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.probbar-track { display: inline-block; width: 56px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.probbar-fill { display: block; height: 100%; border-radius: 3px; }
+.probbar-val { font-variant-numeric: tabular-nums; color: var(--text-secondary); font-size: 11px; }
+.rec-prob { margin: 2px 0 2px; }
+.m-p { font-size: 0.85em; opacity: 0.85; }
+.impact-detail { display: grid; grid-template-columns: 1fr auto; gap: 18px; margin-top: 8px; }
+@media (max-width: 760px) { .impact-detail { grid-template-columns: 1fr; } }

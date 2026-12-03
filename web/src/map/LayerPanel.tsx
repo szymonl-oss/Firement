@@ -1,5 +1,6 @@
+import { OBS_RGB } from "./layers/observed";
 import React, { useState } from "react";
-import { fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES } from "../api";
+import { fmt, LC_COLORS, LC_LABELS, RISK_COLORS, RISK_NAMES, PROB_BINS, PROB_COLORS } from "../api";
 import { SECTOR_COLOR, type Kind } from "../Infra";
 import { STATUS_CLASS, STATUS_RGB } from "../Delta";
 import { HZ_ICON } from "../ui";
@@ -48,6 +49,7 @@ export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHa
               ))}
             </div>
           )}
+          {g.id === "water" && on.has("observed") && <p className="small muted">Heksy: komórki z zalewem w oknie obserwacji (~4 dni). Od przybliżenia 9 — piksele radarowe GFM. Radar widzi wodę przez chmury, ale nie w gęstej zabudowie i lesie; mokry śnieg i zamarznięta gleba dają fałszywe sygnały — silnik podnosi poziom tylko z potwierdzeniem wodowskazem lub ostrzeżeniem.</p>}
           {g.id === "water" && on.has("isok") && <p className="small muted">Heksy: komórki ze strefą Q 1%. Od przybliżenia 12 — obrysy z WMS Wód Polskich (zielony Q 10%, pomarańczowy Q 1%, czerwony Q 0,2%).</p>}
           {g.id === "fires" && (on.has("incidents") || on.has("hotspots")) && (
             <div className="lp-sub">
@@ -107,7 +109,7 @@ export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHa
         </div>
       </section>
 
-      {(showLvl || showRisk || on.has("incidents") || on.has("hotinfra") || on.has("psp") || on.has("osp")) && (
+      {(showLvl || showRisk || on.has("prob") || on.has("observed") || on.has("incidents") || on.has("hotinfra") || on.has("psp") || on.has("osp")) && (
         <section className="lp-group legend-block">
           <h4>Legenda</h4>
           {(showLvl || showRisk) && (
@@ -115,6 +117,19 @@ export default function LayerPanel({ on, toggle, setBounds, reset, hazard, setHa
               <div className="eyebrow">{showLvl && showRisk ? "poziom zagrożenia · ryzyko pożaru · FWI" : showLvl ? "poziom zagrożenia" : "ryzyko pożaru · FWI"}</div>
               {[4, 3, 2].map((l) => <div key={l} className="lg"><i style={{ background: RISK_COLORS[l] }} />{RISK_NAMES[l]}</div>)}
               <div className="lg muted"><i style={{ background: "transparent", border: `1px solid ${RISK_COLORS[1]}` }} />niskie — nie zaznaczane na mapie</div>
+            </>
+          )}
+          {on.has("prob") && (
+            <>
+              <div className="eyebrow" style={{ marginTop: 8 }}>szansa zagrożenia ≥ umiarkowane</div>
+              {PROB_COLORS.map((c, i) => [c, i] as const).reverse().map(([c, i]) => <div key={c} className="lg"><i style={{ background: c }} />
+                {i === PROB_BINS.length - 1 ? `≥ ${PROB_BINS[i] * 100}%` : `${PROB_BINS[i] * 100}–${PROB_BINS[i + 1] * 100}%`}</div>)}
+            </>
+          )}
+          {on.has("observed") && (
+            <>
+              <div className="eyebrow" style={{ marginTop: 8 }}>zalew z satelity</div>
+              <div className="lg"><i style={{ background: `rgb(${OBS_RGB.join(",")})` }} />woda ponad stan normalny (Sentinel-1)</div>
             </>
           )}
           {on.has("incidents") && (

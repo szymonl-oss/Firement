@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS } from "./api";
-import { AreaBackLink } from "./ui";
+import { AreaBackLink, ProbBar } from "./ui";
 
 /** Panele Delty (komórka, jednostka, siły, rejestr, dziennik decyzji, ocena odtworzenia, nowcast) — używane przez mapę sytuacyjną. */
 
@@ -49,7 +49,8 @@ export function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: strin
             <div key={day} className="cell-day">
               <div className="eyebrow">{day}</div>
               {hs.map((h: any) => (
-                <div key={h.hazard} className="small"><span className={`chip lvl-chip lvl-${h.level}`}>{HZ_ICON[h.hazard]} {LEVEL_NAMES[h.level]}</span> {h.reasons.join("; ")}</div>
+                <div key={h.hazard} className="small"><span className={`chip lvl-chip lvl-${h.level}`}>{HZ_ICON[h.hazard]} {LEVEL_NAMES[h.level]}</span>
+                  {h.prob != null && <> <ProbBar p={h.prob} /></>} {h.reasons.join("; ")}</div>
               ))}
             </div>
           ))}

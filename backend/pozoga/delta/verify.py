@@ -25,6 +25,8 @@ DDL = """
 CREATE TABLE IF NOT EXISTS delta_skill_monthly (
   month text, hazard text, lead smallint, level smallint, n int, events int, hits int, misses int, false_alarms int,
   pod real, far real, csi real, issues int, PRIMARY KEY (month, hazard, lead, level));
+ALTER TABLE delta_skill_monthly ADD COLUMN IF NOT EXISTS brier real;
+ALTER TABLE delta_skill_monthly ADD COLUMN IF NOT EXISTS brier_ref real;
 """
 OBS = {"wind": [("gust_max", engine.GUST, False)], "heat": [("tmax", engine.TMAX, False)],
        "cold": [("tmin", engine.TMIN, True), ("snow", engine.SNOW, False)], "flood": [("precip", engine.PRECIP, False)]}
@@ -57,6 +59,18 @@ def evaluate(fc: pd.DataFrame, ob: pd.DataFrame, month: str, n_issues: int) -> p
     return pd.DataFrame(rows)
 
 
+def brier(pr: pd.DataFrame, ob: pd.DataFrame) -> pd.DataFrame:
+    """Wynik Briera dla P(≥ umiarkowane) na węzło-dniach (hazard, lead): prognoza zespołowa vs zdarzenie ERA5 ≥ 2.
+    brier_ref — klimatologia (częstość zdarzenia w próbie); brier < brier_ref = prognoza wnosi informację."""
+    m = pr.merge(ob, on=["node_id", "date", "hazard"])
+    rows = []
+    for (hz, lead), g in m.groupby(["hazard", "lead"]):
+        o = (g.o_level >= 2).to_numpy(float)
+        rows.append({"hazard": hz, "lead": int(lead), "level": 2, "brier": float(np.mean((g.prob.to_numpy() - o) ** 2)),
+                     "brier_ref": float(np.mean((o.mean() - o) ** 2))})
+    return pd.DataFrame(rows, columns=["hazard", "lead", "level", "brier", "brier_ref"])
+
+
 def run(month: str | None = None, fetch: bool = True) -> pd.DataFrame:
     db.execute(DDL)
     if month is None:
@@ -85,6 +99,12 @@ def run(month: str | None = None, fetch: bool = True) -> pd.DataFrame:
     ob = observed_levels(obs)
     ob = ob[ob.date.isin(set(fc.date))]
     out = evaluate(fc[fc.node_id.isin(set(obs.node_id))], ob, month, n_issues)
+    pr = archive.probs_to_verify(month)
+    if len(pr):
+        pr = pr[pr.hazard.isin(OBS)].merge(node, on="h3")
+        pr = pr.groupby(["node_id", "date", "day", "hazard"], as_index=False)["prob"].max().rename(columns={"day": "lead"})
+        pr["date"] = pd.to_datetime(pr.date).dt.date
+        out = out.merge(brier(pr, ob), on=["hazard", "lead", "level"], how="left")
     db.execute("DELETE FROM delta_skill_monthly WHERE month = %s", (month,))
     db.upsert_df(out, "delta_skill_monthly", key=["month", "hazard", "lead", "level"])
     log.info("Ocena %s (%d wydań):\n%s", month, n_issues, out[["hazard", "lead", "level", "events", "pod", "far", "csi"]])

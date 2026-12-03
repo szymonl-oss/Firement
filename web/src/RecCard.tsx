@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
 import { get, post, STATIC, fmt, people } from "./api";
-import { HZ_ICON } from "./ui";
+import { HZ_ICON, ProbBar, impactText } from "./ui";
 
 /** Karta rekomendacji Delty (z decyzją i dziennikiem) oraz briefing do druku — wspólne dla Pulpitu i Zagrożeń. */
 
@@ -22,6 +22,10 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
         {r.scope_from && <span className="chip muted-chip" title="rekomendacja wydana dla wyższego szczebla, obejmuje ten obszar">z poziomu: {r.scope_from}</span>}
       </div>
       <div className="rec-title">{r.title}</div>
+      {(r.impact || r.prob != null) && <div className="small rec-prob">
+        {r.impact && <span title="model skutków: interwencje PSP w komendzie w najgorszym dniu (mediana; zakres 10–90% scenariuszy prognozy zespołowej)">{impactText(r.impact)}</span>}
+        {(r.impact?.p2 ?? r.prob) != null && <> <span className="muted">· szansa ≥ umiarkowane</span> <ProbBar p={r.impact?.p2 ?? r.prob} /></>}
+      </div>}
       <div className="small muted">{r.area_name}{r.woj && !r.regional ? ` · ${r.woj}` : ""}{r.people > 0 ? ` · ${people(r.people)}${r.hazard === "flood" ? " w strefie Q 1%" : " w strefie"}` : ""}
         {r.prev_status && <> · <span title="decyzja dla tej samej komendy, zagrożenia i rodzaju w poprzednim wydaniu">poprzednio ({r.prev_status.issued?.slice(5)}): {r.prev_status.status}</span></>}
       </div>

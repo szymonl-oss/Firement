@@ -172,6 +172,63 @@ def flood_exposure(ex: pd.DataFrame) -> pd.Series:
     return np.maximum(ex.bld_q1, 0.2 * ex.buildings)
 
 
+# ------------------------------------------------------------------ prognoza zespołowa
+def _p_level() -> float:
+    import pathlib
+    try:
+        return float(json.loads(pathlib.Path(__file__).with_name("impact.json").read_text()).get("p_level", 0.4))
+    except (OSError, ValueError):
+        return 0.4
+
+
+P_LEVEL = _p_level()                           # P przekroczenia progu, od którego poziom wchodzi do obrazu sytuacji
+P_LOW = 0.1                                    # szansa ≥ umiarkowane poniżej P_LEVEL → poziom „niskie” z adnotacją
+OBS_BLD_4 = 50                                 # budynki w zalewie obserwowanym → poziom bardzo wysoki
+ENS_VARS = {"gust_max": (lambda: GUST, False), "precip": (lambda: PRECIP, False), "snow": (lambda: SNOW, False),
+            "tmax": (lambda: TMAX, False), "tmin": (lambda: TMIN, True)}
+
+
+def ens_probs(ens: pd.DataFrame) -> dict:
+    """(węzeł, dzień) → {zmienna: [P(≥ poziom 1), …, P(≥ poziom 4)]} — udział członków zespołu ponad progiem."""
+    out = {}
+    if ens is None or ens.empty:
+        return out
+    for (nid, d), g in ens.groupby(["node_id", "date"]):
+        dct = {}
+        for v, (th, rev) in ENS_VARS.items():
+            x = g[v].dropna().to_numpy(float)
+            if len(x) >= 10:
+                dct[v] = [float(((x <= t) if rev else (x >= t)).mean()) for t in th()]
+        out[(str(nid), d)] = dct
+    return out
+
+
+def level_of(var: str, x, th: list[float], ep: dict | None, det: str, ens_fmt: str, reverse: bool = False):
+    """(poziom, uzasadnienie, P ≥ umiarkowane). Z zespołem: najwyższy poziom z P ≥ P_LEVEL; szansa na ≥ umiarkowane
+    10–40% → „niskie” z adnotacją. Bez zespołu: próg na wartości prognozy deterministycznej."""
+    if ep and var in ep:
+        P = ep[var]
+        lvl = max([i + 1 for i, p in enumerate(P) if p >= P_LEVEL], default=0)
+        if lvl >= 2 or (lvl == 1 and P[1] < P_LOW):
+            return lvl, ens_fmt.format(t=th[lvl - 1]) + f": P = {P[lvl - 1]:.0%} (ECMWF ENS)", P[1]
+        if P[1] >= P_LOW:
+            return 1, ens_fmt.format(t=th[1]) + f": szansa {P[1]:.0%} (ECMWF ENS)", P[1]
+        return 0, None, P[1]
+    lvl = _lvl(x, th, reverse)
+    return lvl, (det.format(x=x) if lvl else None), None
+
+
+_VALID: dict = {}
+
+
+def valid_cells(cells: pd.DataFrame) -> set:
+    key = id(cells)
+    if key not in _VALID:
+        _VALID.clear()
+        _VALID[key] = set(cells.h3)
+    return _VALID[key]
+
+
 # ------------------------------------------------------------------ indeksy zagrożeń
 def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Zwraca (cells, hz): hz = h3, day (0..3), hazard, level, score, reasons."""
@@ -179,8 +236,9 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
     cells = _cells()
     days = [d0 + timedelta(days=k) for k in range(HORIZON)]
     rec: dict[tuple[str, int, str], tuple[int, list[str]]] = {}
+    prob: dict[tuple[str, int, str], float] = {}      # P(≥ umiarkowane) z prognozy zespołowej / modelu skutków
 
-    def add(h, k, hz, lvl, why):
+    def add(h, k, hz, lvl, why, p=None):
         if lvl <= 0:
             return
         cur = rec.get((h, k, hz))
@@ -188,6 +246,8 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
             rec[(h, k, hz)] = (lvl, [why])
         else:
             rec[(h, k, hz)] = (max(cur[0], lvl), cur[1] + [why] if why not in cur[1] else cur[1])
+        if p is not None:
+            prob[(h, k, hz)] = max(prob.get((h, k, hz), 0.0), float(p))
 
     # pożary — model
     rk = db.query_df("SELECT h3, date, p_fire, risk_class FROM risk_daily WHERE date BETWEEN %s AND %s AND risk_class >= 1",
@@ -205,32 +265,87 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
                             WHERE f.date BETWEEN %s AND %s""", (days[0], days[-1]))
     if scenario and not fc.empty:
         fc = scenario.forecast(fc, d0)
+    # prognoza zespołowa (ECMWF ENS) — tylko stan rzeczywisty; ćwiczenia i odtworzenia działają deterministycznie
+    from ..ingest import ensemble
+    from . import impact
+    ens = ensemble.load(days[0], days[-1]) if scenario is None else pd.DataFrame()
+    eprob = ens_probs(ens)
+    model_hz = set(impact.adopted())
     if not fc.empty:
         fc["k"] = [(d - d0).days for d in fc.date]
         cz = cells.assign(zone_km2=cells.flood_q1_km2.fillna(0) if "flood_q1_km2" in cells else 0.0)
         m = cz[["h3", "power_node", "lc_wet", "lc_urban", "lc_forest", "zone_km2"]].merge(fc, left_on="power_node", right_on="node_id")
         for r in m.itertuples():
-            g = _lvl(r.gust_max, GUST)
-            if g:
-                add(r.h3, r.k, "wind", g, f"porywy wiatru do {r.gust_max:.0f} km/h")
+            ep = eprob.get((str(r.node_id), r.date))
+            if "wind" in model_hz:   # wiatr z modelu skutków (niżej); tu tylko poziom ekstremalny z progu eksperckiego
+                g, why, pg = level_of("gust_max", r.gust_max, GUST, ep, "porywy wiatru do {x:.0f} km/h", "poryw ≥ {t:.0f} km/h")
+                if g >= 4:
+                    add(r.h3, r.k, "wind", 4, why, pg)
+            else:
+                g, why, pg = level_of("gust_max", r.gust_max, GUST, ep, "porywy wiatru do {x:.0f} km/h", "poryw ≥ {t:.0f} km/h")
+                add(r.h3, r.k, "wind", g, why, pg)
             if r.wcode in (95, 96, 99):
                 add(r.h3, r.k, "wind", 3 if r.wcode != 95 else 2, "burze" + (" z gradem" if r.wcode != 95 else ""))
-            t = _lvl(r.tmax, TMAX)
-            if t:
-                add(r.h3, r.k, "heat", t, f"Tmax {r.tmax:.0f} °C")
-            c = _lvl(r.tmin, TMIN, reverse=True)
-            if c:
-                add(r.h3, r.k, "cold", c, f"Tmin {r.tmin:.0f} °C")
-            s = _lvl(r.snow, SNOW)
-            if s:
-                add(r.h3, r.k, "cold", s, f"opad śniegu {r.snow:.0f} cm")
+            t, why, pt = level_of("tmax", r.tmax, TMAX, ep, "Tmax {x:.0f} °C", "Tmax ≥ {t:.0f} °C")
+            add(r.h3, r.k, "heat", t, why, pt)
+            c, why, pc = level_of("tmin", r.tmin, TMIN, ep, "Tmin {x:.0f} °C", "Tmin ≤ {t:.0f} °C", reverse=True)
+            add(r.h3, r.k, "cold", c, why, pc)
+            s, why, ps = level_of("snow", r.snow, SNOW, ep, "opad śniegu {x:.0f} cm", "śnieg ≥ {t:.0f} cm")
+            add(r.h3, r.k, "cold", s, why, ps)
             if r.wcode in FREEZING:
                 add(r.h3, r.k, "cold", 2, "opady marznące (gołoledź)")
-            p = _lvl(r.precip, PRECIP)
+            p, why, pp = level_of("precip", r.precip, PRECIP, ep, "opad {x:.0f} mm/dobę", "opad ≥ {t:.0f} mm/dobę")
             if p and r.zone_km2 >= ZONE_MIN_KM2:
-                add(r.h3, r.k, "flood", p, f"opad {r.precip:.0f} mm/dobę w komórce ze strefą zalewową ISOK")
+                add(r.h3, r.k, "flood", p, why + " w komórce ze strefą zalewową ISOK", pp)
             elif p and (r.lc_wet > 0.02 or r.lc_urban > 0.1):
-                add(r.h3, r.k, "flood", p, f"opad {r.precip:.0f} mm/dobę (podtopienia lokalne)")
+                add(r.h3, r.k, "flood", p, why + " (podtopienia lokalne)", pp)
+
+    # model skutków (interwencje PSP): poziom regionu stacji z rozkładu spodziewanych interwencji (zespół lub prognoza)
+    imp_rows = []
+    for hzd in sorted(model_hz):
+        src = ens if len(ens) else fc
+        if src is None or src.empty:
+            continue
+        try:
+            pred = impact.predict(src[[c for c in ("node_id", "date", "member", "gust_max", "precip", "snow") if c in src]], hzd)
+            reg, kp = impact.levels(pred, hzd)
+        except Exception as e:  # noqa: BLE001 — model niedostępny: zostają progi
+            log.warning("Model skutków %s: %s", hzd, e)
+            continue
+        st_of = dict(zip(pred.teryt6, pred.station))
+        cell_st = {h: st_of.get(g[4:10]) for h, g in zip(cells.h3, cells.gmi_id) if isinstance(g, str)}
+        by_st: dict = {}
+        for h, st in cell_st.items():
+            by_st.setdefault(st, []).append(h)
+        kpd = {(r.kppsp_id, r.date): r for r in kp.itertuples()}
+        kp_of_cell = dict(zip(cells.h3, cells.kppsp_id))
+        lab = impact.HAZARDS[hzd][1].split(" (")[0]
+        for r in kp.itertuples():
+            k = (r.date - d0).days
+            if 0 <= k < HORIZON:
+                imp_rows.append({"kppsp_id": r.kppsp_id, "day": k, "hazard": hzd, "n": float(r.n), "n_lo": float(r.n_lo),
+                                 "n_hi": float(r.n_hi), "p2": 0.0, "p3": 0.0, "ens": bool(len(ens))})
+        pk = {}
+        for r in reg.itertuples():
+            k = (r.date - d0).days
+            if not 0 <= k < HORIZON or (r.level == 0 and r.p2 < P_LOW):
+                continue
+            lvl = int(r.level) or 1
+            for h in by_st.get(r.station, []):
+                kr = kpd.get((kp_of_cell.get(h), r.date))
+                nk = f"~{kr.n:.0f} interwencji ({lab}) w komendzie" + (
+                    f" (zakres {kr.n_lo:.0f}–{kr.n_hi:.0f})" if kr is not None and len(ens) and kr.n_hi > kr.n_lo + 0.5 else "") \
+                    if kr is not None else f"{lab}"
+                if len(ens):    # zespół: rozkład interwencji → prawdopodobieństwo
+                    why = f"model skutków: {nk}; P ≥ umiarkowane {r.p2:.0%}" + (f", ≥ wysokie {r.p3:.0%}" if r.p3 >= 0.05 else "")
+                else:           # prognoza deterministyczna: jedna wartość — bez prawdopodobieństwa
+                    why = f"model skutków: {nk}; {r.rate:.1f} na 100 tys. mieszkańców w obszarze stacji".replace(".", ",", 1)
+                add(h, k, hzd, lvl, why, r.p2 if len(ens) else None)
+                key = (kp_of_cell.get(h), k)
+                pk[key] = (max(pk.get(key, (0, 0))[0], r.p2), max(pk.get(key, (0, 0))[1], r.p3))
+        for row in imp_rows:
+            if row["hazard"] == hzd and (row["kppsp_id"], row["day"]) in pk:
+                row["p2"], row["p3"] = pk[(row["kppsp_id"], row["day"])]
 
     # wodowskazy → komórki wokół wodowskazu. Poziom dnia k: stan bieżący skorygowany prognozą przepływu GloFAS
     # (trend i progi Q5/Q20 — delta/flood.py); bez GloFAS (ćwiczenia, odtworzenia, awaria API) — stan utrzymany w horyzoncie.
@@ -295,8 +410,34 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
                 for k in ks:
                     add(c, k, hz, lvl, lab)
 
-    hz = pd.DataFrame([(h, k, z, l, rs) for (h, k, z), (l, rs) in rec.items()],
-                      columns=["h3", "day", "hazard", "level", "reasons"])
+    # zalew obserwowany z satelity (GFM / Sentinel-1) — stan rzeczywisty: dziś i jutro. Radar daje też fałszywe sygnały
+    # (mokry śnieg, zamarznięta lub świeżo zaorana gleba), więc pełny poziom tylko z potwierdzeniem hydrologicznym:
+    # wodowskaz / GloFAS / ostrzeżenie (poziom ≥ 2) w promieniu ~10 km; bez niego — sygnał do weryfikacji (poziom 1–2).
+    obs_conf: set[str] = set()
+    oday = None
+    if scenario is None:
+        from ..ingest import gfm
+        obs, oday = gfm.observed(d0)
+        hydro = {h for (h, k, z), (lv, _) in rec.items() if z == "flood" and k <= 1 and lv >= 2}   # przed dodaniem GFM
+        for r in obs.itertuples():
+            if r.h3 not in valid or (r.bld_obs < 1 and r.obs_km2 < 0.5):
+                continue
+            conf = not hydro.isdisjoint(h3.grid_disk(r.h3, 2))
+            base = (f"zalew zaobserwowany z satelity Sentinel-1 (GFM, okno do {oday:%d.%m}): {r.obs_km2:.1f} km²"
+                    + (f", ~{r.bld_obs:.0f} bud." if r.bld_obs >= 1 else ""))
+            if conf:
+                obs_conf.add(r.h3)
+                lvl, why = (4 if r.bld_obs >= OBS_BLD_4 else 3 if r.bld_obs >= 1 else 2), base
+            else:
+                lvl = 2 if r.bld_obs >= OBS_BLD_4 else 1
+                why = base + " — bez potwierdzenia wodowskazem ani ostrzeżeniem (do weryfikacji)"
+            for k in (0, 1):
+                add(r.h3, k, "flood", lvl, why)
+
+    hz = pd.DataFrame([(h, k, z, l, rs, prob.get((h, k, z))) for (h, k, z), (l, rs) in rec.items()],
+                      columns=["h3", "day", "hazard", "level", "reasons", "prob"])
+    hz.attrs["impact"] = pd.DataFrame(imp_rows)
+    hz.attrs["observed"] = (oday, obs_conf)
     if hz.empty:
         hz["score"] = []
         return cells, hz
@@ -345,11 +486,11 @@ def _equipment_reach(cells_h3: list[str]) -> pd.DataFrame:
     return df.drop(columns=["lat", "lon"])
 
 
-def _flood_access(scenario: str = "") -> dict[str, tuple[float | None, float]]:
-    """h3 → (dojazd PSP przy zalanych drogach | None = brak dojazdu, dojazd bazowy) — z flood.closures."""
+def _flood_access(scenario: str = "") -> dict[str, tuple[float | None, float, float]]:
+    """h3 → (dojazd PSP przy zalanych drogach | None = brak dojazdu, dojazd bazowy, km dróg zalanych wg satelity)."""
     try:
-        return {r["h3"]: (r["t_psp"], r["t_base"]) for r in
-                db.query_rows("SELECT h3, t_psp, t_base FROM flood_access WHERE scenario = %s", (scenario,))}
+        return {r["h3"]: (r["t_psp"], r["t_base"], r["obs_km"] or 0.0) for r in
+                db.query_rows("SELECT h3, t_psp, t_base, obs_km FROM flood_access WHERE scenario = %s", (scenario,))}
     except Exception:  # noqa: BLE001
         return {}
 
@@ -357,6 +498,10 @@ def _flood_access(scenario: str = "") -> dict[str, tuple[float | None, float]]:
 def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "") -> list[dict]:
     if hz.empty:
         return []
+    obs_cells = hz.attrs.get("observed", (None, set()))[1]     # komórki z zalewem z satelity potwierdzonym hydrologicznie
+    imp = hz.attrs.get("impact")
+    imp = {(r.kppsp_id, r.hazard): imp[(imp.kppsp_id == r.kppsp_id) & (imp.hazard == r.hazard)]
+           for r in imp.drop_duplicates(["kppsp_id", "hazard"]).itertuples()} if imp is not None and len(imp) else {}
     names = {r["id"]: r["name"] for r in db.query_rows("SELECT id, name FROM admin_unit WHERE level IN ('kppsp', 'pow', 'woj', 'gmi')")}
     gmi = cells.set_index("h3").gmi_id.to_dict()
 
@@ -400,6 +545,16 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
             evidence["budynki_w_strefie_ISOK_Q10"] = int(ex.loc[cells_hz, "bld_q10"].sum())
             evidence["budynki_w_strefie_ISOK_Q1"] = int(ex.loc[cells_hz, "bld_q1"].sum())
             evidence["ludność_w_strefie_ISOK_Q1"] = base["people"]
+        pr = g.prob.dropna() if "prob" in g else pd.Series(dtype=float)
+        if len(pr):
+            base["prob"] = round(float(pr.max()), 2)
+        im = imp.get((area, hazard))
+        if im is not None and len(im):
+            pk = im.loc[im.n.idxmax()]
+            base["impact"] = {"n": round(float(pk.n), 1), "lo": round(float(pk.n_lo), 1), "hi": round(float(pk.n_hi), 1),
+                              "p2": round(float(pk.p2), 2) if pk.ens else None, "p3": round(float(pk.p3), 2) if pk.ens else None,
+                              "day": int(pk.day), "ens": bool(pk.ens)}
+            evidence["spodziewane_interwencje"] = int(round(float(pk.n)))
         # poziom dominuje; ekspozycja (budynki) i zasięg strefy różnicują w obrębie poziomu
         prio = mx * 10 + min(5.9, 1.2 * math.log10(1 + expo)) + min(3.9, 0.45 * math.sqrt(len(cells_hz)))
 
@@ -412,6 +567,8 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
         # 2. bilans sprzętu i propozycja przesunięcia
         # wymagania rosną z wielkością strefy: +100% na każde 8 komórek ≥ wysokie (maks. ×3)
         mult = min(3, 1 + n3 // 8)
+        if base.get("impact"):          # model skutków: +1 zestaw na każde ~20 spodziewanych interwencji
+            mult = min(3, max(mult, 1 + int(base["impact"]["n"] // 20)))
         req = {t: (n * mult if mx >= 3 else max(1, n // 2)) for t, n in REQUIRE[hazard].items()}
         eq = _equipment_reach(cells_hz[:60])
         near = eq[eq.minutes <= REACH_MIN]
@@ -433,17 +590,22 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
 
         # 2b. dojazd przy zalanych drogach (stan alarmowy, strefa Q 1%)
         if hazard == "flood" and fa:
-            cut = [(c, *fa[c]) for c in sorted(set(g.h3) | {n for c0 in cells_hz for n in h3.grid_disk(c0, 2)}) if c in fa]
+            cut = [(c, *fa[c][:2]) for c in sorted(set(g.h3) | {n for c0 in cells_hz for n in h3.grid_disk(c0, 2)}) if c in fa]
             cut = [x for x in cut if ex.kppsp_id.get(x[0]) == area and (x[1] is None or x[1] > 20) and x[2] <= 20]
             if cut:
                 cb = int(ex.loc[[x[0] for x in cut], "buildings"].sum())
                 worst_t = max((x[1] for x in cut if x[1] is not None), default=None)
+                q1 = bool((g.level >= 4).any())
+                obs_here = any(ex.kppsp_id.get(c) == area for c in obs_cells)
+                src = " i ".join((["strefa Q 1% przy stanie alarmowym"] if q1 else []) +
+                                 (["obserwacja satelitarna"] if obs_here else [])) or "strefa Q 1%"
                 out.append({**base, "kind": "dojazd", "priority": round(prio - 1 + min(2, len(cut) / 4), 1),
-                            "title": f"Zalane drogi: {_cells_lose(len(cut))} dojazd PSP ≤ 20 min (stan alarmowy, strefa Q 1%)",
+                            "title": f"Zalane drogi: {_cells_lose(len(cut))} dojazd PSP ≤ 20 min ({src})",
                             "actions": ["Prewencyjnie rozmieść zastęp po stronie odciętej (poza strefą Q 1%) przed kulminacją",
                                         "Uzgodnij z zarządcą drogi i policją objazdy; łodzie / pojazdy wysokiego zawieszenia do odciętych miejscowości"],
-                            "reasons": reasons + [f"po zamknięciu dróg w strefie Q 1% dojazd PSP do {'> 120' if worst_t is None else f'{worst_t:.0f}'} min"],
-                            "evidence": {**evidence, "komórki_odcięte": len(cut), "budynki_w_komórkach_odciętych": cb},
+                            "reasons": reasons + [f"po zamknięciu zalanych dróg ({src}) dojazd PSP do {'> 120' if worst_t is None else f'{worst_t:.0f}'} min"],
+                            "evidence": {**evidence, "komórki_odcięte": len(cut), "budynki_w_komórkach_odciętych": cb,
+                                         "źródło_zamknięć": src},
                             "units": [], "cells": [x[0] for x in cut]})
 
         # 3. luka pokrycia
@@ -578,6 +740,9 @@ def _when(k: int) -> str:
 DDL = """
 CREATE TABLE IF NOT EXISTS hazard_cell (h3 text, date date, hazard text, level smallint, score real, reasons text[],
   scenario text NOT NULL DEFAULT '', PRIMARY KEY (h3, date, hazard, scenario));
+ALTER TABLE hazard_cell ADD COLUMN IF NOT EXISTS prob real;
+CREATE TABLE IF NOT EXISTS delta_impact (scenario text NOT NULL DEFAULT '', kppsp_id text, date date, hazard text, n real,
+  n_lo real, n_hi real, p2 real, p3 real, ens boolean, PRIMARY KEY (scenario, kppsp_id, date, hazard));
 CREATE TABLE IF NOT EXISTS delta_reco (id text PRIMARY KEY, issued date, created_at timestamptz DEFAULT now(),
   rank int, priority real, kind text, hazard text, level smallint, area_id text, payload jsonb,
   scenario text NOT NULL DEFAULT '');
@@ -604,7 +769,12 @@ def run(d0: date | None = None, scenario: str = "") -> dict:
     # stan alarmowy → drogi w strefie Q 1% wyłączone z grafu, czasy dojazdu PSP liczone ponownie
     if True:
         try:
-            flood.closures(set(hz[(hz.hazard == "flood") & (hz.level >= 4)].h3), d0, scenario)
+            oday, obs_cells = hz.attrs.get("observed", (None, set()))
+            obs_nodes = set()
+            if oday is not None and obs_cells:
+                from ..ingest import gfm
+                obs_nodes = {n for n in gfm.observed_nodes(oday) if h3.cell_to_parent(n, H3_GRID) in obs_cells}
+            flood.closures(set(hz[(hz.hazard == "flood") & (hz.level >= 4)].h3), d0, scenario, obs_nodes)
         except Exception as e:  # noqa: BLE001 — brak grafu drogowego: rekomendacje bez korekty dojazdu
             log.warning("Zalane drogi: %s", e)
     db.execute("DELETE FROM hazard_cell WHERE scenario = %s AND (date >= %s OR date < %s)",
@@ -613,8 +783,13 @@ def run(d0: date | None = None, scenario: str = "") -> dict:
         db.execute("DELETE FROM hazard_cell WHERE scenario = %s", (scenario,))
     if not hz.empty:
         db.copy_df(hz.assign(reasons=["{" + ",".join(json.dumps(x, ensure_ascii=False) for x in rs) + "}" for rs in hz.reasons],
-                             score=hz.score.round(3), scenario=scenario),
-                   "hazard_cell", ["h3", "date", "hazard", "level", "score", "reasons", "scenario"])
+                             score=hz.score.round(3), scenario=scenario, prob=hz.prob.astype(float).round(3)),
+                   "hazard_cell", ["h3", "date", "hazard", "level", "score", "reasons", "scenario", "prob"])
+    imp = hz.attrs.get("impact")
+    db.execute("DELETE FROM delta_impact WHERE scenario = %s", (scenario,))
+    if imp is not None and len(imp):
+        db.copy_df(imp.assign(scenario=scenario, date=[d0 + timedelta(days=int(k)) for k in imp.day]),
+                   "delta_impact", ["scenario", "kppsp_id", "date", "hazard", "n", "n_lo", "n_hi", "p2", "p3", "ens"])
     recs = recommend(cells, hz, d0, scenario)
     db.execute("DELETE FROM delta_reco WHERE scenario = %s AND (issued = %s OR %s <> '')", (scenario, d0, scenario))
     for r in recs:

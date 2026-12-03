@@ -2,7 +2,7 @@
 PY ?= .venv/bin/python
 RUN = cd backend && ../$(PY) -m
 
-.PHONY: up down setup reference fires weather enrich burned model skill incidents links infra delta delta-eval delta-calibrate report static backfill update api web test
+.PHONY: up down setup reference fires weather enrich burned model skill incidents links infra delta delta-eval delta-calibrate delta-impact report static backfill update api web test
 
 up:            ## baza + API + worker + frontend w kontenerach
 	docker compose up -d --build
@@ -63,6 +63,8 @@ delta:         ## Delta: graf drogowy, hydranty i punkty wody (OSM), strefy zale
 	$(RUN) pozoga.ingest.population
 	$(RUN) pozoga.ingest.hazards
 	$(RUN) pozoga.ingest.nowcast
+	-$(RUN) pozoga.ingest.ensemble
+	$(RUN) pozoga.ingest.gfm
 	$(RUN) pozoga.delta.engine all
 
 infra:         ## infrastruktura techniczna z OSM (energetyka, gaz, woda, drogi, kolej, szpitale…) + ISOK i dojazdy (~8 min)
@@ -76,6 +78,12 @@ delta-eval:    ## Delta: archiwum (IMGW hydro, prognozy, ERA5), odtworzenie powo
 delta-calibrate: ## Delta: interwencje PSP 2021–2025 (dane.gov.pl) → progi porywów, opadu i śniegu (CSI) → delta/thresholds.json (~20 min)
 	$(RUN) pozoga.ingest.psp_izz 2021 2022 2023 2024 2025
 	$(RUN) pozoga.delta.calibrate apply
+	$(RUN) pozoga.delta.engine all
+
+delta-impact:  ## Delta: model skutków (LightGBM, interwencje PSP 2021–2024 → ocena na 2025, wymaga delta-calibrate) + walidacja zalewu GFM na IX 2024
+	$(RUN) pozoga.delta.impact
+	$(RUN) pozoga.ingest.gfm 2024-09-14 2024-09-16 2024-09-18 2024-09-19 2024-09-20
+	$(RUN) pozoga.ingest.gfm validate
 	$(RUN) pozoga.delta.engine all
 
 report:        ## raport analityczny reports/raport_polska.md + wykresy

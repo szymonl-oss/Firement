@@ -1,0 +1,136 @@
+/** Analityka → model skutków (ML), prognoza zespołowa i walidacja zalewu z satelity. Dane z /api/delta/quality. */
+import React from "react";
+import { fmt, PROB_COLORS } from "./api";
+
+const FEAT: Record<string, string> = {
+  gust_max: "poryw (stacja)", gust_nb: "poryw w sąsiedztwie 100 km", precip: "opad dobowy", precip3: "opad 3-dniowy",
+  precip_nb: "opad w sąsiedztwie", snow: "świeży śnieg", snow3: "śnieg 3-dniowy", log_pop: "ludność gminy", log_bld: "budynki",
+  q1_share: "udział budynków w Q 1%", forest: "udział lasu", urban: "zabudowa", wet: "mokradła", road_km: "drogi (km)",
+  hv_km: "linie WN (km)", seveso: "zakłady Seveso", area_km2: "powierzchnia", doy_sin: "pora roku (sin)", doy_cos: "pora roku (cos)",
+};
+const LV: Record<number, string> = { 2: "umiarkowane", 3: "wysokie" };
+const n2 = (x: any) => x == null ? "—" : (+x).toFixed(2).replace(".", ",");
+const pc = (x: any) => x == null ? "—" : `${Math.round(x * 100)}%`;
+
+/** Kalibracja w decylach: prognozowana a obserwowana średnia interwencji (punkt na przekątnej = model trafia w skalę). */
+function Deciles({ rows }: { rows: { decile: number; pred: number; obs: number }[] }) {
+  const W = 220, H = 150, P = 28;
+  const mx = Math.max(...rows.flatMap((r) => [r.pred, r.obs]), 0.01) * 1.05;
+  const x = (v: number) => P + (v / mx) * (W - P - 8), y = (v: number) => H - P - (v / mx) * (H - P - 8);
+  return (
+    <svg width={W} height={H} role="img" aria-label="Kalibracja modelu w decylach">
+      <line x1={x(0)} y1={y(0)} x2={x(mx)} y2={y(mx)} stroke="var(--line)" strokeDasharray="3 3" />
+      <line x1={x(0)} y1={y(0)} x2={x(mx)} y2={y(0)} stroke="var(--line)" />
+      <line x1={x(0)} y1={y(0)} x2={x(0)} y2={y(mx)} stroke="var(--line)" />
+      <text x={W / 2} y={H - 6} fontSize="10" fill="var(--text-secondary)" textAnchor="middle">prognoza (śr. interwencji / gminę)</text>
+      <text x={10} y={H / 2 - 10} fontSize="10" fill="var(--text-secondary)" textAnchor="middle" transform={`rotate(-90 10 ${H / 2 - 10})`}>obserwacja</text>
+      {rows.map((r) => (
+        <g key={r.decile}>
+          <circle cx={x(r.pred)} cy={y(r.obs)} r={7} fill="transparent"><title>{`decyl ${r.decile}: prognoza ${n2(r.pred)}, obserwacja ${n2(r.obs)}`}</title></circle>
+          <circle cx={x(r.pred)} cy={y(r.obs)} r={4} fill={PROB_COLORS[2]} stroke="var(--surface-1)" strokeWidth={2} pointerEvents="none" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+export function ImpactCard({ q }: { q: any }) {
+  const hz = q.impact?.hazards || {};
+  const ids = Object.keys(hz);
+  if (!ids.length) return null;
+  const used = ids.find((h) => hz[h].adopted);
+  return (
+    <div className="card wide">
+      <h3>Model skutków (ML): spodziewane interwencje PSP</h3>
+      <p className="muted small">
+        LightGBM (rozkład Poissona) przewiduje liczbę interwencji PSP w gminie i dniu z pogody na stacji i w sąsiedztwie, ekspozycji gminy
+        (ludność, budynki, strefy Q 1%, las, linie WN, Seveso) i pory roku. Uczony na latach 2021–2024, sprawdzany na 2025 — tą samą miarą
+        co progi (zdarzenie: ≥ 2 / ≥ 10 interwencji na 100 tys. mieszkańców w obszarze stacji). Silnik używa modelu tylko dla zjawisk,
+        w których jest lepszy od progów na obu poziomach.
+      </p>
+      <table className="table small">
+        <thead><tr><th>zjawisko</th><th>poziom</th><th>zdarzeń 2025</th>
+          <th title="Critical Success Index: trafienia / (trafienia + chybienia + fałszywe alarmy)">CSI progi → model</th>
+          <th>POD progi → model</th><th>FAR progi → model</th><th>decyzja</th></tr></thead>
+        <tbody>{ids.flatMap((h) => (hz[h].eval || []).map((e: any, i: number) => {
+          const better = e.csi_model > e.csi_base;
+          return (
+            <tr key={h + e.level}>
+              {i === 0 && <td rowSpan={hz[h].eval.length}>{hz[h].label}</td>}
+              <td>{LV[e.level]}</td><td>{fmt(e.events)}</td>
+              <td>{n2(e.csi_base)} → <b>{n2(e.csi_model)}</b> <span className="muted">{better ? "▲" : "▼"}</span></td>
+              <td>{n2(e.pod_base)} → {n2(e.pod_model)}</td><td>{n2(e.far_base)} → {n2(e.far_model)}</td>
+              {i === 0 && <td rowSpan={hz[h].eval.length}>{hz[h].adopted ? <b>model w silniku</b> : <span className="muted">zostają progi</span>}</td>}
+            </tr>
+          );
+        }))}</tbody>
+      </table>
+      {used && (
+        <div className="impact-detail">
+          <div>
+            <h4>Co decyduje ({hz[used].label})</h4>
+            <div className="hbars">
+              {Object.entries(hz[used].importance || {}).slice(0, 7).map(([k, v]: any) => (
+                <div key={k} className="hbar"><span className="hbar-label">{FEAT[k] ?? k}</span>
+                  <span className="hbar-track"><span style={{ width: `${Math.round(v * 100 / Math.max(...Object.values(hz[used].importance) as number[]))}%`, background: PROB_COLORS[2] }} /></span>
+                  <span className="hbar-val">{pc(v)}</span></div>
+              ))}
+            </div>
+            <p className="muted small">Udział w zysku informacyjnym drzew (gain).</p>
+          </div>
+          {hz[used].deciles?.length > 0 && <div>
+            <h4>Kalibracja na 2025 (decyle)</h4>
+            <Deciles rows={hz[used].deciles} />
+          </div>}
+        </div>
+      )}
+      {ids.some((h) => !hz[h].adopted) && <p className="muted small">
+        {ids.filter((h) => !hz[h].adopted).map((h) => {
+          const worse = (hz[h].eval || []).filter((e: any) => e.csi_model <= e.csi_base);
+          return `${hz[h].label.split(" (")[0]}: model nie pobił progów (${worse.map((e: any) => `${LV[e.level]} ${n2(e.csi_base)} → ${n2(e.csi_model)}`).join(", ")} CSI)`;
+        }).join("; ")} — skutki opadu i śniegu zależą od lokalnej kanalizacji, rzeźby i odśnieżania, których dane stacyjne nie widzą. Wezbrania rzek prowadzą wodowskazy i GloFAS.</p>}
+    </div>
+  );
+}
+
+export function EnsembleCard({ q }: { q: any }) {
+  const e = q.ensemble;
+  const brier = (q.skill || []).filter((r: any) => r.brier != null);
+  return (
+    <div className="card">
+      <h3>Prognoza zespołowa (ECMWF ENS)</h3>
+      <p className="muted small">51 równie prawdopodobnych scenariuszy pogody na 4 dni w 168 węzłach (ECMWF IFS 0,25°, Open-Meteo, raz na dobę).
+        Poziom = najwyższy, którego próg przekracza ≥ {Math.round((q.impact?.p_level ?? 0.4) * 100)}% scenariuszy; szansa 10–40% daje „niskie” z adnotacją.
+        Bez świeżej prognozy zespołowej silnik działa na prognozie deterministycznej.</p>
+      <p className="small">{e?.fetched_at
+        ? <>Ostatnie pobranie: <b>{new Date(e.fetched_at).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" })}</b> · {e.members} scenariuszy × {e.nodes} węzłów.</>
+        : <span className="muted">Prognoza zespołowa jeszcze nie pobrana — darmowy dzienny limit Open-Meteo wyczerpany; pobranie przy następnym cyklu (codziennie 8:20). Do tego czasu poziomy z prognozy deterministycznej.</span>}</p>
+      <h4>Rzetelność prawdopodobieństw (Brier)</h4>
+      {!brier.length ? <p className="muted small">Ocena co miesiąc z archiwum wydań (prawdopodobieństwa zapisywane w każdym wydaniu) względem ERA5:
+        wynik Briera prognozy i klimatologii — prognoza ma wartość, gdy jej wynik jest niższy.</p> : (
+        <table className="table small"><thead><tr><th>miesiąc</th><th>zjawisko</th><th>wyprz.</th><th>Brier</th><th>klimatologia</th></tr></thead>
+          <tbody>{brier.slice(0, 16).map((r: any) => <tr key={r.month + r.hazard + r.lead}><td>{r.month}</td><td>{r.hazard}</td><td>+{r.lead} d</td>
+            <td><b>{n2(r.brier)}</b></td><td>{n2(r.brier_ref)}</td></tr>)}</tbody></table>
+      )}
+    </div>
+  );
+}
+
+export function GfmCard({ q }: { q: any }) {
+  const g = q.gfm;
+  if (!g) return null;
+  const rows = (g.by_issue || []).filter((_: any, i: number) => i % 2 === 1 || i === g.by_issue.length - 1);
+  return (
+    <div className="card">
+      <h3>Zalew z satelity a odtworzenie powodzi IX 2024</h3>
+      <p className="muted small">Copernicus GFM (radar Sentinel-1), okno {g.window}: {fmt(g.obs_km2)} km² zalewu, ~{fmt(g.bld_obs)} budynków
+        w {g.cells} komórkach. {pc(g.isok?.q1_share)} zalanej powierzchni leży w strefie ISOK Q 1% — reszta to doliny bez map ISOK, zbiorniki i polder.</p>
+      <p className="small">Odtworzenie Delty oznaczyło ≥ wysokie <b>{pc(g.flagged3_before_obs)}</b> komórek z obserwowanym zalewem jeszcze przed pierwszą
+        obserwacją satelitarną (mediana wyprzedzenia <b>{g.lead_days_median} dni</b>); łącznie w którymkolwiek wydaniu — {pc(g.flagged3_any)} komórek,
+        w których leży {pc(g.bld_flagged3)} zalanych budynków.</p>
+      <table className="table small"><thead><tr><th>wydanie</th><th>≥ umiarkowane</th><th>≥ wysokie</th></tr></thead>
+        <tbody>{rows.map((r: any) => <tr key={r.issue}><td>{r.issue.slice(5).split("-").reverse().join(".")}</td><td>{pc(r.pod2)}</td><td>{pc(r.pod3)}</td></tr>)}</tbody></table>
+      <p className="muted small">Odsetek komórek z zalewem, które wydanie oznaczyło w horyzoncie 72 h.</p>
+    </div>
+  );
+}

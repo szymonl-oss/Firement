@@ -172,6 +172,7 @@ def combine(lvl0: int, why0: str | None, g: dict | None, horizon: int = 4) -> li
 DDL = """
 CREATE TABLE IF NOT EXISTS flood_access (scenario text NOT NULL DEFAULT '', h3 text, t_psp real, t_base real,
   closed_km real, issued date, PRIMARY KEY (scenario, h3));
+ALTER TABLE flood_access ADD COLUMN IF NOT EXISTS obs_km real;
 """
 Q1_R8 = DATA_DIR / "derived" / "road_q1_r8.parquet"
 
@@ -204,8 +205,9 @@ def _graph():
     return _GRAPH
 
 
-def closures(alarm_r6: set[str], d0: date, scenario: str = "") -> pd.DataFrame:
-    """Czasy dojazdu PSP z wyłączonymi węzłami grafu w strefie Q 1% komórek r6 z poziomem 4 (stan alarmowy)."""
+def closures(alarm_r6: set[str], d0: date, scenario: str = "", observed: set[str] | frozenset = frozenset()) -> pd.DataFrame:
+    """Czasy dojazdu PSP z wyłączonymi węzłami grafu: strefa Q 1% komórek r6 z poziomem 4 (stan alarmowy) oraz węzły r8
+    zalane według obserwacji satelitarnej (`observed`, GFM — niezależnie od strefy ISOK)."""
     import copy
 
     from scipy.sparse import diags
@@ -213,11 +215,12 @@ def closures(alarm_r6: set[str], d0: date, scenario: str = "") -> pd.DataFrame:
     from .coverage import TURNOUT, _stations, nearest
     db.execute(DDL)
     db.execute("DELETE FROM flood_access WHERE scenario = %s", (scenario,))
-    if not alarm_r6:
+    if not alarm_r6 and not observed:
         return pd.DataFrame()
     g = copy.copy(_graph())
-    q1 = q1_nodes(g)
-    closed = q1 & np.isin(g.r6[g.r6_codes], list(alarm_r6))
+    q1 = q1_nodes(g) if alarm_r6 else np.zeros(len(g.cells), bool)
+    obs = np.asarray(g.cells.isin(set(observed)))
+    closed = (q1 & np.isin(g.r6[g.r6_codes], list(alarm_r6))) | obs
     if not closed.any():
         return pd.DataFrame()
     keep = diags((~closed).astype(float))
@@ -232,8 +235,10 @@ def closures(alarm_r6: set[str], d0: date, scenario: str = "") -> pd.DataFrame:
     new = g.r6_median(d) + TURNOUT["PSP"]
     df = pd.DataFrame({"t_base": base}).join(pd.DataFrame({"t_psp": new}), how="left")
     df["closed_km"] = pd.Series(closed).groupby(g.r6_codes).sum().set_axis(g.r6).reindex(df.index).fillna(0) * 0.53
+    df["obs_km"] = pd.Series(obs).groupby(g.r6_codes).sum().set_axis(g.r6).reindex(df.index).fillna(0) * 0.53
     df = df[(df.t_psp.isna()) | (df.t_psp - df.t_base > 2)]
     df = df.reset_index().rename(columns={"index": "h3"}).assign(issued=d0, scenario=scenario)
-    db.copy_df(df[["scenario", "h3", "t_psp", "t_base", "closed_km", "issued"]], "flood_access")
-    log.info("Zalane drogi: %d węzłów r8 wyłączonych, %d komórek r6 z dłuższym dojazdem", int(closed.sum()), len(df))
+    db.copy_df(df[["scenario", "h3", "t_psp", "t_base", "closed_km", "issued", "obs_km"]], "flood_access")
+    log.info("Zalane drogi: %d węzłów r8 wyłączonych (%d z obserwacji satelitarnej), %d komórek r6 z dłuższym dojazdem",
+             int(closed.sum()), int(obs.sum()), len(df))
     return df

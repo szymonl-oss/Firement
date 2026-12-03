@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { GeoJsonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
 import { latLngToCell } from "h3-js";
-import { get, fmt, LEVEL_ALPHA } from "../../api";
+import { get, fmt, hexToRgb, LEVEL_ALPHA, PROB_COLORS, probBin } from "../../api";
+
 import { LEVEL_NAMES, levelColor, q } from "../../Delta";
 import { HZ_ICON } from "../../ui";
 import type { Time } from "../../context";
@@ -21,7 +22,7 @@ export function useHazardData(on: Set<string>, time: Time, scenario: string, rea
   const [zones, setZones] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
   const [archive, setArchive] = useState<HazardData["archive"]>(undefined);
-  const hz = on.has("hz");
+  const hz = on.has("hz") || on.has("prob");
   useEffect(() => {
     if (!ready || !hz) return;
     let live = true;
@@ -78,6 +79,17 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
       onHover: (i: any) => tip(i.object ? `<b>Zagrożenie: ${LEVEL_NAMES[i.object.l]}</b><br/>` +
         Object.entries(i.object.lv).sort((a: any, b: any) => b[1] - a[1]).map(([h, l]: any) => `${HZ_ICON[h]} ${LEVEL_NAMES[l]}`).join("<br/>") +
         `<br/><span class="muted">kliknij: powody i najbliższe siły</span>` : null, i),
+    }));
+  }
+  if (on.has("prob")) {
+    // P(≥ umiarkowane): jedna barwa (niebieski), im wyższe prawdopodobieństwo, tym jaśniej (na ciemnym tle — mocniej)
+    const data = d.cells.filter((c: any) => c.p != null && c.p >= 0.1);
+    if (data.length) L.push(new H3HexagonLayer({
+      id: "prob", data, getHexagon: (c: any) => c.h3, extruded: false, stroked: false, pickable: true,
+      getFillColor: (c: any) => hexToRgb(PROB_COLORS[probBin(c.p)], 190),
+      onClick: (i: any) => i.object && pick({ type: "cell", id: i.object.h3 }),
+      onHover: (i: any) => tip(i.object ? `<b>Szansa zagrożenia ≥ umiarkowane: ${Math.round(i.object.p * 100)}%</b><br/>`
+        + `<span class="muted">prognoza zespołowa ECMWF (51 członków) lub model skutków</span>` : null, i),
     }));
   }
   if (o.selRec?.cells?.length) {

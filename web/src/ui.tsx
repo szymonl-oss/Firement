@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GeoJsonLayer } from "@deck.gl/layers";
-import { get, RISK_COLORS } from "./api";
+import { get, RISK_COLORS, PROB_COLORS, probBin } from "./api";
 import { FIRE_REPLAYS, modeInfo, useApp } from "./context";
 
 /** Wspólne drobne komponenty: poziom zagrożenia, okruszki obszaru, baner i przełącznik trybu, wybór obszaru. */
@@ -164,4 +164,24 @@ export function ScopeToggle({ whole, setWhole }: { whole: boolean; setWhole: (v:
       <button className={whole ? "on" : ""} onClick={() => setWhole(true)}>cały kraj</button>
     </div>
   );
+}
+
+/** Pasek prawdopodobieństwa P(≥ umiarkowane): długość = szansa, barwa ze skali sekwencyjnej warstwy „Szansa zagrożenia”. */
+export function ProbBar({ p, title }: { p: number; title?: string }) {
+  const c = PROB_COLORS[Math.max(0, probBin(Math.max(p, 0.1)))];
+  return (
+    <span className="probbar" title={title ?? "szansa zagrożenia ≥ umiarkowane (prognoza zespołowa / model skutków)"}>
+      <span className="probbar-track"><span className="probbar-fill" style={{ width: `${Math.round(p * 100)}%`, background: c }} /></span>
+      <span className="probbar-val">{Math.round(p * 100)}%</span>
+    </span>
+  );
+}
+
+/** „~40 interwencji (zakres 25–60) · szansa ≥ umiarkowane 70%” — model skutków w karcie zadania i meldunku. */
+export function impactText(im: { n: number; lo: number; hi: number; p2: number; ens: boolean } | null | undefined): string | null {
+  if (!im) return null;
+  const n = Math.round(im.n);
+  const word = n === 1 ? "interwencja" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "interwencje" : "interwencji";
+  const range = im.ens && im.hi > im.lo + 0.5 ? ` (zakres ${Math.round(im.lo)}–${Math.round(im.hi)})` : "";
+  return `spodziewane ~${n} ${word}${range}`;
 }

@@ -174,6 +174,10 @@ export const del = (path: string) => send("DELETE", path);
 export const RISK_COLORS = ["#4a525d", "#8b93a1", "#f2d15c", "#f08c2a", "#d92b3a"];
 /** Krycie wypełnienia heksów wg poziomu: niskie i brak nie zasłaniają mapy, „bardzo wysokie” wyraźnie dominuje. */
 export const LEVEL_ALPHA = [0, 0, 70, 135, 165];
+/** Skala sekwencyjna prawdopodobieństwa (jedna barwa): przedziały 10–25, 25–40, 40–60, 60–80, ≥ 80%. */
+export const PROB_COLORS = ["#1757ac", "#257de0", "#519ced", "#84b9f3", "#cce3fd"];
+export const PROB_BINS = [0.1, 0.25, 0.4, 0.6, 0.8];
+export const probBin = (p: number) => PROB_BINS.filter((b) => p >= b).length - 1;   // walidacja: rampa porządkowa, tło #0b0c0e — PASS
 // klasy ryzyka pożaru w nazewnictwie poziomów Delty (klasa k = poziom k), żeby ten sam kolor znaczył wszędzie to samo
 export const RISK_NAMES = ["bardzo niskie", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"];
 // kategorie pokrycia terenu (sloty 1–5 palety kategorycznej, tryb ciemny)

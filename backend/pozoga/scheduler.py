@@ -16,7 +16,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from . import db
 from .analytics import incidents, static_mask
 from .delta import coverage, engine, verify
-from .ingest import danger_ibl, firms, hazards, landcover, ndvi, nowcast, power, radar, weather
+from .ingest import danger_ibl, ensemble, firms, gfm, hazards, landcover, ndvi, nowcast, power, radar, weather
 from .ops import alerts
 from .model import predict
 from .ontology import links
@@ -80,6 +80,11 @@ def main():
     s.add_job(lambda: _safe("coverage", coverage.compute), "cron", day_of_week="sun", hour=3, id="coverage")
     # burze z radaru IMGW (skan co 5 min; komórki i ekstrapolacja 0–2 h → nowcast)
     s.add_job(lambda: _safe("radar", radar.update), "interval", minutes=10, id="radar")
+    # prognoza zespołowa ECMWF ENS (przebiegi 00/12 UTC dostępne ~7 h później) i zalew z satelity GFM (raz dziennie,
+    # po porannych przelotach Sentinel-1); silnik Delty bierze je przy najbliższym przeliczeniu
+    # (ENS raz na dobę: zapytania zespołowe liczą się w darmowym limicie Open-Meteo wielokrotnie — członkowie × zmienne)
+    s.add_job(lambda: _safe("ensemble", ensemble.update), "cron", hour=8, minute=20, id="ensemble")
+    s.add_job(lambda: _safe("gfm", gfm.update), "cron", hour="11,19", minute=5, id="gfm")
     # ocena trafności wydań z archiwum za poprzedni miesiąc (ERA5 ma ~5 dni opóźnienia)
     s.add_job(lambda: _safe("verify", verify.run), "cron", day=6, hour=5, id="verify")
     log.info("Harmonogram uruchomiony")

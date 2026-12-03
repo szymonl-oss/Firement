@@ -10,12 +10,13 @@ import type { Focus } from "./types";
 
 const STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 const ISOK_WMS = "https://wody.isok.gov.pl/wss/INSPIRE/INSPIRE_NZ_HY_MZPMRP_WMS";
+const GFM = "https://geoserver.gfm.eodc.eu/geoserver/gfm/wms?service=WMS&request=GetMap&version=1.3.0&layers=observed_flood_extent&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}";
 const EFFIS = "https://maps.effis.emergency.copernicus.eu/effis?service=WMS&request=GetMap&version=1.1.1&layers=mf010.fwi&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}";
 
 export type MapApi = { snapshot: () => string | null; map: () => maplibregl.Map | null };
 
-export default function SituationMap({ layers, area, focus, isok = false, effisDay = null, compact = false, apiRef, onZoom, tipRef, children }: {
-  layers: any[]; area: AreaInfo; focus?: Focus; isok?: boolean; effisDay?: string | null; compact?: boolean;
+export default function SituationMap({ layers, area, focus, isok = false, effisDay = null, gfmRange = null, compact = false, apiRef, onZoom, tipRef, children }: {
+  layers: any[]; area: AreaInfo; focus?: Focus; isok?: boolean; effisDay?: string | null; gfmRange?: string | null; compact?: boolean;
   apiRef?: React.MutableRefObject<MapApi | null>; onZoom?: (z: number) => void; tipRef?: React.RefObject<HTMLDivElement>; children?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -73,6 +74,19 @@ export default function SituationMap({ layers, area, focus, isok = false, effisD
       m.addLayer({ id: "effis", type: "raster", source: "effis", paint: { "raster-opacity": 0.6 } }, firstSymbol);
     }
   }, [effisDay, ready]);
+  // zalew z satelity (GFM / Sentinel-1): piksele ~20 m z WMS od przybliżenia 9 (niżej — heksy deck.gl)
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready) return;
+    if (m.getLayer("gfm")) m.removeLayer("gfm");
+    if (m.getSource("gfm")) m.removeSource("gfm");
+    if (gfmRange) {
+      m.addSource("gfm", { type: "raster", tileSize: 256, minzoom: 9, tiles: [`${GFM}&time=${gfmRange}`],
+        attribution: "Zalew obserwowany: © European Union, Copernicus EMS — Global Flood Monitoring" });
+      const firstSymbol = m.getStyle().layers.find((l) => l.type === "symbol")?.id;
+      m.addLayer({ id: "gfm", type: "raster", source: "gfm", minzoom: 9, paint: { "raster-opacity": 0.9, "raster-hue-rotate": 211 } }, firstSymbol);
+    }
+  }, [gfmRange, ready]);
   useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 9, speed: 1.6 }); }, [focus]);
   const first = useRef(true);
   useEffect(() => {

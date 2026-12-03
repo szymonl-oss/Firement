@@ -143,6 +143,8 @@ def export_delta(ex: "Exporter") -> None:
         ex.save(f"/api/delta/nowcast?h={k}")
     # jakość (kalibracja, rzetelność, ocena miesięczna), archiwum wydań i historia zagrożeń z archiwum, radar
     ex.save("/api/delta/quality")
+    ex.save("/api/delta/impact")
+    ex.save("/api/delta/observed")
     ex.save("/api/delta/radar")
     issues = ex.save("/api/delta/issues") or []
     for d0 in sorted({i["d0"] for i in issues}):
@@ -158,6 +160,7 @@ def export_replays(ex: "Exporter", meta: dict) -> None:
     for rp in meta.get("replays", []):
         ex.save(f"/api/delta/eval?scenario={rp['id']}")
         for d in rp["days"]:
+            ex.save(f"/api/delta/observed?date={d}")
             scn = f"{rp['id']}@{d}"
             for path in ("/api/delta/summary", "/api/delta/hydro", "/api/delta/briefing", "/api/delta/warnings"):
                 ex.save(f"{path}?scenario={scn}")

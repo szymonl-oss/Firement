@@ -7,12 +7,14 @@ export type Group = { id: string; label: string; layers: LayerDef[] };
 export const GROUPS: Group[] = [
   { id: "hazards", label: "Zagrożenia", layers: [
     { id: "hz", label: "Poziom zagrożenia (siatka)", hint: "najwyższy poziom w komórce ~36 km² w wybranym momencie", source: "silnik Delta: prognozy, wodowskazy, ostrzeżenia IMGW, ISOK" },
+    { id: "prob", label: "Szansa zagrożenia ≥ umiarkowane", hint: "prawdopodobieństwo z prognozy zespołowej (51 scenariuszy ECMWF) i modelu skutków; tylko stan rzeczywisty", source: "ECMWF IFS ENS (Open-Meteo), model skutków Delta" },
     { id: "recs", label: "Rekomendacje", hint: "numer = priorytet", source: "silnik Delta" },
     { id: "radar", label: "Burze z radaru (0–60 min)", hint: "komórki ≥ 45 dBZ i ich położenie za godzinę (ekstrapolacja ruchu); tylko stan rzeczywisty", source: "IMGW-PIB, kompozyt radarowy POLRAD" },
   ] },
   { id: "water", label: "Ostrzeżenia i wody", layers: [
     { id: "warn", label: "Ostrzeżenia IMGW", source: "IMGW-PIB" },
     { id: "hydro", label: "Wodowskazy", hint: "kolor = stan względem ostrzegawczego / alarmowego", source: "IMGW-PIB" },
+    { id: "observed", label: "Zalew z satelity (Sentinel-1)", hint: "woda zaobserwowana radarem w ostatnich ~4 dniach; od przybliżenia 9 — piksele", source: "Copernicus EMS — Global Flood Monitoring" },
     { id: "isok", label: "Strefy zalewowe ISOK (Q 1%)", hint: "po dużym przybliżeniu — obrysy z WMS Wód Polskich", source: "Wody Polskie / ISOK" },
   ] },
   { id: "fires", label: "Pożary", layers: [
@@ -36,7 +38,7 @@ export const GROUPS: Group[] = [
 export const BOUNDS: [string, string][] = [["woj", "województwa"], ["kppsp", "komendy PSP"], ["nadl", "nadleśnictwa"], ["none", "bez granic"]];
 
 /** Domyślnie: wszystko, co wymaga uwagi — zagrożenia, zadania, ostrzeżenia i wody, pożary, zagrożone obiekty, PSP. */
-export const DEFAULT_LAYERS = ["hz", "recs", "radar", "warn", "hydro", "incidents", "hotinfra", "psp"];
+export const DEFAULT_LAYERS = ["hz", "recs", "radar", "warn", "hydro", "observed", "incidents", "hotinfra", "psp"];
 
 const KEY = "pozoga.layers.mapa";
 export function loadLayers(): Set<string> {

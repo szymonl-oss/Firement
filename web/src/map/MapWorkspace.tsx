@@ -16,6 +16,7 @@ import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
 import { useForceData, buildForces } from "./layers/forces";
 import { useInfraData, useInfraLayers, buildHotInfra } from "./layers/infra";
 import { useRadar, buildRadar } from "./layers/radar";
+import { useObserved, buildObserved } from "./layers/observed";
 import type { Selection, Focus } from "./types";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
@@ -178,8 +179,13 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const recL = useMemo(() => buildRecs({ on, recs: shownRecs, selRec, tip, pick }), [on, shownRecs, selRec]);
   const radar = useRadar(on.has("radar"), !mode);
   const radarL = useMemo(() => buildRadar(radar, { on: on.has("radar") && !mode, tip }), [radar, on, mode]);
-  const layers = useMemo(() => [...underL, ...hzL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL],
-    [underL, hzL, infraL, fireL, forceL, hotL, radarL, recL]);
+  // zalew z satelity: stan rzeczywisty — ostatnia obserwacja; odtworzenie — do dnia wydania; dzień historyczny — do tego dnia;
+  // ćwiczenia (scenariusze syntetyczne) — brak
+  const obsDate = time.kind === "hist" ? time.t : replay ? (rday || null) : mode ? null : undefined;
+  const observed = useObserved(on.has("observed") && ready, obsDate);
+  const obsL = useMemo(() => buildObserved(observed, { on: on.has("observed"), zoom, tip, pick }), [observed, on, zoom < 9.5]);
+  const layers = useMemo(() => [...underL, ...obsL, ...hzL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL],
+    [underL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
@@ -209,13 +215,20 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           summary={hz.summary} windowDays={windowDays} setWindowDays={setWindowDays} infra={infraMeta} onlyQ1={onlyQ1} setOnlyQ1={setOnlyQ1}
           onlyHot={onlyHot} setOnlyHot={setOnlyHot} onClose={() => setLeftOpen(false)} />}
         <SituationMap layers={layers} area={area} focus={focus} isok={on.has("isok")} effisDay={on.has("effis") ? time.fireDay : null}
+          gfmRange={on.has("observed") && observed?.day ? `${observed.from}/${observed.day}` : null}
           apiRef={mapApi} onZoom={setZoom} tipRef={tipRef}>
           {!leftOpen && <button className="map-btn map-btn-left" onClick={() => setLeftOpen(true)}>☰ Warstwy</button>}
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
-          {on.has("radar") && !mode && radar?.ts && time.kind !== "hist" && <div className="map-note small radar-note">
+          <div className="map-notes">
+          {on.has("radar") && !mode && radar?.ts && time.kind !== "hist" && <div className="map-note small">
             Radar IMGW {new Date(radar.ts).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}: {radar.cells.length
               ? `${radar.cells.length} ${radar.cells.length === 1 ? "komórka burzowa" : "komórek burzowych"} ≥ 45 dBZ`
               : "brak komórek burzowych ≥ 45 dBZ"}{radar.stale ? " · skan starszy niż 30 min (opóźnienie danych IMGW) — nie zasila nowcastu" : ""}</div>}
+          {on.has("prob") && time.delta && hz.cells.length > 0 && !hz.cells.some((c: any) => c.p != null) && <div className="map-note small">
+            Szansa zagrożenia: w tym wydaniu brak prognozy zespołowej{mode ? " (ćwiczenia i odtworzenia liczone deterministycznie)" : " (dzienny limit Open-Meteo)"} — poziomy z prognozy deterministycznej.</div>}
+          {on.has("observed") && observed?.day && time.kind !== "hist" && <div className="map-note small">
+            Zalew z satelity (Sentinel-1, GFM): okno {observed.from?.slice(5).split("-").reverse().join(".")}–{observed.day.slice(5).split("-").reverse().join(".")} · {fmt(observed.obs_km2)} km²{observed.bld_obs ? ` · ~${fmt(observed.bld_obs)} bud.` : ""}</div>}
+          </div>
           {time.kind === "hist" && on.has("hz") && hz.archive !== undefined && <div className="map-note small">{hz.archive
             ? <>Dzień historyczny — zagrożenia z archiwum: wydanie {hz.archive.id.replace("T", " ")} (prognoza na ten dzień).</>
             : <>Dzień historyczny — w archiwum wydań brak wydania z tego dnia (archiwum prowadzone od XII 2026); widać pożary i ryzyko.</>}</div>}

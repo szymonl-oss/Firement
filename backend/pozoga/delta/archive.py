@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS delta_issue (
   id text PRIMARY KEY, issued_at timestamptz NOT NULL, last_seen timestamptz NOT NULL, d0 date NOT NULL,
   digest text NOT NULL, cells bytea, levels jsonb, recs jsonb, hydro jsonb, stats jsonb);
 CREATE INDEX IF NOT EXISTS delta_issue_d0 ON delta_issue (d0);
+ALTER TABLE delta_issue ADD COLUMN IF NOT EXISTS probs bytea;
 """
 LV = ["brak", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"]
 
@@ -55,6 +56,11 @@ def save(d0: date, cells: pd.DataFrame, hz: pd.DataFrame, recs: list[dict], hydr
     now = now or datetime.now(timezone.utc)
     g = hz[hz.level >= 2][["h3", "day", "hazard", "level"]].sort_values(["day", "hazard", "h3"])
     payload = json.dumps(g.values.tolist(), separators=(",", ":"))
+    # P(≥ umiarkowane) z prognozy zespołowej / modelu skutków — do oceny rzetelności (Brier); poza skrótem treści,
+    # żeby odświeżenie ENS nie tworzyło nowego wydania przy tych samych poziomach
+    pr = hz[hz["prob"].notna()][["h3", "day", "hazard", "prob"]] if "prob" in hz else pd.DataFrame()
+    probs = gzip.compress(json.dumps([[a, int(b), c, round(float(d), 2)] for a, b, c, d in pr.values.tolist()],
+                                     separators=(",", ":")).encode()) if len(pr) else None
     rl = [{"id": r["id"], "area_id": r["area_id"], "woj_id": r.get("woj_id"), "hazard": r["hazard"], "level": r["level"],
            "kind": r["kind"], "title": r["title"], "priority": r["priority"], "people": r.get("people")} for r in recs]
     hy = {}
@@ -67,16 +73,16 @@ def save(d0: date, cells: pd.DataFrame, hz: pd.DataFrame, recs: list[dict], hydr
     digest = hashlib.sha1((payload + json.dumps([r["id"] for r in rl]) + json.dumps(hy, sort_keys=True)).encode()).hexdigest()
     last = db.query_rows("SELECT id, digest FROM delta_issue ORDER BY issued_at DESC LIMIT 1")
     if last and last[0]["digest"] == digest:
-        db.execute("UPDATE delta_issue SET last_seen = %s WHERE id = %s", (now, last[0]["id"]))
+        db.execute("UPDATE delta_issue SET last_seen = %s, probs = coalesce(%s, probs) WHERE id = %s", (now, probs, last[0]["id"]))
         return last[0]["id"]
     iid = now.astimezone(ZoneInfo("Europe/Warsaw")).strftime("%Y-%m-%dT%H:%M")
-    db.execute("""INSERT INTO delta_issue (id, issued_at, last_seen, d0, digest, cells, levels, recs, hydro, stats)
-                  VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    db.execute("""INSERT INTO delta_issue (id, issued_at, last_seen, d0, digest, cells, levels, recs, hydro, stats, probs)
+                  VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                   ON CONFLICT (id) DO UPDATE SET last_seen = EXCLUDED.last_seen, digest = EXCLUDED.digest,
                     cells = EXCLUDED.cells, levels = EXCLUDED.levels, recs = EXCLUDED.recs, hydro = EXCLUDED.hydro,
-                    stats = EXCLUDED.stats""",
+                    stats = EXCLUDED.stats, probs = EXCLUDED.probs""",
                (iid, now, now, d0, digest, gzip.compress(payload.encode()), json.dumps(levels), json.dumps(rl, ensure_ascii=False),
-                json.dumps(hy, ensure_ascii=False), json.dumps(stats)))
+                json.dumps(hy, ensure_ascii=False), json.dumps(stats), probs))
     log.info("Archiwum: wydanie %s (%d komórko-zagrożeń, %d zadań)", iid, len(g), len(rl))
     return iid
 
@@ -97,6 +103,7 @@ def get(iid: str) -> dict | None:
         return None
     r = rows[0]
     r["cells"] = json.loads(gzip.decompress(r["cells"])) if r["cells"] else []
+    r.pop("probs", None)
     return r
 
 
@@ -198,3 +205,14 @@ def recs_to_verify(month: str) -> pd.DataFrame:
         df = pd.DataFrame(x["cells"], columns=["h3", "day", "hazard", "level"])
         out.append(df.assign(d0=x["d0"], date=[x["d0"] + timedelta(days=int(k)) for k in df.day]))
     return pd.concat(out) if out else pd.DataFrame(columns=["h3", "day", "hazard", "level", "d0", "date"])
+
+
+def probs_to_verify(month: str) -> pd.DataFrame:
+    """P(≥ umiarkowane) z archiwum dla miesiąca: ostatnie wydanie każdego dnia (h3, day, hazard, prob, d0, date)."""
+    rows = db.query_rows("""SELECT DISTINCT ON (d0) d0, probs FROM delta_issue WHERE to_char(d0, 'YYYY-MM') = %s
+                            AND probs IS NOT NULL ORDER BY d0, issued_at DESC""", (month,))
+    out = []
+    for r in rows:
+        df = pd.DataFrame(json.loads(gzip.decompress(r["probs"])), columns=["h3", "day", "hazard", "prob"])
+        out.append(df.assign(d0=r["d0"], date=[r["d0"] + timedelta(days=int(k)) for k in df.day]))
+    return pd.concat(out) if out else pd.DataFrame(columns=["h3", "day", "hazard", "prob", "d0", "date"])
