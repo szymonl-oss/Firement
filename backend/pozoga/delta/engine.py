@@ -270,13 +270,16 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
     from . import impact
     ens = ensemble.load(days[0], days[-1]) if scenario is None else pd.DataFrame()
     eprob = ens_probs(ens)
+    # gęsta siatka 0,25° (ECMWF Open Data): prawdopodobieństwo z najbliższego punktu zamiast węzła ~0,5°
+    gprob = ens_probs(ensemble.load_grid(days[0], days[-1])) if scenario is None and eprob else {}
+    cpt = ensemble.cell_points(cells.h3) if gprob else {}
     model_hz = set(impact.adopted())
     if not fc.empty:
         fc["k"] = [(d - d0).days for d in fc.date]
         cz = cells.assign(zone_km2=cells.flood_q1_km2.fillna(0) if "flood_q1_km2" in cells else 0.0)
         m = cz[["h3", "power_node", "lc_wet", "lc_urban", "lc_forest", "zone_km2"]].merge(fc, left_on="power_node", right_on="node_id")
         for r in m.itertuples():
-            ep = eprob.get((str(r.node_id), r.date))
+            ep = gprob.get((cpt.get(r.h3), r.date)) or eprob.get((str(r.node_id), r.date))
             if "wind" in model_hz:   # wiatr z modelu skutków (niżej); tu tylko poziom ekstremalny z progu eksperckiego
                 g, why, pg = level_of("gust_max", r.gust_max, GUST, ep, "porywy wiatru do {x:.0f} km/h", "poryw ≥ {t:.0f} km/h")
                 if g >= 4:

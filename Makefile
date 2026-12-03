@@ -63,7 +63,7 @@ delta:         ## Delta: graf drogowy, hydranty i punkty wody (OSM), strefy zale
 	$(RUN) pozoga.ingest.population
 	$(RUN) pozoga.ingest.hazards
 	$(RUN) pozoga.ingest.nowcast
-	-$(RUN) pozoga.ingest.ensemble
+	-$(RUN) pozoga.ingest.ecmwf_ens
 	$(RUN) pozoga.ingest.gfm
 	$(RUN) pozoga.delta.engine all
 

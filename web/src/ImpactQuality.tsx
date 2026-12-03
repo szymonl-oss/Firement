@@ -100,12 +100,16 @@ export function EnsembleCard({ q }: { q: any }) {
   return (
     <div className="card">
       <h3>Prognoza zespołowa (ECMWF ENS)</h3>
-      <p className="muted small">51 równie prawdopodobnych scenariuszy pogody na 4 dni w 168 węzłach (ECMWF IFS 0,25°, Open-Meteo, raz na dobę).
-        Poziom = najwyższy, którego próg przekracza ≥ {Math.round((q.impact?.p_level ?? 0.4) * 100)}% scenariuszy; szansa 10–40% daje „niskie” z adnotacją.
+      <p className="muted small">{e?.members ?? 50} równie prawdopodobnych scenariuszy pogody na 4 dni (ECMWF IFS ENS 0,25°).
+        {e?.points ? <> Prawdopodobieństwo liczone w {e.points} punktach siatki 0,25° nad Polską (~25 km) — każda komórka bierze najbliższy punkt;
+          model skutków liczy w {e.nodes} węzłach Delty.</> : <> Prawdopodobieństwo w {e?.nodes ?? 168} węzłach Delty.</>}
+        {" "}Poziom = najwyższy, którego próg przekracza ≥ {Math.round((q.impact?.p_level ?? 0.4) * 100)}% scenariuszy; szansa 10–40% daje „niskie” z adnotacją.
         Bez świeżej prognozy zespołowej silnik działa na prognozie deterministycznej.</p>
       <p className="small">{e?.fetched_at
-        ? <>Ostatnie pobranie: <b>{new Date(e.fetched_at).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" })}</b> · {e.members} scenariuszy × {e.nodes} węzłów.</>
-        : <span className="muted">Prognoza zespołowa jeszcze nie pobrana — darmowy dzienny limit Open-Meteo wyczerpany; pobranie przy następnym cyklu (codziennie 8:20). Do tego czasu poziomy z prognozy deterministycznej.</span>}</p>
+        ? <>Źródło: <b>{e.source || "Open-Meteo Ensemble"}</b>{e.run && <>, bieg <b>{new Date(e.run).toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC</b></>}
+          {" "}· pobrano {new Date(e.fetched_at).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" })} · {e.members} scenariuszy.
+          {e.gust_ratio != null && e.gust_ratio !== 1 && <span className="muted"> Porywy ×{String(e.gust_ratio.toFixed(2)).replace(".", ",")} — korekta próbkowania (dane otwarte podają maksimum z 1 h co 3 h).</span>}</>
+        : <span className="muted">Prognoza zespołowa jeszcze nie pobrana — pobranie przy następnym cyklu (codziennie 8:40 UTC, ECMWF Open Data). Do tego czasu poziomy z prognozy deterministycznej.</span>}</p>
       <h4>Rzetelność prawdopodobieństw (Brier)</h4>
       {!brier.length ? <p className="muted small">Ocena co miesiąc z archiwum wydań (prawdopodobieństwa zapisywane w każdym wydaniu) względem ERA5:
         wynik Briera prognozy i klimatologii — prognoza ma wartość, gdy jej wynik jest niższy.</p> : (

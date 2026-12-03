@@ -91,23 +91,68 @@ def update() -> dict:
     return {k: v for k, v in meta.items() if k != "fetched_at"}
 
 
+def _fresh() -> bool:
+    m = db.query_rows("SELECT fetched_at FROM hazard_ensemble_meta WHERE id = 1")
+    return bool(m) and (datetime.now(timezone.utc) - m[0]["fetched_at"]).total_seconds() <= 36 * 3600
+
+
 def load(d0, d3) -> pd.DataFrame:
-    """Członkowie zespołu na dni d0..d3 (pusty, gdy brak świeżego pobrania — wtedy silnik działa deterministycznie)."""
+    """Członkowie zespołu w węzłach Delty na dni d0..d3 (pusty, gdy brak świeżego pobrania — wtedy silnik działa
+    deterministycznie). Punkty gęstej siatki (`ens:…`) — osobno, `load_grid`."""
     try:
-        m = db.query_rows("SELECT fetched_at FROM hazard_ensemble_meta WHERE id = 1")
-        if not m or (datetime.now(timezone.utc) - m[0]["fetched_at"]).total_seconds() > 36 * 3600:
+        if not _fresh():
             return pd.DataFrame()
-        return db.query_df("SELECT * FROM hazard_ensemble WHERE date BETWEEN %s AND %s", (d0, d3))
+        return db.query_df("SELECT * FROM hazard_ensemble WHERE date BETWEEN %s AND %s AND node_id NOT LIKE 'ens:%%'",
+                           (d0, d3))
     except Exception:  # noqa: BLE001 — brak tabeli
         return pd.DataFrame()
 
 
-def info() -> dict | None:
+def load_grid(d0, d3) -> pd.DataFrame:
+    """Członkowie zespołu w punktach siatki 0,25° nad Polską (ECMWF Open Data); pusty dla Open-Meteo."""
     try:
-        m = db.query_rows("SELECT model, members, nodes, fetched_at FROM hazard_ensemble_meta WHERE id = 1")
-        return m[0] if m else None
+        if not _fresh():
+            return pd.DataFrame()
+        return db.query_df("SELECT * FROM hazard_ensemble WHERE date BETWEEN %s AND %s AND node_id LIKE 'ens:%%'",
+                           (d0, d3))
     except Exception:  # noqa: BLE001
-        return None
+        return pd.DataFrame()
+
+
+_PTS: dict = {}
+
+
+def cell_points(cells: pd.Series) -> dict:
+    """Komórka H3 r6 → najbliższy punkt siatki ENS (≤ 25 km); pusty, gdy siatki brak."""
+    import h3
+    import numpy as np
+    from scipy.spatial import cKDTree
+    try:
+        pts = db.query_df("SELECT point_id, lat, lon FROM ens_grid")
+    except Exception:  # noqa: BLE001
+        return {}
+    if pts.empty:
+        return {}
+    key = (len(pts), pts.point_id.iloc[0], len(cells))
+    if key not in _PTS:
+        k = np.cos(np.radians(52.0))
+        ll = np.array([h3.cell_to_latlng(h) for h in cells])
+        dist, idx = cKDTree(np.c_[pts.lat, pts.lon * k]).query(np.c_[ll[:, 0], ll[:, 1] * k])
+        ids = pts.point_id.to_numpy()
+        _PTS.clear()
+        _PTS[key] = {h: ids[i] for h, i, d in zip(cells, idx, dist) if d * 111.2 <= 25}
+    return _PTS[key]
+
+
+def info() -> dict | None:
+    for sql in ("SELECT model, source, run, members, nodes, points, gust_ratio, fetched_at FROM hazard_ensemble_meta WHERE id = 1",
+                "SELECT model, members, nodes, fetched_at FROM hazard_ensemble_meta WHERE id = 1"):
+        try:
+            m = db.query_rows(sql)
+            return m[0] if m else None
+        except Exception:  # noqa: BLE001 — starsza tabela / brak tabeli
+            continue
+    return None
 
 
 if __name__ == "__main__":
