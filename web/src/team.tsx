@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { STATIC, get, post } from "./api";
 import { useAuth } from "./auth";
+import { cleanName } from "./ui";
+import { Arrow, Check, Comment, Diamond, Swap, Truck } from "./icons";
 
 /** Praca zespołowa: strumień zdarzeń (SSE /api/team/stream), skrzynka (dzwonek), toasty na żywo,
  *  wątek zadania (wykonawca + komentarze z @wzmiankami). W demo — przykładowe zdarzenia kont demo, bez strumienia. */
@@ -14,8 +16,13 @@ const EMPTY: Inbox = { mine: [], events: [], unread: 0, seen: 0 };
 const Ctx = createContext<TeamCtx>({ live: false, connected: false, inbox: EMPTY, reload: () => {}, markSeen: () => {} });
 export const useTeam = () => useContext(Ctx);
 export const TEAM_EVENT = "pozoga:team";
-export const KIND_ICON: Record<string, string> = { issue: "◆", reco_status: "✓", assign: "→", comment: "✎", mention: "@",
-  unit_status: "▲", handover: "⇄", handover_ack: "⇄" };
+const KIND_SVG: Record<string, (p: any) => React.ReactElement> = { issue: Diamond, reco_status: Check, assign: Arrow, comment: Comment,
+  unit_status: Truck, handover: Swap, handover_ack: Swap };
+/** Ikona rodzaju zdarzenia zespołu (wzmianka — „@”). */
+export function KindIcon({ kind }: { kind: string }) {
+  const C = KIND_SVG[kind];
+  return C ? <C /> : <span>{kind === "mention" ? "@" : "•"}</span>;
+}
 export const when = (s: string) => new Date(s).toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Nasłuch zdarzeń zespołu w dowolnym komponencie (np. odświeżenie wątku, tablicy Sztabu, statusów). */
@@ -73,8 +80,8 @@ export function TeamProvider({ children }: { children: React.ReactNode }) {
         <div className="toasts" role="status" aria-live="polite">
           {toasts.map((t) => (
             <div key={t.id} className={`toast k-${t.kind}`} onClick={() => setToasts((x) => x.filter((y) => y.id !== t.id))}>
-              <span className="toast-icon" aria-hidden>{KIND_ICON[t.kind] ?? "•"}</span>
-              <span><span className="eyebrow">{t.kind_label}</span><br />{t.text}</span>
+              <span className="toast-icon" aria-hidden><KindIcon kind={t.kind} /></span>
+              <span><span className="eyebrow">{t.kind_label}</span><br />{cleanName(t.text)}</span>
             </div>
           ))}
         </div>
@@ -126,8 +133,8 @@ export function Bell({ onOpen }: { onOpen: (e: { area?: string | null; rec?: str
                 {inbox.events.slice(0, 40).map((e) => (
                   <li key={e.id} className={e.id > inbox.seen && live && e.kind !== "issue" ? "unread" : ""}
                     onClick={() => { setOpen(false); onOpen({ area: e.area_id, rec: e.ref_type === "reco" ? e.ref_id : null }); }}>
-                    <span className="ev-icon" aria-hidden>{KIND_ICON[e.kind] ?? "•"}</span>
-                    <span><span className="muted small">{when(e.at)} · {e.kind_label}</span><br />{e.text}</span>
+                    <span className="ev-icon" aria-hidden><KindIcon kind={e.kind} /></span>
+                    <span><span className="muted small">{when(e.at)} · {e.kind_label}</span><br />{cleanName(e.text)}</span>
                   </li>
                 ))}
               </ul>)
@@ -173,14 +180,14 @@ export function RecThread({ r }: { r: any }) {
     <div className="rec-thread">
       <h4>Wykonawca</h4>
       <div className="assign-row small">
-        {a ? <span className={`chip ${a.login === auth.user?.login ? "mine-chip" : ""}`}>Wykonuje: <b>{a.display_name}</b>{a.unit ? ` · ${a.unit}` : ""}</span>
+        {a ? <span className={`chip ${a.login === auth.user?.login ? "mine-chip" : ""}`}>Wykonuje: <b>{cleanName(a.display_name)}</b>{a.unit ? ` · ${a.unit}` : ""}</span>
           : <span className="muted">bez wykonawcy</span>}
-        {a && <span className="muted"> · przydzielił(a) {a.by_name || "—"}, {when(a.at)}{a.note ? ` — „${a.note}”` : ""}</span>}
+        {a && <span className="muted"> · przydzielone przez: {cleanName(a.by_name) || "—"}, {when(a.at)}{a.note ? ` — „${a.note}”` : ""}</span>}
         {canAssign && (
           <select aria-label="Przydziel zadanie" value="" disabled={busy}
             onChange={(e) => send("assign", { login: e.target.value === "-" ? null : e.target.value }, () => {})}>
             <option value="">{a ? "Zmień wykonawcę…" : "Przydziel…"}</option>
-            {t.assignable.map((x: any) => <option key={x.login} value={x.login}>{x.display_name}{x.login === auth.user?.login ? " (ja)" : ""}</option>)}
+            {t.assignable.map((x: any) => <option key={x.login} value={x.login}>{cleanName(x.display_name)}{x.login === auth.user?.login ? " (ja)" : ""}</option>)}
             {a && <option value="-">— zwolnij zadanie</option>}
           </select>
         )}
@@ -189,7 +196,7 @@ export function RecThread({ r }: { r: any }) {
       {t.comments.length > 0 && (
         <ul className="comments small">
           {t.comments.map((c: any) => (
-            <li key={c.id}><span className="muted">{when(c.at)} · <b>{c.display_name || "—"}</b>{c.unit ? `, ${c.unit}` : ""}</span><br />
+            <li key={c.id}><span className="muted">{when(c.at)} · <b>{cleanName(c.display_name) || "—"}</b>{c.unit ? `, ${c.unit}` : ""}</span><br />
               {c.body.split(/(@[\w.-]+)/g).map((p: string, i: number) => p.startsWith("@") ? <b key={i} className="mention">{p}</b> : p)}</li>
           ))}
         </ul>
@@ -204,7 +211,7 @@ export function RecThread({ r }: { r: any }) {
               {hints.length > 0 && (
                 <div className="mention-hints">
                   {hints.map((h: any) => <button key={h.login} className="btn small" type="button"
-                    onClick={() => setBody(body.replace(/@[\w.-]*$/, `@${h.login} `))}>@{h.login} <span className="muted">{h.display_name}</span></button>)}
+                    onClick={() => setBody(body.replace(/@[\w.-]*$/, `@${h.login} `))}>@{h.login} <span className="muted">{cleanName(h.display_name)}</span></button>)}
                 </div>
               )}
               <button className="btn" disabled={busy || !body.trim()} onClick={() => send("comment", { body }, () => setBody(""))}>Dodaj komentarz</button>

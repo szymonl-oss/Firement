@@ -2,18 +2,25 @@ import React, { useEffect, useRef, useState } from "react";
 import { GeoJsonLayer } from "@deck.gl/layers";
 import { get, RISK_COLORS, PROB_COLORS, probBin } from "./api";
 import { FIRE_REPLAYS, modeInfo, useApp } from "./context";
+import { getTheme, INK } from "./theme";
+import { HzIcon } from "./icons";
 
 /** Wspólne drobne komponenty: poziom zagrożenia, okruszki obszaru, baner i przełącznik trybu, wybór obszaru. */
 
 export const LEVEL_NAMES = ["brak", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"];
-export const HZ_ICON: Record<string, string> = { wildfire: "🔥", flood: "🌊", wind: "🌪", heat: "☀", cold: "❄" };
+/** Krótkie nazwy zjawisk do tekstu (podpowiedzi na mapie, listy) — w interfejsie ikona SVG: `HzIcon`. */
+export const HZ_SHORT: Record<string, string> = { wildfire: "pożary", flood: "powódź", wind: "wichura", heat: "upał", cold: "mróz" };
+/** @deprecated — emoji zastąpione przez `HzIcon`; zostawione puste dla zgodności tekstów. */
+export const HZ_ICON: Record<string, string> = { wildfire: "", flood: "", wind: "", heat: "", cold: "" };
 export const LEVEL_OF: Record<string, string> = { pl: "kraj", woj: "województwo", kppsp: "komenda PSP", gmi: "gmina" };
 
-/** Poziom zawsze słowem + kolorem (nigdy sam kolor). */
-export function LevelChip({ level, hazard, label }: { level: number; hazard?: string | null; label?: string }) {
+/** Poziom zawsze słowem + kolorem (nigdy sam kolor): kwadratowy znacznik w barwie poziomu, ikona zjawiska, słowo. */
+export function LevelChip({ level, hazard, label, title }: { level: number; hazard?: string | null; label?: string; title?: string }) {
   return (
-    <span className={`chip lvl-chip lvl-${level}`}>
-      {hazard ? `${HZ_ICON[hazard] ?? ""} ` : ""}{label ?? LEVEL_NAMES[level] ?? "—"}
+    <span className={`lvl-chip lvl-${level}`} title={title}>
+      <i className="lvl-mark" aria-hidden />
+      {hazard ? <HzIcon hazard={hazard} className="lvl-hz" title={HZ_SHORT[hazard]} /> : null}
+      <span>{label ?? LEVEL_NAMES[level] ?? "—"}</span>
     </span>
   );
 }
@@ -53,8 +60,8 @@ export function ModeBanner() {
 export function ModeSelect() {
   const { mode, setMode, deltaMeta } = useApp();
   return (
-    <label className={`mode-select ${mode ? "on" : ""}`} title="Tryb pracy: stan rzeczywisty, ćwiczenie albo odtworzenie zdarzenia">
-      <span className="eyebrow">tryb</span>
+    <label className={`mode-select menu-row ${mode ? "on" : ""}`} title="Stan rzeczywisty, ćwiczenie (dane syntetyczne) albo odtworzenie zdarzenia (dane archiwalne)">
+      <span className="menu-label">Tryb pracy</span>
       <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Tryb pracy">
         <option value="">Stan rzeczywisty</option>
         {(deltaMeta?.scenarios || []).map((s: any) => <option key={s.id} value={s.id}>Ćwiczenie: {s.name.split(" — ")[0]}</option>)}
@@ -115,7 +122,7 @@ export function AreaPicker({ onClose, first }: { onClose: () => void; first?: bo
           </>
         )}
         <div className="modal-foot">
-          <label className="toggle small"><input type="checkbox" checked={remember} onChange={() => setRemember(!remember)} />zapamiętaj jako mój obszar</label>
+          <label className="toggle small"><input type="checkbox" checked={remember} onChange={() => setRemember(!remember)} /><span>zapamiętaj jako mój obszar</span></label>
           {myArea && myArea !== areaId && !first && <button className="link" onClick={() => { go("pulpit", { area: myArea }); onClose(); }}>wróć do mojego obszaru</button>}
           <button className="link" onClick={onClose}>{first ? "pomiń — cała Polska" : "zamknij"}</button>
         </div>
@@ -128,7 +135,7 @@ export function AreaPicker({ onClose, first }: { onClose: () => void; first?: bo
 export function areaOutlineLayer(area: { id: string; outline?: any }) {
   if (area.id === "pl" || !area.outline) return null;
   return new GeoJsonLayer({ id: "area-outline", data: area.outline, filled: false, stroked: true,
-    getLineColor: [239, 239, 239, 200], lineWidthMinPixels: 2, getDashArray: [4, 3], pickable: false });
+    getLineColor: [...INK[getTheme()], 200], lineWidthMinPixels: 2, getDashArray: [4, 3], pickable: false });
 }
 
 /** Kamera na obszar (kraj = widok domyślny). */
@@ -185,3 +192,17 @@ export function impactText(im: { n: number; lo: number; hi: number; p2: number; 
   const range = im.ens && im.hi > im.lo + 0.5 ? ` (zakres ${Math.round(im.lo)}–${Math.round(im.hi)})` : "";
   return `spodziewane ~${n} ${word}${range}`;
 }
+
+/** Skrót nazwy komendy PSP: „Komenda Powiatowa Państwowej Straży Pożarnej w Bytowie” → „KP PSP Bytów”-podobnie
+ *  („KP PSP w Bytowie”). Pełna nazwa zostaje w podpowiedzi. */
+export function shortUnit(name?: string | null): string {
+  if (!name) return "";
+  return name
+    .replace(/Komenda Wojewódzka Państwowej Straży Pożarnej/g, "KW PSP")
+    .replace(/Komenda Powiatowa Państwowej Straży Pożarnej/g, "KP PSP")
+    .replace(/Komenda Miejska Państwowej Straży Pożarnej/g, "KM PSP")
+    .replace(/Państwowej Straży Pożarnej/g, "PSP");
+}
+
+/** Nazwa osoby bez dopisku „(konto demo)” — konta demo oznacza już znacznik „Demo” w nagłówku. Działa też na zdaniach. */
+export const cleanName = (n?: string | null) => (n ?? "").replace(/\s*\(konto demo\)/g, "");

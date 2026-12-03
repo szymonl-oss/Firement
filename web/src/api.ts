@@ -180,8 +180,8 @@ export const patch = (path: string, body: any) => send("PATCH", path, body);
 
 /** Skala pilności (poziomy 0–4 Delty i klasy ryzyka pożaru): brak i niskie — neutralne szarości (na mapie nierysowane),
  *  umiarkowane — żółty, wysokie — pomarańczowy, bardzo wysokie — czerwony. Kolory ciepłe są zarezerwowane dla zagrożeń;
- *  rozróżnialność sprawdzona walidatorem (także dla daltonizmu) na tle #0b0c0e. */
-export const RISK_COLORS = ["#4a525d", "#8b93a1", "#f2d15c", "#f08c2a", "#d92b3a"];
+ *  konwencja ostrzeżeń IMGW / MeteoAlarm; rozróżnialność sprawdzona walidatorem (daltonizm: ΔE ≥ 11,7 dla sąsiednich). */
+export const RISK_COLORS = ["#c9ccd1", "#a3aab2", "#f5c518", "#ef7d16", "#d7263d"];
 /** Krycie wypełnienia heksów wg poziomu: niskie i brak nie zasłaniają mapy, „bardzo wysokie” wyraźnie dominuje. */
 export const LEVEL_ALPHA = [0, 0, 70, 135, 165];
 /** Skala sekwencyjna prawdopodobieństwa (jedna barwa): przedziały 10–25, 25–40, 40–60, 60–80, ≥ 80%. */

@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
 import { get, post, STATIC, fmt, people } from "./api";
-import { HZ_ICON, ProbBar, impactText } from "./ui";
+import { LevelChip, ProbBar, impactText, shortUnit } from "./ui";
 import { useAuth } from "./auth";
 import { RecThread, useTeamEvents } from "./team";
 
@@ -18,7 +18,7 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
       <div className="rec-head">
         <span className="rank">{r.rank}</span>
         <span className={`chip rec-status rs-chip-${REC_STATUS.indexOf(st)}`} title={r.status_info ? `${r.status_info.author || "—"} · ${r.status_info.at?.slice(0, 16).replace("T", " ")}` : "bez decyzji"}>{st}</span>
-        <span className={`chip lvl-chip lvl-${r.level}`}>{HZ_ICON[r.hazard]} {r.level_name}</span>
+        <LevelChip level={r.level} hazard={r.hazard} />
         <span className="chip">{KIND_LABEL[r.kind] ?? r.kind}</span>
         <span className="small muted">{r.date.slice(5)}</span>
         {r.scope_from && <span className="chip muted-chip" title="rekomendacja wydana dla wyższego szczebla, obejmuje ten obszar">z poziomu: {r.scope_from}</span>}
@@ -28,7 +28,7 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
         {r.impact && <span title="model skutków: interwencje PSP w komendzie w najgorszym dniu (mediana; zakres 10–90% scenariuszy prognozy zespołowej)">{impactText(r.impact)}</span>}
         {(r.impact?.p2 ?? r.prob) != null && <> <span className="muted">· szansa ≥ umiarkowane</span> <ProbBar p={r.impact?.p2 ?? r.prob} /></>}
       </div>}
-      <div className="small muted">{r.area_name}{r.woj && !r.regional ? ` · ${r.woj}` : ""}{r.people > 0 ? ` · ${people(r.people)}${r.hazard === "flood" ? " w strefie Q 1%" : " w strefie"}` : ""}
+      <div className="small muted" title={r.area_name}>{shortUnit(r.area_name)}{r.woj && !r.regional ? ` · ${r.woj}` : ""}{r.people > 0 ? ` · ${people(r.people)}${r.hazard === "flood" ? " w strefie zalewowej" : " w strefie"}` : ""}
         {r.prev_status && <> · <span title="decyzja dla tej samej komendy, zagrożenia i rodzaju w poprzednim wydaniu">poprzednio ({r.prev_status.issued?.slice(5)}): {r.prev_status.status}</span></>}
       </div>
       {open && (
@@ -157,7 +157,7 @@ export function PrintBriefing({ brief, recs, summary, label, issued, map, onClos
           <h2>Rekomendacje (15 najważniejszych)</h2>
           <table><thead><tr><th>#</th><th>rekomendacja</th><th>obszar</th><th>pierwsze działanie</th><th>status</th></tr></thead><tbody>
             {recs.map((r: any) => (
-              <tr key={r.id}><td>{r.rank}</td><td>{r.title}</td><td>{r.area_name}</td><td>{r.actions?.[0]}</td><td>{r.status || "nowa"}</td></tr>
+              <tr key={r.id}><td>{r.rank}</td><td>{r.title}</td><td>{shortUnit(r.area_name)}</td><td>{r.actions?.[0]}</td><td>{r.status || "nowa"}</td></tr>
             ))}
           </tbody></table>
         </section>

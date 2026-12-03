@@ -10,7 +10,8 @@ import Meldunek from "../Meldunek";
 import SituationMap, { type MapApi } from "./SituationMap";
 import LayerPanel from "./LayerPanel";
 import Inspector from "./Inspector";
-import { loadLayers, saveLayers, DEFAULT_LAYERS } from "./catalog";
+import { loadLayers, saveLayers, DEFAULT_LAYERS, PRESETS, presetOf, useMinLevel, setMinLevel } from "./catalog";
+import { HZ_SHORT } from "../ui";
 import { useHazardData, buildHazards, buildRecs } from "./layers/hazards";
 import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
 import { useForceData, buildForces } from "./layers/forces";
@@ -30,7 +31,13 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const setOn = (f: (s: Set<string>) => Set<string>) => setOnRaw((s) => { const n = f(s); saveLayers(n); return n; });
   const toggle = (ids: string[], v: boolean) => setOn((s) => { const n = new Set(s); ids.forEach((i) => (v ? n.add(i) : n.delete(i))); return n; });
   const setBounds = (b: string) => setOn((s) => { const n = new Set([...s].filter((x) => !x.startsWith("bounds:"))); if (b !== "none") n.add(`bounds:${b}`); return n; });
-  const reset = () => setOn(() => new Set(DEFAULT_LAYERS));
+  const reset = () => { setOn(() => new Set(DEFAULT_LAYERS)); setHazard("all"); };
+  const applyPreset = (id: string) => {
+    const p = PRESETS.find((x) => x.id === id)!;
+    setOn((s) => new Set([...p.layers, ...[...s].filter((x) => x.startsWith("bounds:"))]));
+    setHazard(p.hazard);
+  };
+  const minLevel = useMinLevel();
   const addInfra = (k: string) => setOn((s) => (s.has(`infra:${k}`) ? s : new Set([...s, `infra:${k}`])));
 
   const [sel, setSel] = useState<Selection>(null);
@@ -151,7 +158,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   useEffect(() => {
     // tryb ma swój rejon — kamera tam tylko, gdy pracujemy na poziomie kraju; odtworzenie pożarowe: okno i kamera
     if (sel && (sel.type === "cell" || sel.type === "rec")) setSel(null);
-    if (fireReplay) { setWindowDays(fireReplay.window); if (fireReplay.focus) setFocus(fireReplay.focus); return; }
+    if (fireReplay) {   // odtworzenie pożarowe bez warstwy pożarów nic by nie pokazało
+      setWindowDays(fireReplay.window); if (fireReplay.focus) setFocus(fireReplay.focus);
+      setOn((s) => (s.has("incidents") ? s : new Set([...s, "incidents"])));
+      return;
+    }
     const sc = deltaMeta?.scenarios?.find((s: any) => s.id === mode) || deltaMeta?.replays?.find((s: any) => s.id === mode);
     if (sc?.focus && areaId === "pl") setFocus(sc.focus);
   }, [mode, deltaMeta]);
@@ -170,8 +181,22 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const selId = sel?.id;
 
   const underL = useMemo(() => buildFiresUnder(fires, { on, boundsLevel, tip, pick }), [fires.bounds, fires.risk, on, boundsLevel]);
-  const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: false, zoom, recs: shownRecs, selRec, tip, pick }),
-    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, zoom >= 12, selRec]);
+  const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: false, zoom, recs: shownRecs, selRec, tip, pick, minLevel }),
+    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, zoom >= 12, zoom >= 8, selRec, minLevel]);
+  // umiarkowane ukryte progiem ≥ wysokie: ile komórek i których zjawisk — jedna linijka zamiast zamalowanej mapy
+  const hiddenModerate = useMemo(() => {
+    if (minLevel < 3 || !on.has("hz") || !time.delta) return null;
+    const by: Record<string, number> = {};
+    let n = 0;
+    for (const c of hz.cells) {
+      const l = hazard === "all" ? c.mx : (c.lv?.[hazard] ?? 0);
+      if (l !== 2) continue;
+      n++;
+      for (const [h, v] of Object.entries(c.lv || {})) if (v === 2 && (hazard === "all" || h === hazard)) by[h] = (by[h] || 0) + 1;
+    }
+    if (!n) return null;
+    return { n, hz: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([h]) => HZ_SHORT[h] || h) };
+  }, [hz.cells, hazard, minLevel, on, time.delta]);
   const infraL = useInfraLayers({ on, kinds, data: infraData, onlyQ1, onlyHot, hotIds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick });
   const fireL = useMemo(() => buildFires(fires, { on, selection: sel, scenario: spread, burned, tip, pick }),
     [fires.incidents, fires.hotspots, fires.staticSrc, fires.weather, fires.hull, on, sel, spread, burned]);
@@ -219,6 +244,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       </div>
       <div className={`map-area${leftOpen ? " left-open" : ""}${rightOpen ? " right-open" : ""}`}>
         {leftOpen && <LayerPanel on={on} toggle={toggle} setBounds={setBounds} reset={reset} hazard={hazard} setHazard={setHazard}
+          preset={presetOf(on, hazard)} applyPreset={applyPreset} minLevel={minLevel}
           summary={hz.summary} windowDays={windowDays} setWindowDays={setWindowDays} infra={infraMeta} onlyQ1={onlyQ1} setOnlyQ1={setOnlyQ1}
           onlyHot={onlyHot} setOnlyHot={setOnlyHot} onClose={() => setLeftOpen(false)} rainH={rainH} setRainH={setRainH} />}
         <SituationMap layers={layers} area={area} focus={focus} isok={on.has("isok")} effisDay={on.has("effis") ? time.fireDay : null}
@@ -227,20 +253,23 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           {!leftOpen && <button className="map-btn map-btn-left" onClick={() => setLeftOpen(true)}>☰ Warstwy</button>}
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
           <div className="map-notes">
-          {on.has("radar") && !mode && radar?.ts && time.kind !== "hist" && <div className="map-note small">
-            Radar IMGW {new Date(radar.ts).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}: {radar.cells.length
-              ? `${radar.cells.length} ${radar.cells.length === 1 ? "komórka burzowa" : "komórek burzowych"} ≥ 45 dBZ`
-              : "brak komórek burzowych ≥ 45 dBZ"}{radar.stale ? " · skan starszy niż 30 min (opóźnienie danych IMGW) — nie zasila nowcastu" : ""}</div>}
-          {on.has("prob") && time.delta && hz.cells.length > 0 && !hz.cells.some((c: any) => c.p != null) && <div className="map-note small">
+          {hiddenModerate && <div className="map-note map-banner small">
+            <span>Poziom umiarkowany ({hiddenModerate.hz.join(", ")}): {fmt(hiddenModerate.n)} {hiddenModerate.n === 1 ? "komórka" : "komórek"} — ukryte, by było widać wysokie.</span>
+            <button className="link" onClick={() => setMinLevel(2)}>Pokaż</button></div>}
+          {on.has("radar") && !mode && radar?.ts && time.kind !== "hist" && <div className="map-note small" title={radar.stale ? "Skan starszy niż 30 min (opóźnienie danych IMGW) — nie zasila prognozy na najbliższe godziny." : undefined}>
+            Radar {hhmm(radar.ts)}: {radar.cells.length
+              ? `${radar.cells.length} ${radar.cells.length === 1 ? "komórka burzowa" : "komórek burzowych"}`
+              : "brak burz ≥ 45 dBZ"}{radar.stale ? " · dane opóźnione" : ""}</div>}
+          {on.has("prob") && time.delta && hz.cells.length > 0 && !hz.cells.some((c: any) => c.p != null) && <div className="map-note small"
+            title={!mode && ensInfo?.members ? `Prognoza zespołowa ECMWF: ${ensInfo.members} członków${ensInfo.run ? `, bieg ${new Date(ensInfo.run).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}.` : undefined}>
             {!mode && ensInfo?.members
-              ? `Szansa zagrożenia: prognoza zespołowa ECMWF (${ensInfo.members} członków${ensInfo.run ? `, bieg ${new Date(ensInfo.run).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}) nie daje w tym wydaniu ≥ 10% szans na poziom umiarkowany w żadnej komórce.`
-              : <>Szansa zagrożenia: w tym wydaniu brak prognozy zespołowej{mode ? " (ćwiczenia i odtworzenia liczone deterministycznie)" : " (dzienny limit Open-Meteo)"} — poziomy z prognozy deterministycznej.</>}</div>}
-          {on.has("radar24") && !mode && time.kind !== "hist" && rain && <div className="map-note small">
-            Opad obserwowany ({rain.hours} h): {rain.from ? `${hhmm(rain.from)} – ${hhmm(rain.to)} · maks. ${fmt(rain.max_mm)} mm` : "brak klatek radaru w oknie"}
-            {rain.from && rain.hours_covered < rain.hours ? ` · ${rain.hours_covered} z ${rain.hours} h` : ""} · {calText(rain.calibration)}
-            {rain.gauges ? ` · posterunki z kompletem: ${rain.gauges.length}` : ""}</div>}
-          {on.has("observed") && observed?.day && time.kind !== "hist" && <div className="map-note small">
-            Zalew z satelity (Sentinel-1, GFM): okno {observed.from?.slice(5).split("-").reverse().join(".")}–{observed.day.slice(5).split("-").reverse().join(".")} · {fmt(observed.obs_km2)} km²{observed.bld_obs ? ` · ~${fmt(observed.bld_obs)} bud.` : ""}</div>}
+              ? `Szansa zagrożenia: prognoza zespołowa ECMWF (${ensInfo.members} członków) nie daje w tym wydaniu ≥ 10% szans na poziom umiarkowany w żadnej komórce.`
+              : <>Szansa zagrożenia: brak prognozy zespołowej{mode ? " (ćwiczenia i odtworzenia liczone deterministycznie)" : ""} — poziomy z prognozy deterministycznej.</>}</div>}
+          {on.has("radar24") && !mode && time.kind !== "hist" && rain && <div className="map-note small" title={calText(rain.calibration)}>
+            Opad {rain.hours} h: {rain.from ? `${hhmm(rain.from)}–${hhmm(rain.to)}, maks. ${fmt(rain.max_mm)} mm` : "brak klatek radaru w oknie"}
+            {rain.from && rain.hours_covered < rain.hours ? ` (${rain.hours_covered} z ${rain.hours} h)` : ""}{rain.gauges?.length ? ` · ${rain.gauges.length} ${rain.gauges.length === 1 ? "posterunek" : [2, 3, 4].includes(rain.gauges.length % 10) && ![12, 13, 14].includes(rain.gauges.length % 100) ? "posterunki" : "posterunków"}` : ""}</div>}
+          {on.has("observed") && observed?.day && time.kind !== "hist" && <div className="map-note small" title="Copernicus EMS Global Flood Monitoring (Sentinel-1). Mokry śnieg i zamarznięta gleba dają fałszywe sygnały.">
+            Zalew z satelity {observed.from?.slice(5).split("-").reverse().join(".")}–{observed.day.slice(5).split("-").reverse().join(".")}: {fmt(observed.obs_km2)} km²{observed.bld_obs ? `, ~${fmt(observed.bld_obs)} bud.` : ""}</div>}
           </div>
           {time.kind === "hist" && on.has("hz") && hz.archive !== undefined && <div className="map-note small">{hz.archive
             ? <>Dzień historyczny — zagrożenia z archiwum: wydanie {hz.archive.id.replace("T", " ")} (prognoza na ten dzień).</>

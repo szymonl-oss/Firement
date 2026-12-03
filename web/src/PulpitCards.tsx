@@ -5,6 +5,7 @@ import { useApp } from "./context";
 import { LEVEL_NAMES } from "./ui";
 import { levelColor, q } from "./Delta";
 import SituationMap, { type MapApi } from "./map/SituationMap";
+import { useMinLevel, setMinLevel } from "./map/catalog";
 
 /** Karty Pulpitu dodane z jedną mapą: ostrzeżenia i wodowskazy, obiekty wrażliwe, mini-mapa obszaru. */
 
@@ -80,7 +81,9 @@ export function VulnerableCard({ v, level, onPick }: { v: any; level: string; on
 /** Mini-mapa obszaru: najwyższy poziom zagrożenia w 72 h w komórkach obszaru; klik w heks → pulpit szczebla niżej. */
 export function MiniMap({ d, apiRef }: { d: any; apiRef?: React.MutableRefObject<MapApi | null> }) {
   const { area, scenario, go } = useApp();
-  const [cells, setCells] = useState<any[]>([]);
+  const minLevel = useMinLevel();
+  const [all, setCells] = useState<any[]>([]);
+  const cells = useMemo(() => all.filter((c) => c.l >= minLevel), [all, minLevel]);
   const tipRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
@@ -112,7 +115,7 @@ export function MiniMap({ d, apiRef }: { d: any; apiRef?: React.MutableRefObject
       }).catch(() => undefined);
     },
   })], [cells, child]);
-  const n = (l: number) => cells.filter((c) => c.l === l).length;
+  const n = (l: number) => all.filter((c) => c.l === l).length;
   return (
     <section className="card mini-map-card">
       <div className="card-head"><h2>Mapa obszaru</h2><span className="small muted">najwyższy poziom w 72 h</span></div>
@@ -120,8 +123,10 @@ export function MiniMap({ d, apiRef }: { d: any; apiRef?: React.MutableRefObject
         <SituationMap compact layers={layers} area={area} tipRef={tipRef} apiRef={apiRef} />
       </div>
       <div className="mini-legend small">
-        {[2, 3, 4].map((l) => <span key={l}><i style={{ background: `rgb(${levelColor(l).slice(0, 3).join(",")})` }} />{LEVEL_NAMES[l]}: {n(l)}</span>)}
-        <span className="muted">komórki ~36 km²</span>
+        {[4, 3].map((l) => <span key={l}><i style={{ background: `rgb(${levelColor(l).slice(0, 3).join(",")})` }} />{LEVEL_NAMES[l]}: {n(l)}</span>)}
+        {minLevel > 2
+          ? <span className="muted">umiarkowane: {n(2)} (ukryte) <button className="link" style={{ padding: 0 }} onClick={() => setMinLevel(2)}>pokaż</button></span>
+          : <span><i style={{ background: `rgb(${levelColor(2).slice(0, 3).join(",")})` }} />{LEVEL_NAMES[2]}: {n(2)} <button className="link" style={{ padding: 0 }} onClick={() => setMinLevel(3)}>ukryj</button></span>}
       </div>
       <p className="small muted">{child ? "Kliknij komórkę, by otworzyć pulpit " + ({ woj: "województwa", kppsp: "komendy", gmi: "gminy" } as any)[child] + "." : ""}
         {" "}<button className="link" style={{ padding: 0 }} onClick={() => go("mapa")}>Otwórz pełną mapę →</button></p>

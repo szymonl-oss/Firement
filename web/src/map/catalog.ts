@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 /** Katalog warstw jednej scalonej mapy sytuacyjnej (zagrożenia + pożary + infrastruktura). Warstwa = identyfikator w
  *  zbiorze `on`; pełne sektory infrastruktury: `infra:{rodzaj}`, granice: `bounds:{poziom}` (jedna naraz). */
 
@@ -38,14 +40,43 @@ export const GROUPS: Group[] = [
 ];
 export const BOUNDS: [string, string][] = [["woj", "województwa"], ["kppsp", "komendy PSP"], ["nadl", "nadleśnictwa"], ["none", "bez granic"]];
 
-/** Domyślnie: wszystko, co wymaga uwagi — zagrożenia, zadania, ostrzeżenia i wody, pożary, zagrożone obiekty, PSP. */
-export const DEFAULT_LAYERS = ["hz", "recs", "radar", "warn", "hydro", "observed", "incidents", "hotinfra", "psp"];
+/** Presety warstw: jedno kliknięcie zamiast kilkunastu pól. Granice zostają, filtr zagrożenia ustawia preset. */
+export type Preset = { id: string; label: string; layers: string[]; hazard: string; hint: string };
+export const PRESETS: Preset[] = [
+  { id: "przeglad", label: "Przegląd", hazard: "all", layers: ["hz", "recs", "warn", "hotinfra"], hint: "zagrożenia, zadania, ostrzeżenia, zagrożone obiekty" },
+  { id: "powodz", label: "Powódź", hazard: "flood", layers: ["hz", "recs", "warn", "hydro", "radar24", "observed", "isok"], hint: "wodowskazy, opad obserwowany, zalew z satelity, strefy ISOK" },
+  { id: "wichura", label: "Wichura i burze", hazard: "wind", layers: ["hz", "recs", "warn", "radar", "hotinfra"], hint: "burze z radaru, ostrzeżenia" },
+  { id: "pozary", label: "Pożary", hazard: "wildfire", layers: ["hz", "recs", "risk", "incidents", "hotspots"], hint: "ryzyko z modelu, incydenty, wykrycia satelitarne" },
+  { id: "sily", label: "Siły", hazard: "all", layers: ["hz", "recs", "psp", "osp", "water_pts"], hint: "jednostki PSP i OSP, punkty wody" },
+];
 
-const KEY = "pozoga.layers.mapa";
+/** Domyślnie tylko to, co wymaga decyzji: preset „Przegląd”. Reszta — jednym kliknięciem w preset albo pole. */
+export const DEFAULT_LAYERS = PRESETS[0].layers;
+
+/** Który preset odpowiada bieżącym warstwom (bez granic i sektorów infrastruktury) — do podświetlenia. */
+export function presetOf(on: Set<string>, hazard: string): string | null {
+  const core = [...on].filter((x) => !x.startsWith("bounds:")).sort().join(",");
+  return PRESETS.find((p) => p.hazard === hazard && [...p.layers].sort().join(",") === core)?.id ?? null;
+}
+
+const KEY = "pozoga.layers.mapa2";   // nowy klucz: stare zapisane zestawy (sprzed presetów) nie wracają
 export function loadLayers(): Set<string> {
   try { const v = localStorage.getItem(KEY); if (v) return new Set(JSON.parse(v)); } catch { /* */ }
   return new Set(DEFAULT_LAYERS);
 }
 export function saveLayers(on: Set<string>) {
   try { localStorage.setItem(KEY, JSON.stringify([...on])); } catch { /* */ }
+}
+
+/** Próg rysowania siatki zagrożeń: domyślnie ≥ wysokie (3); „umiarkowane” na życzenie (2). Wspólny dla mapy i mini-mapy. */
+const MKEY = "pozoga.minLevel";
+const subs = new Set<() => void>();
+let minLevel = (() => { try { return localStorage.getItem(MKEY) === "2" ? 2 : 3; } catch { return 3; } })();
+export function setMinLevel(l: number) {
+  minLevel = l;
+  try { localStorage.setItem(MKEY, String(l)); } catch { /* */ }
+  subs.forEach((f) => f());
+}
+export function useMinLevel(): number {
+  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => minLevel);
 }

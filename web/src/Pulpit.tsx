@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { get, STATIC, fmt, RISK_NAMES, people } from "./api";
 import { useApp, modeInfo } from "./context";
-import { AreaBreadcrumb, AreaPicker, HZ_ICON, LevelChip, LevelDot, LEVEL_NAMES } from "./ui";
+import { AreaBreadcrumb, AreaPicker, LevelChip, LevelDot, LEVEL_NAMES, cleanName } from "./ui";
+import { Diamond, Down, HzIcon, Plus, Print, Star, Up } from "./icons";
 import { RecCard } from "./RecCard";
 import Meldunek from "./Meldunek";
 import { snapshot, loadSnap, saveSnap, diff, whenPl, type Snap, type Change } from "./changes";
@@ -15,10 +16,10 @@ import { WarnCard, VulnerableCard, MiniMap } from "./PulpitCards";
 
 /** Kolejność kart wg szczebla: wiersz = kolumny, kolumna = karty z góry na dół. */
 const LAYOUT: Record<string, string[][][]> = {
-  pl: [[["map"], ["children"]], [["todo"], ["warn", "nowcast"]], [["forces"], ["infra", "fires"]]],
-  woj: [[["map"], ["children"]], [["todo"], ["warn", "nowcast"]], [["forces"], ["infra", "fires"]]],
-  kppsp: [[["todo"], ["warn", "nowcast"]], [["forces"], ["infra", "vulnerable"]], [["map"], ["children", "fires"]]],
-  gmi: [[["warn", "nowcast"], ["forces"]], [["vulnerable"], ["todo"]], [["map"], ["fires", "links"]]],
+  pl: [[["map"], ["children"]], [["warn", "nowcast"], ["forces"]], [["infra"], ["fires"]]],
+  woj: [[["map"], ["children"]], [["warn", "nowcast"], ["forces"]], [["infra"], ["fires"]]],
+  kppsp: [[["warn", "nowcast"], ["forces"]], [["infra", "vulnerable"], ["map", "fires"]], [["children"]]],
+  gmi: [[["warn", "nowcast"], ["forces"]], [["vulnerable"], ["map", "fires"]], [["links"]]],
 };
 
 const HZ_NOUN: Record<string, string> = { wind: "wichury i burze", heat: "upał", cold: "mróz i śnieg", wildfire: "zagrożenie pożarowe" };
@@ -44,6 +45,7 @@ export default function Pulpit() {
     setErr(null);
     get(`/api/area/${areaId}${sq}`).then((r) => want.current === key && setD(r))
       .catch((e) => { if (want.current === key) { setD(null); setErr(String(e.message || e)); } });
+    if (areaId.startsWith("gmi:")) { setKids([]); return; }   // gmina nie ma szczebla niżej
     get(`/api/area/${areaId}/children${sq}`).then((r) => want.current === key && setKids(r))
       .catch(() => want.current === key && setKids([]));
   };
@@ -57,15 +59,16 @@ export default function Pulpit() {
       case "todo": return (
         <section className="card todo">
           <div className="card-head">
-            <h2>{area.level === "gmi" ? "Zadania komendy dotyczące gminy" : "Do zrobienia"}</h2>
-            <span className="small muted">{d.recommendations.open} otwartych z {d.recommendations.total}</span>
+            <h2>Do zrobienia</h2>
+            <span className="small muted">{d.recommendations.open} {otwarte(d.recommendations.open)}</span>
           </div>
-          {d.recommendations.top.length === 0 ? <p className="small muted">Brak otwartych rekomendacji dla tego obszaru.</p> : (
-            d.recommendations.top.map((r: any) => (
+          {area.level === "gmi" && <p className="small muted">Zadania komendy PSP obejmujące tę gminę.</p>}
+          {d.recommendations.top.length === 0 ? <p className="small muted">Nic otwartego w tym obszarze.</p> : (
+            d.recommendations.top.slice(0, 3).map((r: any) => (
               <RecCard key={r.id} r={r} open={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)} onStatus={load} />
             ))
           )}
-          <button className="link" onClick={() => go("mapa")}>wszystkie zadania na mapie →</button>
+          {d.recommendations.open > 3 && <button className="link" onClick={() => go("mapa", { params: { panel: "recs" } })}>Wszystkie zadania ({d.recommendations.open})</button>}
         </section>);
       case "nowcast": return (
         <section className="card">
@@ -185,33 +188,18 @@ export default function Pulpit() {
   const live = !mode;
   return (
     <div className="pulpit">
-      <Head onPick={() => setPicker(true)} mine={myArea === areaId} onMine={() => setMyArea(myArea === areaId ? null : areaId)} />
+      <Head onPick={() => setPicker(true)} mine={myArea === areaId} onMine={() => setMyArea(myArea === areaId ? null : areaId)}
+        issued={d?.issue_changes?.issue?.at ? whenPl(d.issue_changes.issue.at) : d?.issued} onPrint={d ? () => setPrinting(miniApi.current?.snapshot() ?? null) : undefined} />
       {picker && <AreaPicker onClose={() => setPicker(false)} />}
       {!d || d.area.id !== areaId || area.id !== areaId ? <p className="muted">Wczytywanie obrazu sytuacji…</p> : (
         <>
-          <section className={`status-card lvl-edge-${st.level}`}>
-            <div className="eyebrow">sytuacja · {area.level_label} · wydanie {d.issued} · horyzont 72 h</div>
-            <h1><LevelDot level={st.level} />{st.text}</h1>
-            {st.also?.length > 0 && <p className="small">Także: {st.also.join(" · ")}</p>}
-            {st.people > 0 && <p className="small people-line" title="Szacunek ludności z siatki Kontur Population skalowany do GUS; powódź — tylko część komórek w strefie zalewowej ISOK Q 1%">
-              <b>{people(st.people)}</b> {st.hazard === "flood" ? "w strefie zalewowej Q 1% tam, gdzie powódź" : "na obszarze, gdzie " + (HZ_NOUN[st.hazard] || "zagrożenie")} {st.level >= 3 ? "≥ wysokie" : "≥ umiarkowane"}
-              {d.population ? <span className="muted"> · ludność obszaru {people(d.population, false)}</span> : null}</p>}
-            {d.area.approx && <p className="small muted">Mała gmina: dane z komórki siatki (~36 km²) obejmującej jej środek — wynik przybliżony.</p>}
-            <div className="hz-tiles">
-              {d.hazards.map((h: any) => (
-                <button key={h.hazard} className={`hz-tile lvl-edge-${h.level}`} onClick={() => go("mapa", { params: { hz: h.hazard } })}
-                  title={h.reasons?.join("; ") || "brak istotnych sygnałów"}>
-                  <span className="hz-name">{HZ_ICON[h.hazard]} {h.name}</span>
-                  <LevelChip level={h.level} />
-                  <span className="small muted">{h.level >= 2 ? `od ${h.when}` : "w normie"}</span>
-                  {h.level >= 2 && h.reasons?.[0] && <span className="small hz-why">{h.reasons[0]}</span>}
-                  {h.level >= 2 && (h.people_3plus || h.people_2plus) > 0 && <span className="small muted">{people(h.level >= 3 ? h.people_3plus : h.people_2plus)}</span>}
-                </button>
-              ))}
-            </div>
-          </section>
+          <Situation d={d} />
 
-          <Changes d={d} kids={kids} />
+          <div className="trio">
+            <Changes d={d} kids={kids} />
+            {card("todo")}
+            <TeamCard areaId={areaId} live={live} />
+          </div>
 
           {LAYOUT[area.level].map((row, i) => (
             <div key={i} className={`pulpit-row cols-${row.length}`}>
@@ -219,23 +207,21 @@ export default function Pulpit() {
             </div>
           ))}
 
-          <section className="card wide actions-card">
-            <button className="btn primary" onClick={() => setPrinting(miniApi.current?.snapshot() ?? null)}>Meldunek (druk / PDF)</button>
-            {areaId !== "pl" && !(STATIC && area.level === "gmi") && <a className="btn" href={`#/raport/${areaId}`}>Analiza historyczna obszaru (pożary, sezonowość, ekspozycja)</a>}
-            {!STATIC && live && areaId !== "pl" && <button className="btn" onClick={() => setSubscribe(!subscribe)}>Powiadamiaj mnie</button>}
-            {subscribe && <div className="subscribe-wrap"><SubscribeBox areaId={areaId} areaName={area.name} defaultTopic="delta" /></div>}
-          </section>
-
-          <details className="card wide how-to">
-            <summary>Jak czytać ten pulpit</summary>
-            <ul className="small">
-              <li><b>Poziomy</b> (niskie → umiarkowane → wysokie → bardzo wysokie) liczy silnik Delta z jawnych progów: prognozy pogody, wodowskazów i ostrzeżeń IMGW, stref zalewowych ISOK. Kolor zawsze idzie w parze ze słowem.</li>
-              <li><b>Do zrobienia</b> to rekomendacje dla tego obszaru i — oznaczone „z poziomu” — wydane dla wyższego szczebla, które go obejmują. Status (przyjęta / odrzucona / zrealizowana) trafia do dziennika decyzji.</li>
-              <li><b>Tryb</b> (prawy górny róg): stan rzeczywisty, ćwiczenie (dane syntetyczne) albo odtworzenie zdarzenia (dane archiwalne). Ćwiczenie i odtworzenie są zawsze oznaczone paskiem.</li>
-              <li><b>Szczeble</b>: kraj → województwo → komenda PSP → gmina. Rozdzielczość danych to siatka ~36 km²; dla małych gmin wynik jest przybliżony.</li>
-              <li>Infrastruktura pochodzi z OpenStreetMap (nie jest urzędowym wykazem IK). Rejestr sił zawiera dane przykładowe, dopóki komenda nie wgra własnych.</li>
-            </ul>
-          </details>
+          <footer className="pulpit-foot">
+            {areaId !== "pl" && !(STATIC && area.level === "gmi") && <a href={`#/raport/${areaId}`}>Analiza historyczna obszaru</a>}
+            {!STATIC && live && areaId !== "pl" && <button className="link" onClick={() => setSubscribe(!subscribe)}>Powiadamiaj mnie o zmianach</button>}
+            <details className="how-to">
+              <summary>Jak czytać pulpit</summary>
+              <dl className="glossary">
+                <dt>Poziomy</dt><dd>niskie, umiarkowane, wysokie, bardzo wysokie. Liczy je silnik z jawnych progów: prognoza pogody, wodowskazy, ostrzeżenia IMGW, strefy zalewowe. Kolor zawsze idzie w parze ze słowem.</dd>
+                <dt>Strefa zalewowa (Q 1%)</dt><dd>teren zalewany średnio raz na 100 lat (tzw. woda stuletnia), według map ISOK.</dd>
+                <dt>Zadania</dt><dd>rekomendacje dla tego obszaru i wydane szczebel wyżej, które go obejmują. Decyzje trafiają do dziennika.</dd>
+                <dt>Tryb pracy</dt><dd>stan rzeczywisty, ćwiczenie (dane syntetyczne) albo odtworzenie zdarzenia (dane archiwalne). Zmienisz go w menu konta.</dd>
+                <dt>Dokładność</dt><dd>siatka ok. 36 km²; dla małych gmin wynik jest przybliżony. Infrastruktura z OpenStreetMap, rejestr sił z danymi przykładowymi.</dd>
+              </dl>
+            </details>
+          </footer>
+          {subscribe && <div className="subscribe-wrap"><SubscribeBox areaId={areaId} areaName={area.name} defaultTopic="delta" /></div>}
         </>
       )}
       {printing !== false && <Meldunek map={printing} onClose={() => setPrinting(false)} />}
@@ -243,20 +229,108 @@ export default function Pulpit() {
   );
 }
 
-function Head({ onPick, mine, onMine }: { onPick: () => void; mine?: boolean; onMine?: () => void }) {
+function Head({ onPick, mine, onMine, issued, onPrint }: { onPick: () => void; mine?: boolean; onMine?: () => void; issued?: string; onPrint?: () => void }) {
   const { area } = useApp();
   return (
     <header className="pulpit-head">
-      <div>
-        <div className="eyebrow">pulpit · {area.level_label}</div>
-        <AreaBreadcrumb />
+      <div className="ph-left">
+        <span className="eyebrow">{area.level_label}</span>
+        <div className="ph-title">
+          <AreaBreadcrumb />
+          {onMine && <button className={`star-btn ${mine ? "on" : ""}`} onClick={onMine} aria-pressed={!!mine}
+            title={mine ? "Mój obszar: Pożoga otwiera się tutaj. Kliknij, by odznaczyć" : "Ustaw jako mój obszar: Pożoga będzie otwierać się tutaj"}>
+            <Star filled={mine} /><span>{mine ? "mój obszar" : "ustaw jako mój"}</span></button>}
+          <button className="link change-area" onClick={onPick}>zmień</button>
+        </div>
       </div>
       <div className="pulpit-head-actions">
-        <button className="btn" onClick={onPick}>Zmień obszar</button>
-        {onMine && <button className={`btn ${mine ? "primary" : ""}`} onClick={onMine} title="Pożoga otworzy się na tym obszarze">{mine ? "✓ mój obszar" : "Ustaw jako mój obszar"}</button>}
+        {issued && <span className="small muted">Wydanie {issued}</span>}
+        {onPrint && <button className="btn" onClick={onPrint}><Print /> Meldunek do druku</button>}
       </div>
     </header>
   );
+}
+
+/** Sytuacja jednym zdaniem: najwyższe zagrożenie, skąd się bierze, kogo dotyczy; zjawiska w normie zwinięte do jednej linii. */
+function Situation({ d }: { d: any }) {
+  const { go } = useApp();
+  const st = d.status;
+  const hz = [...d.hazards].sort((a: any, b: any) => b.level - a.level);
+  const hot = hz.filter((h: any) => h.level >= 2);
+  const calm = hz.filter((h: any) => h.level < 2);
+  const top = hot[0];
+  const head = top ? `${top.name}: ${LEVEL_NAMES[top.level]} ${top.when === "dziś" ? "od dziś" : `od ${top.when}`}` : "Bez istotnych zagrożeń w najbliższych 3 dobach";
+  return (
+    <section className="status-card situation">
+      <h1><LevelDot level={top ? top.level : 1} />{head}</h1>
+      {top?.reasons?.[0] && <p className="sit-why">{sentence(top.reasons[0])}</p>}
+      {st.people > 0 && <p className="people-line">{peopleSentence(st.people, st.hazard, st.level)}{d.population ? <span className="muted"> Obszar liczy {people(d.population, false).replace("~", "ok. ")} mieszkańców.</span> : null}</p>}
+      {d.area.approx && <p className="small muted">Mała gmina: wynik z komórki siatki (ok. 36 km²) obejmującej jej środek.</p>}
+      {hot.length > 0 && (
+        <div className="hz-tiles">
+          {hot.map((h: any) => (
+            <button key={h.hazard} className={`hz-tile tint-${h.level}`} onClick={() => go("mapa", { params: { hz: h.hazard } })}
+              title={h.reasons?.join("; ") || ""}>
+              <span className="hz-name"><HzIcon hazard={h.hazard} /> {h.name}</span>
+              <LevelChip level={h.level} label={`${LEVEL_NAMES[h.level]}, od ${h.when}`} />
+              {h.reasons?.[0] && <span className="small hz-why">{sentence(h.reasons[0])}</span>}
+              {(h.level >= 3 ? h.people_3plus : h.people_2plus) > 0 && <span className="small muted">{people(h.level >= 3 ? h.people_3plus : h.people_2plus).replace("~", "ok. ")}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {calm.length > 0 && <p className="hz-calm">W normie: {calm.map((h: any) => h.name.toLowerCase()).join(", ")}.</p>}
+    </section>
+  );
+}
+
+/** „Kto to robi”: zadania w toku z wykonawcą, bez wykonawcy, ostatnie przekazanie dyżuru (tablica Sztabu). */
+function TeamCard({ areaId, live }: { areaId: string; live: boolean }) {
+  const { go } = useApp();
+  const [b, setB] = useState<any>(undefined);
+  const [ho, setHo] = useState<any>(null);
+  useEffect(() => {
+    setB(undefined); setHo(null);
+    if (!live || (STATIC && !/^(pl|woj:)/.test(areaId))) { setB(null); return; }   // demo: tablice tylko kraju i województw
+    get(`/api/team/board/${areaId}`).then(setB).catch(() => setB(null));
+    get(`/api/team/handover/${areaId}`).then(setHo).catch(() => setHo(null));
+  }, [areaId, live]);
+  const cols = b?.columns || {};
+  const open = [...(cols["nowa"] || []), ...(cols["przyjęta"] || [])];
+  const doing = open.filter((c: any) => c.assignee);
+  const nobody = open.filter((c: any) => !c.assignee);
+  const last = ho?.handovers?.[0];
+  return (
+    <section className="card team-card">
+      <div className="card-head"><h2>Kto to robi</h2><button className="link" onClick={() => go("sztab")}>Sztab</button></div>
+      {b === undefined ? <p className="small muted">…</p> : !b ? (
+        <p className="small muted">{!live ? "W ćwiczeniu i odtworzeniu zadań się nie przydziela." : STATIC ? "Sztab demo: kraj i województwa." : "Tablica zespołu jest dostępna dla województw i kraju."}</p>
+      ) : (
+        <>
+          <ul className="who-list">
+            {doing.slice(0, 3).map((c: any) => (
+              <li key={c.id}><span className="avatar sm" aria-hidden>{initials(c.assignee.display_name)}</span>
+                <span><b>{cleanName(c.assignee.display_name)}</b><span className="small muted">{c.title}</span></span></li>
+            ))}
+          </ul>
+          <p className={`small ${nobody.length ? "warn-text" : "muted"}`}>{nobody.length ? `${nobody.length} ${zadania(nobody.length).replace(/^otwart\S+ /, "")} bez wykonawcy` : "Każde otwarte zadanie ma wykonawcę."}</p>
+          {last && <p className="small muted">Ostatnia zmiana dyżuru: {cleanName(last.from_name || last.from_user || "")} → {last.ack_at ? `${cleanName(last.ack_name || "")} (potwierdzone)` : "czeka na potwierdzenie"}.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+const initials = (n: string) => cleanName(n).split(/\s+/).filter((w) => /^\p{Lu}/u.test(w)).slice(-2).map((w) => w[0]).join("");
+/** Pierwsza litera wielka, kropka na końcu, bez technicznych nawiasów z liczbami w środku zdania. */
+function sentence(t: string) {
+  const x = t.trim().replace(/\s+—\s+/g, ": ");
+  return x.charAt(0).toUpperCase() + x.slice(1) + (/[.!?)]$/.test(x) ? "" : ".");
+}
+function peopleSentence(n: number, hazard: string, level: number) {
+  const who = people(n).replace("~", "Ok. ");
+  const where = hazard === "flood" ? "w strefie zalewowej (woda stuletnia)" : "na terenie objętym zagrożeniem";
+  return `${who} ${where}, gdzie poziom jest ${level >= 3 ? "wysoki lub wyższy" : "co najmniej umiarkowany"}.`;
 }
 
 function groupUnits(units: any[]): [string, Record<string, number>][] {
@@ -289,23 +363,25 @@ function Changes({ d, kids }: { d: any; kids: any[] | null }) {
   const mark = () => { saveSnap(areaId, mode, cur); setPrev(cur); };
   const toggle = ic?.prev && (
     <div className="seg small ch-src" role="group" aria-label="Zmiany liczone od">
-      <button className={src === "issue" ? "on" : ""} onClick={() => setSrc("issue")} title="Wspólne dla wszystkich: porównanie dwóch ostatnich wydań z archiwum">od poprzedniego wydania</button>
+      <button className={src === "issue" ? "on" : ""} onClick={() => setSrc("issue")} title="Wspólne dla wszystkich: porównanie dwóch ostatnich wydań z archiwum">od wydania</button>
       <button className={src === "visit" ? "on" : ""} onClick={() => setSrc("visit")} title="Tylko w tej przeglądarce: od chwili „Oznacz jako przejrzane”">od mojej wizyty</button>
     </div>
   );
   if (src === "visit" && !prev) return (
-    <section className="changes first"><span className="eyebrow">co się zmieniło</span>{toggle}
-      <span>Wydanie z {d.issued}: {d.recommendations.open} {zadania(d.recommendations.open)}. Przy następnej wizycie pokażemy tu zmiany od teraz.</span></section>
+    <section className="card changes first"><div className="card-head"><h2>Co się zmieniło</h2></div>{toggle}
+      <p className="small">Pierwsza wizyta w tym obszarze: {d.recommendations.open} {zadania(d.recommendations.open)}. Następnym razem pokażemy tu zmiany od teraz.</p></section>
   );
-  const label = src === "issue" ? `wydanie ${whenPl(ic.issue.at)} wobec ${whenPl(ic.prev.at)}` : `od Twojej ostatniej wizyty · ${whenPl(prev!.at)}`;
+  const label = src === "issue" ? `Wydanie ${whenPl(ic.issue.at)} wobec ${whenPl(ic.prev.at)}` : `Od Twojej wizyty ${whenPl(prev!.at)}`;
   return (
-    <section className={`changes ${ch.length ? "has" : ""}`}>
-      <span className="eyebrow">{label}</span>{toggle}
-      {!ch.length ? <span className="muted">Bez zmian.</span> : (
+    <section className={`card changes ${ch.length ? "has" : ""}`}>
+      <div className="card-head"><h2>Co się zmieniło</h2></div>
+      {toggle}
+      <p className="small muted ch-label">{label}</p>
+      {!ch.length ? <p className="small">Bez zmian.</p> : (
         <ul className="change-list">
           {ch.map((c, i) => (
             <li key={i} className={`ch-${c.dir}`}>
-              <span className="ch-mark" aria-hidden>{c.dir === "up" ? "▲" : c.dir === "down" ? "▼" : c.dir === "new" ? "+" : "•"}</span>
+              <span className="ch-mark" aria-hidden>{c.dir === "up" ? <Up /> : c.dir === "down" ? <Down /> : c.dir === "new" ? <Plus /> : <Diamond />}</span>
               {c.go ? <button className="link" onClick={() => c.go!.area ? go("pulpit", { area: c.go!.area }) : c.go!.rec ? go("mapa", { params: { rec: c.go!.rec, panel: "recs" } }) : go("mapa", { params: { panel: c.go!.panel } })}>{c.text}</button> : c.text}
             </li>
           ))}
@@ -314,6 +390,12 @@ function Changes({ d, kids }: { d: any; kids: any[] | null }) {
       {src === "visit" && ch.length > 0 && <button className="btn" onClick={mark}>Oznacz jako przejrzane</button>}
     </section>
   );
+}
+
+/** „1 otwarte”, „3 otwarte”, „7 otwartych” */
+function otwarte(n: number) {
+  const d = n % 10, t = n % 100;
+  return n === 1 || (d >= 2 && d <= 4 && (t < 12 || t > 14)) ? "otwarte" : "otwartych";
 }
 
 /** odmiana: 1 otwarte zadanie, 2–4 otwarte zadania, 5+ otwartych zadań */

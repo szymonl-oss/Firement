@@ -1,5 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { STATIC, get, post } from "./api";
+import { ModeSelect } from "./ui";
+import { setTheme, useTheme } from "./theme";
+import { Chevron, Moon, Sun } from "./icons";
 
 /** Konto użytkownika. Instancja z kontami (POZOGA_AUTH=1): bez sesji — ekran logowania; zapisy podpisuje konto.
  *  Instancja bez kont (tryb deweloperski) i wersja demonstracyjna: bez logowania (demo — tylko odczyt). */
@@ -73,31 +76,45 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-/** Kafelek konta w nagłówku: nazwa, rola i jednostka; menu: dziennik zmian, wyloguj. W demo — gość tylko do odczytu. */
+/** Menu konta w nagłówku: kto jest zalogowany, tryb pracy (stan rzeczywisty / ćwiczenie / odtworzenie), motyw
+ *  (dzień / noc), dziennik zmian, wylogowanie. W demo — gość tylko do odczytu. */
 export function UserChip({ onJournal }: { onJournal: () => void }) {
   const { enabled, user, logout } = useAuth();
   const [open, setOpen] = useState(false);
-  if (STATIC) {
-    return (
-      <button className="user-chip" onClick={onJournal} title="Wersja demonstracyjna: bez logowania, tylko odczyt. Dziennik zmian pokazuje przykładowe wpisy kont demo.">
-        <span className="eyebrow">demo</span><b>Gość · tylko odczyt</b>
-      </button>
-    );
-  }
-  if (!enabled || !user) {
-    return <button className="user-chip" onClick={onJournal} title="Instancja bez kont (tryb deweloperski)"><span className="eyebrow">bez kont</span><b>Dziennik</b></button>;
-  }
+  const theme = useTheme();
+  const ref = React.useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", h); document.addEventListener("keydown", k);
+    return () => { document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); };
+  }, [open]);
+  const name = STATIC ? "Gość" : user ? user.name : "Bez kont";
+  const role = STATIC ? "demo, tylko odczyt" : user ? user.role_label : "tryb deweloperski";
+  const initials = name.split(/\s+/).filter((w) => /^\p{Lu}/u.test(w)).slice(-2).map((w) => w[0]).join("") || name[0];
   return (
-    <div className="user-menu">
-      <button className="user-chip" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span className="eyebrow">{user.role_label}</span><b>{user.name}</b><span className="caret">▾</span>
+    <div className="user-menu" ref={ref}>
+      <button className="user-chip" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" title={`${name}: ${role}`}>
+        <span className="avatar" aria-hidden>{initials}</span><span className="user-name">{name}</span><Chevron />
       </button>
       {open && (
-        <div className="user-pop card" onMouseLeave={() => setOpen(false)}>
-          <p className="small"><b>{user.name}</b><br /><span className="muted">{user.unit || "—"} · {user.role_label}</span></p>
-          <p className="small muted">Obszar konta: {user.area_id === "pl" ? "cały kraj" : user.area_id}</p>
-          <button className="btn" onClick={() => { setOpen(false); onJournal(); }}>Dziennik zmian{user.perms.includes("users") ? " i konta" : ""}</button>
-          <button className="btn" onClick={logout}>Wyloguj</button>
+        <div className="user-pop" role="menu">
+          <div className="user-who">
+            <b>{name}</b>
+            <span className="muted small">{STATIC ? "Wersja demonstracyjna: bez logowania, tylko odczyt." : user ? `${user.role_label}${user.unit ? `, ${user.unit}` : ""}` : "Instancja bez kont."}</span>
+            {user && !STATIC && <span className="muted small">Obszar konta: {user.area_id === "pl" ? "cały kraj" : user.area_id}</span>}
+          </div>
+          <ModeSelect />
+          <div className="menu-row">
+            <span className="menu-label">Motyw</span>
+            <div className="seg" role="group" aria-label="Motyw">
+              <button className={theme === "light" ? "on" : ""} onClick={() => setTheme("light")}><Sun /> dzień</button>
+              <button className={theme === "dark" ? "on" : ""} onClick={() => setTheme("dark")}><Moon /> noc</button>
+            </div>
+          </div>
+          <button className="menu-item" onClick={() => { setOpen(false); onJournal(); }}>Dziennik zmian{user?.perms.includes("users") ? " i konta" : ""}</button>
+          {enabled && user && !STATIC && <button className="menu-item" onClick={logout}>Wyloguj</button>}
         </div>
       )}
     </div>

@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useState } from "react";
 import { STATIC, get, post } from "./api";
 import { useApp } from "./context";
 import { useAuth } from "./auth";
-import { HZ_ICON, LEVEL_NAMES } from "./ui";
+import { LevelChip, LEVEL_NAMES, shortUnit, cleanName } from "./ui";
 import { StatusEditor } from "./RecCard";
-import { KIND_ICON, RecThread, type TeamEvent, useTeam, useTeamEvents, when } from "./team";
+import { KindIcon, RecThread, type TeamEvent, useTeam, useTeamEvents, when } from "./team";
+import { Check, Comment } from "./icons";
 
 /** Sztab obszaru: kto jest na dyżurze, tablica zadań (nowe / przyjęte / zrealizowane) z wykonawcami i komentarzami,
  *  strumień zdarzeń zespołu, przekazanie dyżuru z potwierdzeniem przejęcia. */
@@ -58,7 +59,7 @@ export default function Sztab() {
           <span className="eyebrow">Na dyżurze (aplikacja otwarta)</span>
           {STATIC ? <span className="small muted">w demo niedostępne</span>
             : online.length === 0 ? <span className="small muted">nikt poza Tobą{live ? "" : " (bez kont)"}</span>
-              : <div className="presence-list">{online.map((u) => <span key={u.id} className="chip presence-chip" title={`${u.unit || ""} · ${u.role_label}`}><i className="dot-on" aria-hidden />{u.name}</span>)}</div>}
+              : <div className="presence-list">{online.map((u) => <span key={u.id} className="chip presence-chip" title={`${u.unit || ""} · ${u.role_label}`}><i className="dot-on" aria-hidden />{cleanName(u.name)}</span>)}</div>}
         </div>
       </div>
       {err && board?.missing && <p className="small muted">Tablica dla tego obszaru niedostępna{STATIC ? " w wersji demonstracyjnej (Sztab demo: kraj i województwa)" : ""}: {err}</p>}
@@ -84,9 +85,9 @@ export default function Sztab() {
             <ul className="ev-stream">
               {events.slice(0, 40).map((e) => (
                 <li key={e.id} className={`k-${e.kind}`}>
-                  <span className="ev-icon" aria-hidden>{KIND_ICON[e.kind] ?? "•"}</span>
+                  <span className="ev-icon" aria-hidden><KindIcon kind={e.kind} /></span>
                   <span><span className="muted small">{when(e.at)} · {e.kind_label}</span><br />
-                    {e.ref_type === "reco" ? <a href="#" onClick={(x) => { x.preventDefault(); setOpen(e.ref_id); }}>{e.text}</a> : e.text}</span>
+                    {e.ref_type === "reco" ? <a href="#" onClick={(x) => { x.preventDefault(); setOpen(e.ref_id); }}>{cleanName(e.text)}</a> : cleanName(e.text)}</span>
                 </li>
               ))}
             </ul>
@@ -103,19 +104,19 @@ function BoardCard({ c, me, open, onToggle, onSaved }: { c: any; me?: string; op
     <div className={`board-card ${open ? "open" : ""} ${a?.login && a.login === me ? "mine" : ""}`}>
       <button className="board-card-head" onClick={onToggle} aria-expanded={open}>
         <span className="rank">{c.rank}</span>
-        <span className={`chip lvl-chip lvl-${c.level}`}>{HZ_ICON[c.hazard]} {LEVEL_NAMES[c.level]}</span>
-        {c.comments > 0 && <span className="chip" title="komentarze">✎ {c.comments}</span>}
+        <LevelChip level={c.level} hazard={c.hazard} />
+        {c.comments > 0 && <span className="chip chip-ico" title="komentarze"><Comment /> {c.comments}</span>}
         {a?.login && a.login === me && <span className="chip mine-chip">moje</span>}
       </button>
       <div className="board-title" onClick={onToggle}>{c.title}</div>
-      <div className="small muted">{c.area_name}{c.scope_from ? ` · z poziomu: ${c.scope_from}` : ""}</div>
-      <div className="small">{a ? <>Wykonuje: <b>{a.display_name}</b></> : <span className="muted">bez wykonawcy</span>}
+      <div className="small muted" title={c.area_name}>{shortUnit(c.area_name)}{c.scope_from ? ` · z poziomu: ${c.scope_from}` : ""}</div>
+      <div className="small">{a ? <>Wykonuje: <b>{cleanName(a.display_name)}</b></> : <span className="muted">bez wykonawcy</span>}
         {c.status_info && <span className="muted"> · {c.status_info.author || "—"}, {when(c.status_info.at)}</span>}</div>
       {open && (
         <div className="rec-body" onClick={(e) => e.stopPropagation()}>
           <StatusEditor r={c} onSaved={onSaved} />
           <RecThread r={c} />
-          <p className="small"><a href={`#/mapa/${c.area_id || "pl"}?rec=${encodeURIComponent(c.id)}`}>Pokaż na mapie i szczegóły rekomendacji →</a></p>
+          <p className="small"><a href={`#/mapa/${c.area_id || "pl"}?rec=${encodeURIComponent(c.id)}`}>Pokaż na mapie i szczegóły zadania</a></p>
         </div>
       )}
     </div>
@@ -157,9 +158,9 @@ function Handover({ ho, canHand, areaId, me, onDone }: { ho: any; canHand: boole
         <ul className="handover-list small">
           {ho.handovers.map((h: any) => (
             <li key={h.id}>
-              <b>{when(h.at)}</b> · przekazał(a) {h.from_name || "—"}{h.payload ? ` · otwartych ${h.payload.open?.length ?? "?"}` : ""}
+              <b>{when(h.at)}</b> · przekazanie: {cleanName(h.from_name) || "—"}{h.payload ? ` · otwartych ${h.payload.open?.length ?? "?"}` : ""}
               {h.note && <div className="handover-note">„{h.note}”</div>}
-              {h.ack_at ? <div className="muted">✓ przejął(ęła) {h.ack_name}, {when(h.ack_at)}{h.ack_note ? ` — „${h.ack_note}”` : ""}</div>
+              {h.ack_at ? <div className="muted"><Check /> przyjęcie: {cleanName(h.ack_name)}, {when(h.ack_at)}{h.ack_note ? ` — „${h.ack_note}”` : ""}</div>
                 : <div className="handover-wait">czeka na potwierdzenie przejęcia
                   {canHand && pending?.id === h.id && h.from_user !== me && (
                     <div className="form-row">

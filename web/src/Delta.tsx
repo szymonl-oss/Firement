@@ -1,14 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS, csrfHeaders } from "./api";
 import { useAuth } from "./auth";
-import { AreaBackLink, ProbBar } from "./ui";
+import { AreaBackLink, LevelChip, ProbBar } from "./ui";
 
 /** Panele Delty (komórka, jednostka, siły, rejestr, dziennik decyzji, ocena odtworzenia, nowcast) — używane przez mapę sytuacyjną. */
 
 export const LEVEL_NAMES = ["brak", "niskie", "umiarkowane", "wysokie", "bardzo wysokie"];
 // poziom zagrożenia = jedna rampa sekwencyjna (ta sama, zwalidowana, co ryzyko pożaru); typ zagrożenia = etykieta
 export const levelColor = (l: number, a = 255) => hexToRgb(RISK_COLORS[Math.max(0, Math.min(4, l))], a);
-const HZ_ICON: Record<string, string> = { wildfire: "🔥", flood: "🌊", wind: "🌪", heat: "☀", cold: "❄" };
 export const STATUS_CLASS: Record<string, string> = { "gotowa": "good", "w akcji": "critical", "ograniczona": "warning", "wyłączona": "off" };
 export const STATUS_RGB: Record<string, [number, number, number]> = {
   "gotowa": [10, 172, 35], "w akcji": [220, 60, 61], "ograniczona": [251, 179, 21], "wyłączona": [120, 120, 120] };
@@ -51,7 +50,7 @@ export function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: strin
             <div key={day} className="cell-day">
               <div className="eyebrow">{day}</div>
               {hs.map((h: any) => (
-                <div key={h.hazard} className="small"><span className={`chip lvl-chip lvl-${h.level}`}>{HZ_ICON[h.hazard]} {LEVEL_NAMES[h.level]}</span>
+                <div key={h.hazard} className="small"><LevelChip level={h.level} hazard={h.hazard} />
                   {h.prob != null && <> <ProbBar p={h.prob} /></>} {h.reasons.join("; ")}</div>
               ))}
             </div>
@@ -351,7 +350,7 @@ export function NowcastRecs({ recs, onPick }: { recs: any[]; onPick: (r: any) =>
       <h3>Najbliższe godziny</h3>
       {!recs?.length ? <p className="small muted">Brak zagrożeń na poziomie wysokim w najbliższych 12 h.</p> : recs.slice(0, 12).map((r) => (
         <div key={r.id} className="rec" onClick={() => onPick(r)}>
-          <div className="rec-head"><span className="rank">{r.rank}</span><span className={`chip lvl-chip lvl-${r.level}`}>{HZ_ICON[r.hazard]} {r.hazard_name} — {r.level_name}</span></div>
+          <div className="rec-head"><span className="rank">{r.rank}</span><LevelChip level={r.level} hazard={r.hazard} label={`${r.hazard_name}: ${r.level_name}`} /></div>
           <div className="small"><b>{r.area_name}</b> · od {hourLabel(r.first)}, szczyt {hourLabel(r.peak)} · {r.n_cells} kom.</div>
           <div className="small muted">{r.reasons.join("; ")}</div>
           <div className="small">→ {r.actions[0]}</div>

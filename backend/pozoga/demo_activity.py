@@ -22,11 +22,11 @@ log = logging.getLogger(__name__)
 AREA = "woj:22"                         # pomorskie — dyżur SK KW PSP Gdańsk
 UNIT = "psp-13421604346"                # JRG 2 Gdańsk (rejestr przykładowy)
 ACCOUNTS = [  # login, rola, nazwa, jednostka, obszar
-    ("admin.demo", "admin", "Administrator (konto demo)", "KG PSP — CKR", "pl"),
-    ("dyz.gdansk", "dyzurny", "mł. kpt. Anna Wiśniewska (konto demo)", "SK KW PSP Gdańsk", AREA),
-    ("dyz2.gdansk", "dyzurny", "mł. kpt. Ewa Lis (konto demo)", "SK KW PSP Gdańsk", AREA),
-    ("analityk.demo", "analityk", "Piotr Zieliński (konto demo)", "Wydział analiz KW PSP", "pl"),
-    ("obserwator.demo", "obserwator", "Obserwator (konto demo)", "Urząd Wojewódzki — CZK", "pl"),
+    ("admin.demo", "admin", "Administrator systemu", "KG PSP — CKR", "pl"),
+    ("dyz.gdansk", "dyzurny", "mł. kpt. Anna Wiśniewska", "SK KW PSP Gdańsk", AREA),
+    ("dyz2.gdansk", "dyzurny", "mł. kpt. Ewa Lis", "SK KW PSP Gdańsk", AREA),
+    ("analityk.demo", "analityk", "Piotr Zieliński", "Wydział analiz KW PSP", "pl"),
+    ("obserwator.demo", "obserwator", "Obserwator UW", "Urząd Wojewódzki — CZK", "pl"),
 ]
 
 

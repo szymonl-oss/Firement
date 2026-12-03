@@ -7,7 +7,8 @@ import { latLngToCell } from "h3-js";
 import { get, fmt, hexToRgb, LEVEL_ALPHA, PROB_COLORS, probBin } from "../../api";
 
 import { LEVEL_NAMES, levelColor, q } from "../../Delta";
-import { HZ_ICON } from "../../ui";
+import { HZ_SHORT } from "../../ui";
+import { getTheme, INK } from "../../theme";
 import type { Time } from "../../context";
 import type { Tip, Pick } from "../types";
 
@@ -67,17 +68,17 @@ export function useHazardData(on: Set<string>, time: Time, scenario: string, rea
 }
 
 export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string; dim: boolean; zoom: number; recs: any[]; selRec: any;
-  tip: Tip; pick: Pick }) {
+  tip: Tip; pick: Pick; minLevel?: number }) {
   const { on, hazard, tip, pick } = o;
   const L: any[] = [];
   if (on.has("hz")) {
-    const data = d.cells.map((c: any) => ({ ...c, l: hazard === "all" ? c.mx : (c.lv[hazard] ?? 0) })).filter((c: any) => c.l >= 2);   // niskie nie jest rysowane — mapa pokazuje tylko to, co wymaga uwagi
+    const data = d.cells.map((c: any) => ({ ...c, l: hazard === "all" ? c.mx : (c.lv[hazard] ?? 0) })).filter((c: any) => c.l >= (o.minLevel ?? 2));   // niskie nigdy; umiarkowane na życzenie — mapa pokazuje to, co wymaga decyzji
     if (data.length) L.push(new H3HexagonLayer({
       id: "hz", data, getHexagon: (c: any) => c.h3, extruded: false, stroked: false, pickable: true,
       getFillColor: (c: any) => levelColor(c.l, Math.round(LEVEL_ALPHA[c.l] * (o.dim ? 0.5 : 1))), updateTriggers: { getFillColor: [hazard, o.dim] },
       onClick: (i: any) => i.object && pick({ type: "cell", id: i.object.h3 }),
       onHover: (i: any) => tip(i.object ? `<b>Zagrożenie: ${LEVEL_NAMES[i.object.l]}</b><br/>` +
-        Object.entries(i.object.lv).sort((a: any, b: any) => b[1] - a[1]).map(([h, l]: any) => `${HZ_ICON[h]} ${LEVEL_NAMES[l]}`).join("<br/>") +
+        Object.entries(i.object.lv).sort((a: any, b: any) => b[1] - a[1]).map(([h, l]: any) => `${HZ_SHORT[h]}: ${LEVEL_NAMES[l]}`).join("<br/>") +
         `<br/><span class="muted">kliknij: powody i najbliższe siły</span>` : null, i),
     }));
   }
@@ -94,7 +95,7 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
   }
   if (o.selRec?.cells?.length) {
     L.push(new H3HexagonLayer({ id: "selcells", data: o.selRec.cells.map((h: string) => ({ h3: h })), getHexagon: (c: any) => c.h3,
-      filled: false, stroked: true, extruded: false, getLineColor: [255, 255, 255, 230], lineWidthMinPixels: 1.5 }));
+      filled: false, stroked: true, extruded: false, getLineColor: [...INK[getTheme()], 230], lineWidthMinPixels: 1.5 }));
   }
   if (on.has("warn") && d.warn?.areas?.features?.length) {
     L.push(new GeoJsonLayer({
@@ -116,8 +117,10 @@ export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string
     }));
   }
   if (on.has("hydro") && d.hydro.length) {
+    // stany w normie dopiero po przybliżeniu — w skali kraju widać tylko wodowskazy ponad ostrzegawczym
+    const hydro = o.zoom >= 8 ? d.hydro : d.hydro.filter((s: any) => s.status >= 2);
     L.push(new ScatterplotLayer({
-      id: "hydro", data: d.hydro, getPosition: (s: any) => [s.lon, s.lat], radiusUnits: "pixels",
+      id: "hydro", data: hydro, getPosition: (s: any) => [s.lon, s.lat], radiusUnits: "pixels",
       getRadius: (s: any) => (s.status >= 2 ? 4 + s.status * 1.5 : 2.5), stroked: true, lineWidthMinPixels: 1,
       getFillColor: (s: any) => (s.status >= 2 ? levelColor(s.status) : [110, 120, 135, 140]),
       getLineColor: (s: any) => (s.status >= 2 ? [245, 246, 248, 235] : [17, 19, 23, 255]), getLineWidth: (s: any) => (s.status >= 2 ? 1.5 : 1), lineWidthUnits: "pixels", pickable: true,
@@ -152,5 +155,5 @@ export function buildRecs(o: { on: Set<string>; recs: any[]; selRec: any; tip: T
 }
 
 export function useMemoHazards(d: HazardData, o: Parameters<typeof buildHazards>[1]) {
-  return useMemo(() => buildHazards(d, o), [d.cells, d.warn, d.hydro, d.zones, o.on, o.hazard, o.dim, o.zoom >= 12, o.selRec]);
+  return useMemo(() => buildHazards(d, o), [d.cells, d.warn, d.hydro, d.zones, o.on, o.hazard, o.dim, o.zoom >= 12, o.zoom >= 8, o.selRec, o.minLevel]);
 }

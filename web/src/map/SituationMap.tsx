@@ -4,18 +4,26 @@ import { MapboxOverlay } from "@deck.gl/mapbox";
 import { areaOutlineLayer, fitArea } from "../ui";
 import type { AreaInfo } from "../context";
 import type { Focus } from "./types";
+import { BASEMAP, getTheme, useTheme } from "../theme";
 
 /** Jedna instancja MapLibre + nakładka deck.gl dla wszystkich warstw sytuacyjnych. Rastry WMS (ISOK od z12, EFFIS FWI)
  *  jako warstwy MapLibre; zrzut do meldunku (preserveDrawingBuffer); `compact` — bez kontrolek (pulpit, druk). */
 
-const STYLE = "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 const ISOK_WMS = "https://wody.isok.gov.pl/wss/INSPIRE/INSPIRE_NZ_HY_MZPMRP_WMS";
 const GFM = "https://geoserver.gfm.eodc.eu/geoserver/gfm/wms?service=WMS&request=GetMap&version=1.3.0&layers=observed_flood_extent&styles=&format=image/png&transparent=true&crs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}";
 const EFFIS = "https://maps.effis.emergency.copernicus.eu/effis?service=WMS&request=GetMap&version=1.1.1&layers=mf010.fwi&styles=&format=image/png&transparent=true&srs=EPSG:3857&width=256&height=256&bbox={bbox-epsg-3857}";
 
 export type MapApi = { snapshot: () => string | null; map: () => maplibregl.Map | null };
 
-export default function SituationMap({ layers, area, focus, isok = false, effisDay = null, gfmRange = null, compact = false, apiRef, onZoom, tipRef, children }: {
+type Props = Parameters<typeof Inner>[0];
+
+/** Zmiana motywu = nowa instancja mapy z innym podkładem (warstwy WMS dodawane w `load` wracają same). */
+export default function SituationMap(p: Props) {
+  const theme = useTheme();
+  return <Inner key={theme} {...p} />;
+}
+
+function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = null, compact = false, apiRef, onZoom, tipRef, children }: {
   layers: any[]; area: AreaInfo; focus?: Focus; isok?: boolean; effisDay?: string | null; gfmRange?: string | null; compact?: boolean;
   apiRef?: React.MutableRefObject<MapApi | null>; onZoom?: (z: number) => void; tipRef?: React.RefObject<HTMLDivElement>; children?: React.ReactNode;
 }) {
@@ -25,7 +33,7 @@ export default function SituationMap({ layers, area, focus, isok = false, effisD
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    const m = new maplibregl.Map({ container: ref.current!, style: STYLE, center: [19.3, 52.0], zoom: compact ? 5 : 5.6,
+    const m = new maplibregl.Map({ container: ref.current!, style: BASEMAP[getTheme()], center: [19.3, 52.0], zoom: compact ? 5 : 5.6,
       attributionControl: { compact: true }, canvasContextAttributes: { preserveDrawingBuffer: true }, interactive: true });
     if (compact) m.scrollZoom.disable();   // na pulpicie przewijanie strony nie przybliża mapy
     else {
