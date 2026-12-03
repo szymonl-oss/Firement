@@ -28,6 +28,7 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | UI | React + MapLibre + deck.gl: heksagony ryzyka, incydenty, wykrycia, remizy, EFFIS WMS, panel obiektu, analityka | `web/src/` |
 | **Pulpit obszaru** | Strona startowa na każdym szczeblu (kraj → województwo → komenda PSP → gmina): sytuacja jednym zdaniem, 5 zagrożeń × 72 h, do zrobienia, zagrożona infrastruktura, siły, pożary, tabela podjednostek. Wspólny obszar i tryb (stan rzeczywisty / ćwiczenie / odtworzenie) dla wszystkich widoków | `api/area.py`, `web/src/Pulpit.tsx`, `web/src/context.tsx` |
 | **Delta** | Wspólny obraz sytuacji i rekomendacje wyprzedzające (72 h) dla pięciu zagrożeń: pożary, powodzie i podtopienia, wichury i burze, upał i susza, mróz, śnieg i oblodzenie. Rejestr sił i środków, czasy dojazdu po grafie drogowym, bilans sprzętu z propozycjami przesunięć, briefing (szablon lub opcjonalnie model językowy), scenariusze ćwiczebne | `delta/`, `web/src/Delta.tsx` |
+| **Delta: skutki i obserwacje** | Model skutków (LightGBM: spodziewane interwencje PSP gmina × dzień, w silniku dla wichur), prognoza zespołowa ECMWF ENS (prawdopodobieństwo poziomów), zalew z satelity Sentinel-1 (Copernicus GFM) z potwierdzeniem hydrologicznym i zamykaniem dróg | `delta/impact.py`, `ingest/ensemble.py`, `ingest/gfm.py`, `web/src/ImpactQuality.tsx` |
 | **Infrastruktura** | Techniczny podgląd Polski z OSM: 38 rodzajów obiektów w 9 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, ratownictwo i zdrowie, obiekty wrażliwe, łączność), krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
 | Raport | Wnioski z danych generowane z bazy | `pozoga/report.py` → [`reports/raport_polska.md`](reports/raport_polska.md) |
 
@@ -264,6 +265,43 @@ Przy stanie alarmowym silnik **wyłącza z grafu drogowego węzły r8 w strefie 
 
 **Burze z radaru IMGW** (`ingest/radar.py`, co 10 min). Kompozyt maksymalnej odbiciowości COMPO_CMAX (POLRAD, 1 km) z otwartych danych IMGW. Komórka burzowa to obszar ≥ 45 dBZ i ≥ 4 km². Ruch liczony jest korelacją fazową dwóch kolejnych skanów (pole przesunięć) i dopasowaniem komórek w promieniu 15 km (maks. 100 km/h). Trasa jest ekstrapolowana na 0–120 min; komórki na trasie dostają w nowcaście 0–12 h poziom wichury umiarkowany (≥ 45 dBZ) lub wysoki (≥ 55 dBZ, możliwy grad) i opad nawalny z zależności Z-R (≥ 20 mm/h). Na mapie: warstwa „Burze z radaru (0–60 min)” — komórka, linia do położenia za 60 min. Skan starszy niż 30 min nie zmienia poziomów i jest wyszarzony. API: `/api/delta/radar`.
 
+## Delta: model skutków, prognoza zespołowa i zalew z satelity
+
+![Analityka: model skutków, prognoza zespołowa i walidacja zalewu z satelity](reports/screens/delta_impact.png)
+
+**Model skutków** (`delta/impact.py`, `make delta-impact`). Zamiast progu na jednej zmiennej LightGBM (rozkład Poissona) przewiduje liczbę interwencji PSP w gminie i dniu. Cechy:
+* pogoda: pomiar stacji IMGW przypisanej do gminy (poryw, opad 1- i 3-dniowy, świeży śnieg) i maksimum w sąsiedztwie 100 km;
+* ekspozycja gminy: ludność, budynki, udział budynków w ISOK Q 1%, las, zabudowa, mokradła, drogi, linie WN, zakłady Seveso;
+* pora roku.
+
+Model uczony jest na latach 2021–2024 (liczba drzew z wczesnego zatrzymania na 2024, próg zdarzenia strojony poza próbą), a sprawdzany na 2025 **tą samą miarą co progi**: zdarzenie to ≥ 2 / ≥ 10 interwencji na 100 tys. mieszkańców w obszarze stacji. Silnik używa modelu dla zjawiska tylko wtedy, gdy na 2025 jest lepszy od progów na obu poziomach.
+
+| zjawisko (meldunki PSP) | CSI umiarkowane: progi → model | CSI wysokie: progi → model | decyzja |
+|---|---|---|---|
+| silne wiatry | 0,23 → **0,28** | 0,10 → **0,16** | model w silniku |
+| opady deszczu (podtopienia) | 0,17 → 0,20 | 0,21 → 0,16 | zostają progi |
+| opady śniegu | 0,28 → 0,24 | 0,21 → 0,15 | zostają progi |
+
+O wichurach decydują poryw w sąsiedztwie (34% zysku drzew) i na stacji (24%), dalej pora roku i ludność. Skutki opadu i śniegu zależą od kanalizacji, rzeźby i odśnieżania, których dane stacyjne nie widzą; wezbrania rzek prowadzą wodowskazy i GloFAS. Prognozę modelu liczymy z prognozy węzła przeniesionej na skalę stacji (dopasowanie kwantyli z archiwum przebiegów). Z prognozą zespołową model liczony jest na każdym z 51 członków, co daje rozkład interwencji, a z niego P(≥ umiarkowane) i P(≥ wysokie). Zadanie gotowości pokazuje „spodziewane ~N interwencji (zakres 10–90%)” dla komendy, a zapotrzebowanie na sprzęt rośnie o zestaw na każde ~20 spodziewanych interwencji (maks. ×3). API: `/api/delta/impact`.
+
+**Prognoza zespołowa** (`ingest/ensemble.py`). ECMWF IFS ENS (51 członków, 0,25°) przez Open-Meteo Ensemble API dla 168 węzłów Delty: poryw, opad, śnieg, Tmax, Tmin na 4 dni.
+* Silnik liczy P(≥ poziom) jako udział członków ponad progiem.
+* Poziom to najwyższy z P ≥ 40% (`p_level` w `delta/impact.json`); szansa 10–40% na ≥ umiarkowane daje „niskie” z adnotacją „szansa X%”.
+* Prawdopodobieństwa trafiają do siatki (`hazard_cell.prob`, warstwa „Szansa zagrożenia ≥ umiarkowane”, paski w komórce i karcie zadania, procent w Meldunku) i do archiwum wydań. Miesięczna ocena (`delta/verify.py`) liczy z nich wynik Briera względem ERA5 i klimatologii.
+* Bez świeżej prognozy zespołowej (> 36 h), w ćwiczeniach i odtworzeniach silnik działa deterministycznie.
+* Siatki 10 km nie ma: ~3 300 punktów na odświeżenie przekracza darmowy limit Open-Meteo, który zapytania zespołowe liczy wielokrotnie. Z tego samego powodu pobieramy raz na dobę.
+
+**Zalew z satelity** (`ingest/gfm.py`). Copernicus Global Flood Monitoring publikuje dzienny zasięg wody powodziowej z radaru Sentinel-1 (przez chmury, ~20 m). Usługę WMS rasteryzujemy kaflami (0,001°) w oknie 4 dni (Sentinel-1 przelatuje co 1–3 dni):
+* zalane piksele → budynki w zalewie (komórki zabudowy r9 × udział zalania);
+* zalane piksele → powierzchnia zalewu w komórkach r6;
+* zalane piksele → węzły grafu drogowego r8 (≥ 10% zalane).
+
+Radar daje też fałszywe sygnały (mokry śnieg, zamarznięta lub zaorana gleba — 3 XII 2026 GFM pokazuje 665 km² „zalewu”, głównie na polach Lubelszczyzny i Mazowsza). Dlatego silnik podnosi poziom powodzi (≥ 50 budynków → bardzo wysokie, ≥ 1 → wysokie) tylko z **potwierdzeniem hydrologicznym**: wodowskaz, GloFAS albo ostrzeżenie ≥ umiarkowane w promieniu ~10 km. Bez potwierdzenia sygnał jest „do weryfikacji” (niskie, przy ≥ 50 budynkach umiarkowane). Potwierdzone zalane węzły wyłączane są z grafu niezależnie od strefy ISOK, a zadanie „dojazd przy zalaniu” podaje źródło zamknięć (strefa Q 1% przy stanie alarmowym i/lub obserwacja satelitarna). Na mapie: warstwa „Zalew z satelity (Sentinel-1)” — heksy z powierzchnią zalewu, od przybliżenia 9 piksele z WMS. Odtworzenie IX 2024 pokazuje obserwację z dnia wydania. API: `/api/delta/observed?date=`.
+
+**Walidacja na powodzi IX 2024** (`python -m pozoga.ingest.gfm validate`). Okno 14–22 IX: 215 km² zalewu i ~2 600 budynków w 196 komórkach.
+* 49% zalanej powierzchni leży w strefie ISOK Q 1%. Reszta to doliny bez map ISOK, zbiorniki i poldery, a także woda w miejscach, których mapy nie przewidziały.
+* Odtworzenie Delty oznaczyło ≥ wysokie 80% komórek z zalewem przed pierwszą obserwacją satelitarną (mediana wyprzedzenia 5 dni). W którymkolwiek wydaniu było to 87% komórek, w których leży 97% zalanych budynków.
+
 ## Infrastruktura: techniczny podgląd Polski
 
 Widok **Infrastruktura** pokazuje obiekty infrastruktury technicznej i krytycznej z OpenStreetMap (254 tys. obiektów, ~110 tys. km linii) i łączy je z zagrożeniami Delty. `ingest/infra.py` filtruje plik `poland-latest.osm.pbf` (pyosmium, ~5 min), klasyfikuje obiekty, nadaje krytyczność i dla każdego liczy:
@@ -350,6 +388,8 @@ Ograniczenia:
 | GUGiK — Usługa Geokodowania (UUG) | współrzędne adresów zakładów Seveso | usługa publiczna GUGiK |
 | Open-Meteo Flood API (GloFAS v4, Copernicus EMS) | prognoza i historia przepływu dobowego w wodowskazach | CC BY 4.0; dane Copernicus Emergency Management Service |
 | IMGW-PIB — radar POLRAD, kompozyt COMPO_CMAX | odbiciowość co 5 min, 1 km (komórki burzowe) | „Źródłem pochodzenia danych jest IMGW-PIB”; dane przetworzone |
+| Open-Meteo Ensemble API — ECMWF IFS ENS 0,25° | prognoza zespołowa 51 członków na 4 dni (prawdopodobieństwa, model skutków) | CC BY 4.0; dane ECMWF (CC BY 4.0); darmowe API tylko niekomercyjnie |
+| Copernicus EMS — Global Flood Monitoring (`observed_flood_extent`, WMS) | zasięg zalewu obserwowanego z Sentinel-1 (zalewy w silniku, zamknięcia dróg, warstwa mapy) | © European Union, Copernicus Emergency Management Service; dane Copernicus Sentinel |
 
 ## Architektura
 
@@ -385,4 +425,7 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Archiwum wydań zaczyna się 2 XII 2026.** Dla wcześniejszych dni oś czasu pokazuje tylko pożary (incydenty, wykrycia, ryzyko), wyjątkiem jest odtworzenie powodzi IX 2024. Pierwsza miesięczna ocena trafności pojawi się po pełnym miesiącu archiwum.
 * **GloFAS** to model globalny (~5 km): na małych rzekach i w górach systematycznie myli się co do wielkości przepływu, dlatego używamy go tylko dla stacji z przepływem ≥ 5 m³/s, a progi Q2/Q5/Q20 liczymy z jego własnej historii (nie z pomiarów IMGW). Zamknięcia dróg to strefa Q 1% w promieniu ~20 km od wodowskazu przy stanie alarmowym — przybliżenie, nie zasięg rzeczywistego zalania.
 * **Ludność** to model (Kontur, 2023) przeskalowany do GUS; w małych komórkach i dla powodzi (udział budynków w strefie) to szacunek rzędu wielkości. Prognoza ryzyka pożaru na +24…+72 h w demo jest wyeksportowana na dzień wydania Delty.
+* **Model skutków uczy się na pomiarach stacji, a działa na prognozie.** Przeniesienie prognozy na skalę stacji (kwantyle) wyrównuje rozkłady, ale nie poprawia błędu prognozy w danym dniu. Liczby interwencji to średnie oczekiwane z meldunków 2021–2024: zmiana sposobu meldowania, nowe drzewostany lub inna gęstość OSP przesuwają skalę. Model przyjęto tylko dla wichur.
+* **Prawdopodobieństwa z prognozy zespołowej nie są jeszcze skalibrowane.** ENS bywa zbyt pewny dla porywów (za mały rozrzut członków przy lokalnych zjawiskach), a archiwum prawdopodobieństw dopiero powstaje; wynik Briera pojawi się w ocenie miesięcznej. Darmowy limit Open-Meteo pozwala na jedno pobranie na dobę i bywa wyczerpany — wtedy silnik wraca do prognozy deterministycznej.
+* **Zalew z satelity** widzi wodę tylko w czasie przelotu Sentinel-1 (co 1–3 dni), nie widzi jej w gęstej zabudowie, lesie ani w cieniu radarowym (maska wykluczeń GFM), a mokry śnieg i zamarznięta gleba dają fałszywe sygnały. Dlatego bez potwierdzenia wodowskazem lub ostrzeżeniem obserwacja nie podnosi poziomu powyżej „do weryfikacji”. Okno 4 dni oznacza, że część wody mogła już opaść.
 * **Obiekty wrażliwe pochodzą z OpenStreetMap** — kompletność zależy od kategorii (szkoły i szpitale dobrze, DPS i przedszkola gorzej); to nie urzędowy wykaz. Flaga „strefa Q 1%” dotyczy tylko zagrożenia powodzią, flaga „zagrożenie ≥ wysokie” — komórki ~36 km², w której obiekt leży.

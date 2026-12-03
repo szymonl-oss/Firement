@@ -149,6 +149,7 @@ def export_delta(ex: "Exporter") -> None:
     issues = ex.save("/api/delta/issues") or []
     for d0 in sorted({i["d0"] for i in issues}):
         ex.save(f"/api/delta/archive/hazards?date={d0}")
+        ex.save(f"/api/delta/observed?date={d0}")      # zalew z satelity na dzień historyczny osi czasu
 
 
 REPLAY_KS = 3          # odtworzenia: dni horyzontu w demo (rozmiar)
@@ -258,6 +259,25 @@ def export_forecast(ex: "Exporter") -> None:
             ex.save(u)
     if not (ex.out / static_path(f"/api/alerts?day={issued}")).exists():
         ex.save(f"/api/alerts?day={issued}")
+    # dzień wydania jako dzień pożarowy demo: okna incydentów i wykryć (oś czasu bez 404), szczegóły nowych incydentów
+    ids: set[int] = set()
+    for w in WINDOWS:
+        start = (d0 - timedelta(days=w - 1)).isoformat()
+        fc = ex.save(f"/api/incidents?start={start}&end={issued}") or {"features": []}
+        ids |= {int(f["properties"]["id"]) for f in fc["features"]}
+        for inc_static in ("true", "false"):
+            ex.save(f"/api/hotspots?start={start}&end={issued}&include_static={inc_static}")
+    ex.save(f"/api/summary?day={issued}")
+    for iid in sorted(ids):
+        if not (ex.out / static_path(f"/api/ontology/incident/{iid}")).exists():
+            ex.save(f"/api/ontology/incident/{iid}")
+            ex.save(f"/api/scenario/{iid}")
+    mp = ex.out / "meta.json"
+    if mp.exists():
+        m = json.loads(mp.read_text())
+        if issued not in m.get("static_days", []):
+            m["static_days"] = m.get("static_days", []) + [issued]
+        mp.write_text(json.dumps(m, ensure_ascii=False))
     log.info("prognoza osi czasu %s…+3: razem %d plików, %.1f MB", issued, ex.n, ex.bytes / 1e6)
 
 

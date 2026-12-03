@@ -15,14 +15,15 @@ const pc = (x: any) => x == null ? "—" : `${Math.round(x * 100)}%`;
 /** Kalibracja w decylach: prognozowana a obserwowana średnia interwencji (punkt na przekątnej = model trafia w skalę). */
 function Deciles({ rows }: { rows: { decile: number; pred: number; obs: number }[] }) {
   const W = 220, H = 150, P = 28;
-  const mx = Math.max(...rows.flatMap((r) => [r.pred, r.obs]), 0.01) * 1.05;
-  const x = (v: number) => P + (v / mx) * (W - P - 8), y = (v: number) => H - P - (v / mx) * (H - P - 8);
+  // skala pierwiastkowa (ta sama na obu osiach — przekątna zostaje prostą): decyl najwyższy nie spłaszcza pozostałych
+  const mx = Math.sqrt(Math.max(...rows.flatMap((r) => [r.pred, r.obs]), 0.01) * 1.05);
+  const x = (v: number) => P + (Math.sqrt(v) / mx) * (W - P - 8), y = (v: number) => H - P - (Math.sqrt(v) / mx) * (H - P - 8);
   return (
     <svg width={W} height={H} role="img" aria-label="Kalibracja modelu w decylach">
-      <line x1={x(0)} y1={y(0)} x2={x(mx)} y2={y(mx)} stroke="var(--line)" strokeDasharray="3 3" />
-      <line x1={x(0)} y1={y(0)} x2={x(mx)} y2={y(0)} stroke="var(--line)" />
-      <line x1={x(0)} y1={y(0)} x2={x(0)} y2={y(mx)} stroke="var(--line)" />
-      <text x={W / 2} y={H - 6} fontSize="10" fill="var(--text-secondary)" textAnchor="middle">prognoza (śr. interwencji / gminę)</text>
+      <line x1={x(0)} y1={y(0)} x2={x(mx * mx)} y2={y(mx * mx)} stroke="var(--line)" strokeDasharray="3 3" />
+      <line x1={x(0)} y1={y(0)} x2={x(mx * mx)} y2={y(0)} stroke="var(--line)" />
+      <line x1={x(0)} y1={y(0)} x2={x(0)} y2={y(mx * mx)} stroke="var(--line)" />
+      <text x={W / 2} y={H - 6} fontSize="10" fill="var(--text-secondary)" textAnchor="middle">prognoza (śr. interwencji / gminę, skala √)</text>
       <text x={10} y={H / 2 - 10} fontSize="10" fill="var(--text-secondary)" textAnchor="middle" transform={`rotate(-90 10 ${H / 2 - 10})`}>obserwacja</text>
       {rows.map((r) => (
         <g key={r.decile}>
@@ -123,8 +124,8 @@ export function GfmCard({ q }: { q: any }) {
   return (
     <div className="card">
       <h3>Zalew z satelity a odtworzenie powodzi IX 2024</h3>
-      <p className="muted small">Copernicus GFM (radar Sentinel-1), okno {g.window}: {fmt(g.obs_km2)} km² zalewu, ~{fmt(g.bld_obs)} budynków
-        w {g.cells} komórkach. {pc(g.isok?.q1_share)} zalanej powierzchni leży w strefie ISOK Q 1% — reszta to doliny bez map ISOK, zbiorniki i polder.</p>
+      <p className="muted small">Copernicus GFM (radar Sentinel-1), okno {g.window.split("..").map((d: string) => d.slice(8) + "." + d.slice(5, 7)).join("–")}.2024: {fmt(g.obs_km2)} km² zalewu, ~{fmt(g.bld_obs)} budynków
+        w {g.cells} komórkach. {pc(g.isok?.q1_share)} zalanej powierzchni leży w strefie ISOK Q 1% — reszta to doliny bez map ISOK, zbiorniki i poldery.</p>
       <p className="small">Odtworzenie Delty oznaczyło ≥ wysokie <b>{pc(g.flagged3_before_obs)}</b> komórek z obserwowanym zalewem jeszcze przed pierwszą
         obserwacją satelitarną (mediana wyprzedzenia <b>{g.lead_days_median} dni</b>); łącznie w którymkolwiek wydaniu — {pc(g.flagged3_any)} komórek,
         w których leży {pc(g.bld_flagged3)} zalanych budynków.</p>

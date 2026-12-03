@@ -184,7 +184,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const obsDate = time.kind === "hist" ? time.t : replay ? (rday || null) : mode ? null : undefined;
   const observed = useObserved(on.has("observed") && ready, obsDate);
   const obsL = useMemo(() => buildObserved(observed, { on: on.has("observed"), zoom, tip, pick }), [observed, on, zoom < 9.5]);
-  const layers = useMemo(() => [...underL, ...obsL, ...hzL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL],
+  const layers = useMemo(() => [...underL, ...hzL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL],
     [underL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
