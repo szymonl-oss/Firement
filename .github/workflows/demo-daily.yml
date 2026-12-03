@@ -39,10 +39,11 @@ jobs:
       POZOGA_DATA: ${{ github.workspace }}/data
       POZOGA_AUTH: "0"
       TZ: Europe/Warsaw
-      PG: docker exec -i ${{ job.services.db.id }}
       GH_TOKEN: ${{ github.token }}
       RELEASE: demo-data
     steps:
+      - name: Kontener bazy (kontekst job dostępny dopiero w krokach)
+        run: echo "PG=docker exec -i ${{ job.services.db.id }}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
