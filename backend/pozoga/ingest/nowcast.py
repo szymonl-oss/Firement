@@ -111,10 +111,8 @@ def update() -> dict:
     db.execute("DELETE FROM nowcast_raw")
     db.upsert_df(raw, "nowcast_raw", key=["node_id", "ts"])
     out = nc.compute(raw, cn)
-    db.execute("DELETE FROM nowcast_cell")
-    if len(out):
-        arr = ["{" + ",".join(json.dumps(x, ensure_ascii=False) for x in rs) + "}" for rs in out.reasons]
-        db.copy_df(out.assign(reasons=arr), "nowcast_cell", ["h3", "ts", "hazard", "level", "reasons", "run_at"])
+    from . import radar
+    radar.apply_nowcast()   # zapis nowcast_cell: model + aktualne komórki burzowe z radaru
     lv = out.level.value_counts().sort_index().to_dict() if len(out) else {}
     res = {"nodes": len(nodes), "hours": int(raw.ts.nunique()), "cell_hours": len(out), "levels": lv,
            "lpi_nodes": int(raw.groupby("node_id").lpi.apply(lambda s: s.notna().any()).sum())}

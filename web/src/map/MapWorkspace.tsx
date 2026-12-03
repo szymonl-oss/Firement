@@ -15,6 +15,7 @@ import { useHazardData, buildHazards, buildRecs } from "./layers/hazards";
 import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
 import { useForceData, buildForces } from "./layers/forces";
 import { useInfraData, useInfraLayers, buildHotInfra } from "./layers/infra";
+import { useRadar, buildRadar } from "./layers/radar";
 import type { Selection, Focus } from "./types";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
@@ -174,8 +175,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
     [on, hot, kinds, zoom < 6.5, zoom >= 10, sel]);
   const recL = useMemo(() => buildRecs({ on, recs: shownRecs, selRec, tip, pick }), [on, shownRecs, selRec]);
-  const layers = useMemo(() => [...underL, ...hzL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...recL],
-    [underL, hzL, infraL, fireL, forceL, hotL, recL]);
+  const radar = useRadar(on.has("radar"), !mode);
+  const radarL = useMemo(() => buildRadar(radar, { on: on.has("radar") && !mode, tip }), [radar, on, mode]);
+  const layers = useMemo(() => [...underL, ...hzL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL],
+    [underL, hzL, infraL, fireL, forceL, hotL, radarL, recL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
@@ -208,7 +211,13 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           apiRef={mapApi} onZoom={setZoom} tipRef={tipRef}>
           {!leftOpen && <button className="map-btn map-btn-left" onClick={() => setLeftOpen(true)}>☰ Warstwy</button>}
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
-          {time.kind === "hist" && on.has("hz") && <div className="map-note small">Dzień historyczny — prognoz zagrożeń Delta brak; widać pożary i ryzyko.</div>}
+          {on.has("radar") && !mode && radar?.ts && time.kind !== "hist" && <div className="map-note small radar-note">
+            Radar IMGW {new Date(radar.ts).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}: {radar.cells.length
+              ? `${radar.cells.length} ${radar.cells.length === 1 ? "komórka burzowa" : "komórek burzowych"} ≥ 45 dBZ`
+              : "brak komórek burzowych ≥ 45 dBZ"}{radar.stale ? " · skan starszy niż 30 min (opóźnienie danych IMGW) — nie zasila nowcastu" : ""}</div>}
+          {time.kind === "hist" && on.has("hz") && hz.archive !== undefined && <div className="map-note small">{hz.archive
+            ? <>Dzień historyczny — zagrożenia z archiwum: wydanie {hz.archive.id.replace("T", " ")} (prognoza na ten dzień).</>
+            : <>Dzień historyczny — w archiwum wydań brak wydania z tego dnia (archiwum prowadzone od XII 2026); widać pożary i ryzyko.</>}</div>}
           <TimeBar ncMeta={mode ? null : ncMeta} />
         </SituationMap>
         {rightOpen && <Inspector panel={panel} setPanel={setPanel} sel={sel} setSel={pick} setFocus={setFocus} onClose={closeSel}

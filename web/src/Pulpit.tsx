@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { get, STATIC, fmt, RISK_NAMES } from "./api";
+import { get, STATIC, fmt, RISK_NAMES, people } from "./api";
 import { useApp, modeInfo } from "./context";
 import { AreaBreadcrumb, AreaPicker, HZ_ICON, LevelChip, LevelDot, LEVEL_NAMES } from "./ui";
 import { RecCard } from "./RecCard";
 import Meldunek from "./Meldunek";
-import { snapshot, loadSnap, saveSnap, diff, whenPl, type Snap } from "./changes";
+import { snapshot, loadSnap, saveSnap, diff, whenPl, type Snap, type Change } from "./changes";
 import type { MapApi } from "./map/SituationMap";
 import { SubscribeBox } from "./Ops";
 import { SECTOR_COLOR } from "./Infra";
@@ -20,6 +20,8 @@ const LAYOUT: Record<string, string[][][]> = {
   kppsp: [[["todo"], ["warn", "nowcast"]], [["forces"], ["infra", "vulnerable"]], [["map"], ["children", "fires"]]],
   gmi: [[["warn", "nowcast"], ["forces"]], [["vulnerable"], ["todo"]], [["map"], ["fires", "links"]]],
 };
+
+const HZ_NOUN: Record<string, string> = { wind: "wichury i burze", heat: "upał", cold: "mróz i śnieg", wildfire: "zagrożenie pożarowe" };
 
 export default function Pulpit() {
   const { areaId, area, scenario, mode, deltaMeta, go, myArea, setMyArea, rday } = useApp();
@@ -191,6 +193,9 @@ export default function Pulpit() {
             <div className="eyebrow">sytuacja · {area.level_label} · wydanie {d.issued} · horyzont 72 h</div>
             <h1><LevelDot level={st.level} />{st.text}</h1>
             {st.also?.length > 0 && <p className="small">Także: {st.also.join(" · ")}</p>}
+            {st.people > 0 && <p className="small people-line" title="Szacunek ludności z siatki Kontur Population skalowany do GUS; powódź — tylko część komórek w strefie zalewowej ISOK Q 1%">
+              <b>{people(st.people)}</b> {st.hazard === "flood" ? "w strefie zalewowej Q 1% tam, gdzie powódź" : "na obszarze, gdzie " + (HZ_NOUN[st.hazard] || "zagrożenie")} {st.level >= 3 ? "≥ wysokie" : "≥ umiarkowane"}
+              {d.population ? <span className="muted"> · ludność obszaru {people(d.population, false)}</span> : null}</p>}
             {d.area.approx && <p className="small muted">Mała gmina: dane z komórki siatki (~36 km²) obejmującej jej środek — wynik przybliżony.</p>}
             <div className="hz-tiles">
               {d.hazards.map((h: any) => (
@@ -200,6 +205,7 @@ export default function Pulpit() {
                   <LevelChip level={h.level} />
                   <span className="small muted">{h.level >= 2 ? `od ${h.when}` : "w normie"}</span>
                   {h.level >= 2 && h.reasons?.[0] && <span className="small hz-why">{h.reasons[0]}</span>}
+                  {h.level >= 2 && (h.people_3plus || h.people_2plus) > 0 && <span className="small muted">{people(h.level >= 3 ? h.people_3plus : h.people_2plus)}</span>}
                 </button>
               ))}
             </div>
@@ -263,10 +269,14 @@ function hourPl(iso: string) {
   return new Date(iso).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw" });
 }
 
-/** „Od Twojej ostatniej wizyty…” — różnice względem migawki zapisanej w tej przeglądarce. */
+/** „Co się zmieniło”: od poprzedniego wydania (archiwum serwera — to samo dla wszystkich) albo od ostatniej wizyty
+ *  w tej przeglądarce (migawka w localStorage). */
 function Changes({ d, kids }: { d: any; kids: any[] | null }) {
   const { areaId, mode, go } = useApp();
   const [prev, setPrev] = useState<Snap | null | undefined>(undefined);
+  const ic = d.issue_changes;
+  const [src, setSrc] = useState<"issue" | "visit">(ic?.prev ? "issue" : "visit");
+  useEffect(() => { setSrc(ic?.prev ? "issue" : "visit"); }, [areaId, mode, !!ic?.prev]);
   useEffect(() => {
     if (!kids) return;
     const p = loadSnap(areaId, mode);
@@ -274,16 +284,23 @@ function Changes({ d, kids }: { d: any; kids: any[] | null }) {
     if (!p) saveSnap(areaId, mode, snapshot(d, kids));   // pierwsza wizyta: punkt odniesienia na następny raz
   }, [areaId, mode, d, kids]);
   if (prev === undefined || !kids) return null;
-  if (!prev) return (
-    <section className="changes first"><span className="eyebrow">co się zmieniło</span>
+  const cur = snapshot(d, kids);
+  const ch: Change[] = src === "issue" ? (ic?.changes || []) : prev ? diff(prev, cur, d) : [];
+  const mark = () => { saveSnap(areaId, mode, cur); setPrev(cur); };
+  const toggle = ic?.prev && (
+    <div className="seg small ch-src" role="group" aria-label="Zmiany liczone od">
+      <button className={src === "issue" ? "on" : ""} onClick={() => setSrc("issue")} title="Wspólne dla wszystkich: porównanie dwóch ostatnich wydań z archiwum">od poprzedniego wydania</button>
+      <button className={src === "visit" ? "on" : ""} onClick={() => setSrc("visit")} title="Tylko w tej przeglądarce: od chwili „Oznacz jako przejrzane”">od mojej wizyty</button>
+    </div>
+  );
+  if (src === "visit" && !prev) return (
+    <section className="changes first"><span className="eyebrow">co się zmieniło</span>{toggle}
       <span>Wydanie z {d.issued}: {d.recommendations.open} {zadania(d.recommendations.open)}. Przy następnej wizycie pokażemy tu zmiany od teraz.</span></section>
   );
-  const cur = snapshot(d, kids);
-  const ch = diff(prev, cur, d);
-  const mark = () => { saveSnap(areaId, mode, cur); setPrev(cur); };
+  const label = src === "issue" ? `wydanie ${whenPl(ic.issue.at)} wobec ${whenPl(ic.prev.at)}` : `od Twojej ostatniej wizyty · ${whenPl(prev!.at)}`;
   return (
     <section className={`changes ${ch.length ? "has" : ""}`}>
-      <span className="eyebrow">od Twojej ostatniej wizyty · {whenPl(prev.at)}</span>
+      <span className="eyebrow">{label}</span>{toggle}
       {!ch.length ? <span className="muted">Bez zmian.</span> : (
         <ul className="change-list">
           {ch.map((c, i) => (
@@ -294,7 +311,7 @@ function Changes({ d, kids }: { d: any; kids: any[] | null }) {
           ))}
         </ul>
       )}
-      {ch.length > 0 && <button className="btn" onClick={mark}>Oznacz jako przejrzane</button>}
+      {src === "visit" && ch.length > 0 && <button className="btn" onClick={mark}>Oznacz jako przejrzane</button>}
     </section>
   );
 }

@@ -10,10 +10,10 @@ import { AreaBackLink } from "./ui";
 export const SECTOR_COLOR: Record<string, string> = {
   "energetyka": "#d28e05", "paliwa i gaz": "#e76624", "woda": "#338ced", "kolej": "#9887ef",
   "lotniska i porty": "#00a888", "ratownictwo i zdrowie": "#eb6263", "obiekty wrażliwe": "#e24d8b", "łączność": "#0aac23",
-  "drogi": "#bdbdbd",
+  "drogi": "#bdbdbd", "zakłady Seveso": "#a970ff",
 };
 export const DEFAULT_ON = ["elektrownia", "stacja_wn", "linia_wn", "baza_paliw", "gazociag", "suw", "zapora", "zbiornik", "wal",
-  "autostrada", "droga_ekspresowa", "linia_kolejowa", "lotnisko", "port", "szpital", "dps"];
+  "autostrada", "droga_ekspresowa", "linia_kolejowa", "lotnisko", "port", "szpital", "dps", "seveso_zdr", "seveso_zzr"];
 export const LINE_WIDTH: Record<string, number> = { autostrada: 2.6, droga_ekspresowa: 2.2, droga_krajowa: 1.6, droga_glowna: 0.9,
   linia_kolejowa: 1.4, linia_wn: 1.1, gazociag: 1.6, ropociag: 1.6, wal: 1.8 };
 export const DENSE = new Set(["szkola", "przedszkole", "stacja_paliw", "przepompownia", "maszt_telekom", "turbina_wiatrowa",

@@ -200,3 +200,14 @@ export const fmt = (v: number | null | undefined, d = 0) =>
   v == null ? "—" : Number(v).toLocaleString("pl-PL", { maximumFractionDigits: d, minimumFractionDigits: d });
 
 export const pct = (v: number | null | undefined, d = 0) => (v == null ? "—" : `${fmt(v * 100, d)}%`);
+
+/** „~12 tys. mieszkańców” — szacunek (Kontur → GUS), zaokrąglony, żeby nie udawał dokładności spisu. */
+export function people(n: number | null | undefined, word = true): string {
+  if (n == null) return "—";
+  const w = word ? ` ${n === 1 ? "mieszkaniec" : "mieszkańców"}` : "";
+  if (n < 50) return `<50${w}`;
+  if (n < 1000) return `~${Math.round(n / 10) * 10}${w}`;
+  if (n < 10000) return `~${(Math.round(n / 100) / 10).toLocaleString("pl-PL")} tys.${w}`;
+  if (n < 1e6) return `~${Math.round(n / 1000).toLocaleString("pl-PL")} tys.${w}`;
+  return `~${(Math.round(n / 1e5) / 10).toLocaleString("pl-PL")} mln${w}`;
+}

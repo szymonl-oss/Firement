@@ -1,12 +1,12 @@
 import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
-import { get, post, STATIC, fmt } from "./api";
+import { get, post, STATIC, fmt, people } from "./api";
 import { HZ_ICON } from "./ui";
 
 /** Karta rekomendacji Delty (z decyzją i dziennikiem) oraz briefing do druku — wspólne dla Pulpitu i Zagrożeń. */
 
 export const REC_STATUS = ["nowa", "przyjęta", "odrzucona", "zrealizowana"];
-export const KIND_LABEL: Record<string, string> = { "gotowość": "gotowość", "sprzęt": "sprzęt / przesunięcie", "luka pokrycia": "luka pokrycia", "woda": "zaopatrzenie wodne", "infrastruktura": "ochrona infrastruktury" };
+export const KIND_LABEL: Record<string, string> = { "gotowość": "gotowość", "sprzęt": "sprzęt / przesunięcie", "luka pokrycia": "luka pokrycia", "woda": "zaopatrzenie wodne", "infrastruktura": "ochrona infrastruktury", "dojazd": "dojazd przy zalaniu" };
 const areaOf = (_o: any) => (location.hash.match(/^#\/[a-z]+\/((?:pl|woj:|kppsp:|gmi:)[^/?]*)/)?.[1] ?? "pl");
 
 export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean; onClick: () => void; onStatus: () => void }) {
@@ -22,7 +22,7 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
         {r.scope_from && <span className="chip muted-chip" title="rekomendacja wydana dla wyższego szczebla, obejmuje ten obszar">z poziomu: {r.scope_from}</span>}
       </div>
       <div className="rec-title">{r.title}</div>
-      <div className="small muted">{r.area_name}{r.woj && !r.regional ? ` · ${r.woj}` : ""}
+      <div className="small muted">{r.area_name}{r.woj && !r.regional ? ` · ${r.woj}` : ""}{r.people > 0 ? ` · ${people(r.people)}${r.hazard === "flood" ? " w strefie Q 1%" : " w strefie"}` : ""}
         {r.prev_status && <> · <span title="decyzja dla tej samej komendy, zagrożenia i rodzaju w poprzednim wydaniu">poprzednio ({r.prev_status.issued?.slice(5)}): {r.prev_status.status}</span></>}
       </div>
       {open && (

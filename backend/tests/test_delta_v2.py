@@ -79,7 +79,7 @@ def test_scenario_get_replay_ids():
 
 
 def test_backtest_levels_and_scores():
-    assert backtest.levels(np.array([50, 70, 95, np.nan]), engine.GUST).tolist() == [0, 2, 3, 0]
+    assert backtest.levels(np.array([50, 70, 95, np.nan]), engine.GUST_DEFAULT).tolist() == [0, 2, 3, 0]
     assert backtest.levels(np.array([-5, -16]), engine.TMIN, reverse=True).tolist() == [0, 2]
     s = backtest.scores(np.array([True, True, False, False]), np.array([True, False, True, False]))
     assert (s["hits"], s["misses"], s["false_alarms"]) == (1, 1, 1)

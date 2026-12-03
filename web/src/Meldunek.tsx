@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { get, fmt, RISK_NAMES } from "./api";
+import { get, fmt, RISK_NAMES, people } from "./api";
 import { useApp, modeInfo } from "./context";
 import { q } from "./Delta";
 
@@ -68,7 +68,8 @@ export default function Meldunek({ map, onClose }: { map: string | null; onClose
               <h2>Sytuacja</h2>
               <p className="m-lead"><b>{st.text}.</b>{st.also?.length ? ` Także: ${st.also.join("; ")}.` : ""}
                 {" "}Otwarte zadania: {d.recommendations.open}. Aktywne pożary: {fmt(d.fires.active)}.
-                {d.hydro?.alarm + d.hydro?.warn > 0 ? ` Wodowskazy powyżej ostrzegawczego: ${d.hydro.alarm + d.hydro.warn}.` : ""}</p>
+                {d.hydro?.alarm + d.hydro?.warn > 0 ? ` Wodowskazy powyżej ostrzegawczego: ${d.hydro.alarm + d.hydro.warn}.` : ""}
+                {st.people > 0 ? ` Ludność w strefie (szacunek): ${people(st.people)}${d.population ? ` z ${people(d.population, false)} w obszarze` : ""}.` : ""}</p>
             </section>
             <div className="m-two">
               {map && <figure><img src={map} alt="Mapa obszaru" /><figcaption>Mapa: najwyższy poziom zagrożenia w komórkach ~36 km².</figcaption></figure>}
@@ -92,8 +93,8 @@ export default function Meldunek({ map, onClose }: { map: string | null; onClose
             <section>
               <h2>Zadania (10 najważniejszych)</h2>
               {!recs.length ? <p>Brak zadań w horyzoncie.</p> : (
-                <table><thead><tr><th>#</th><th>zadanie</th><th>obszar</th><th>pierwsze działanie</th><th>status</th></tr></thead><tbody>
-                  {recs.map((r) => <tr key={r.id}><td>{r.rank}</td><td>{r.title}</td><td>{r.area_name}</td><td>{r.actions?.[0]}</td><td>{r.status || "nowa"}</td></tr>)}
+                <table><thead><tr><th>#</th><th>zadanie</th><th>obszar</th><th>ludność</th><th>pierwsze działanie</th><th>status</th></tr></thead><tbody>
+                  {recs.map((r) => <tr key={r.id}><td>{r.rank}</td><td>{r.title}</td><td>{r.area_name}</td><td>{r.people ? people(r.people, false) : "—"}</td><td>{r.actions?.[0]}</td><td>{r.status || "nowa"}</td></tr>)}
                 </tbody></table>
               )}
             </section>

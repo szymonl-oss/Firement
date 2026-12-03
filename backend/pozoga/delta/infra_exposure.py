@@ -19,10 +19,10 @@ LEVEL = 3
 ALL = None
 RELEVANT_POINTS: dict[str, set[str] | None] = {
     "flood": ALL,
-    "wind": {"elektrownia", "stacja_wn", "maszt_telekom", "wezel_telekom", "szpital", "dps", "lotnisko", "port"},
+    "wind": {"elektrownia", "stacja_wn", "maszt_telekom", "wezel_telekom", "szpital", "dps", "lotnisko", "port", "seveso_zdr", "seveso_zzr"},
     "cold": {"elektrownia", "stacja_wn", "stacja_gazowa", "suw", "przepompownia", "szpital", "dps"},
-    "heat": {"elektrownia", "stacja_wn", "suw", "szpital", "dps"},
-    "wildfire": {"elektrownia", "stacja_wn", "stacja_gazowa", "baza_paliw", "szpital", "dps", "maszt_telekom"},
+    "heat": {"elektrownia", "stacja_wn", "suw", "szpital", "dps", "seveso_zdr", "seveso_zzr"},
+    "wildfire": {"elektrownia", "stacja_wn", "stacja_gazowa", "baza_paliw", "szpital", "dps", "maszt_telekom", "seveso_zdr", "seveso_zzr"},
 }
 RELEVANT_LINES: dict[str, set[str]] = {
     "flood": {"wal", "autostrada", "droga_ekspresowa", "droga_krajowa", "linia_kolejowa", "gazociag", "ropociag"},
@@ -41,6 +41,7 @@ ACTIONS = {
     "lotniska i porty": "Powiadom zarządzającego lotniskiem / portem",
     "ratownictwo i zdrowie": "Szpitale: potwierdź zasilanie awaryjne i gotowość do ewakuacji (wojewódzki koordynator RM)",
     "obiekty wrażliwe": "DPS w strefie: lista mieszkańców do ewakuacji, transport dla osób leżących",
+    "zakłady Seveso": "Zakład ZDR/ZZR w strefie: powiadom prowadzącego, sprawdź plan operacyjno-ratowniczy i zabezpieczenie substancji niebezpiecznych (Natech)",
     "łączność": "Operatorzy telekomunikacyjni: zasilanie awaryjne masztów i węzłów",
 }
 

@@ -2,7 +2,7 @@
 PY ?= .venv/bin/python
 RUN = cd backend && ../$(PY) -m
 
-.PHONY: up down setup reference fires weather enrich burned model skill incidents links infra delta delta-eval report static backfill update api web test
+.PHONY: up down setup reference fires weather enrich burned model skill incidents links infra delta delta-eval delta-calibrate report static backfill update api web test
 
 up:            ## baza + API + worker + frontend w kontenerach
 	docker compose up -d --build
@@ -60,6 +60,7 @@ delta:         ## Delta: graf drogowy, hydranty i punkty wody (OSM), strefy zale
 	$(RUN) pozoga.ingest.infra
 	$(RUN) pozoga.delta.coverage
 	$(RUN) pozoga.delta.resources
+	$(RUN) pozoga.ingest.population
 	$(RUN) pozoga.ingest.hazards
 	$(RUN) pozoga.ingest.nowcast
 	$(RUN) pozoga.delta.engine all
@@ -71,6 +72,11 @@ delta-eval:    ## Delta: archiwum (IMGW hydro, prognozy, ERA5), odtworzenie powo
 	$(RUN) pozoga.ingest.hazards_archive all
 	$(RUN) pozoga.delta.replay
 	$(RUN) pozoga.delta.backtest
+
+delta-calibrate: ## Delta: interwencje PSP 2021–2025 (dane.gov.pl) → progi porywów, opadu i śniegu (CSI) → delta/thresholds.json (~20 min)
+	$(RUN) pozoga.ingest.psp_izz 2021 2022 2023 2024 2025
+	$(RUN) pozoga.delta.calibrate apply
+	$(RUN) pozoga.delta.engine all
 
 report:        ## raport analityczny reports/raport_polska.md + wykresy
 	$(RUN) pozoga.report

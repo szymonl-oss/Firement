@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { get, fmt, pct } from "./api";
 import { BarChart, HBar, LineChart } from "./charts";
 import { BurnedCard, ValidationCard } from "./Ops";
+import DeltaQuality from "./DeltaQuality";
 
 const MONTHS = ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"];
 const DOW = ["pn", "wt", "śr", "cz", "pt", "sb", "nd"];
@@ -30,6 +31,9 @@ export default function Analytics({ onSelectRegion }: { onSelectRegion: (id: str
   return (
     <div className="analytics">
       <FireKpis />
+      <h2 className="an-section">Zagrożenia (Delta): kalibracja, archiwum, trafność</h2>
+      <DeltaQuality />
+      <h2 className="an-section">Pożary</h2>
       <div className="cards">
         <div className="card wide">
           <h3>Incydenty pożarowe wg rodzaju terenu, 2012–2026</h3>

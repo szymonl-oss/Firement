@@ -17,8 +17,10 @@ import json
 import time
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from functools import lru_cache
 
 import h3
+import pandas as pd
 from fastapi import APIRouter, HTTPException
 
 from .. import db
@@ -307,6 +309,22 @@ def _vulnerable(cells: list[str], hot: dict[str, set[str]], lv: str) -> dict:
     return {"kinds": kinds, "items": items, "flagged": len(flagged)}
 
 
+@lru_cache(maxsize=1)
+def _pop() -> pd.DataFrame:
+    """Ludność komórek (Kontur → GUS) i udział zabudowy w strefie Q 1% — do „~N mieszkańców w strefie”."""
+    try:
+        return db.query_df("""SELECT h3, coalesce(population, 0) population, coalesce(buildings, 0) buildings,
+                                      coalesce(bld_q1, 0) bld_q1 FROM grid_cell""").set_index("h3")
+    except Exception:  # noqa: BLE001 — przed `make population`
+        return pd.DataFrame(columns=["population", "buildings", "bld_q1"])
+
+
+def _people(cells: list[str], hazard: str) -> int:
+    from ..delta.engine import people
+    pop = _pop()
+    return people(pop.reindex([c for c in cells if c in pop.index]), hazard) if len(pop) else 0
+
+
 def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
     u = unit(aid)
     cells = None if aid == "pl" else u["cells"]
@@ -316,9 +334,12 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
     hc = _hazard_cells(scenario, d0, cells)
     per: dict[str, dict] = {}
     for r in hc:
-        x = per.setdefault(r["hazard"], {"mx": 0, "d": None, "c2": 0, "c3": 0})
+        x = per.setdefault(r["hazard"], {"mx": 0, "d": None, "c2": 0, "c3": 0, "h2": [], "h3": []})
         x["c2"] += 1
         x["c3"] += r["mx"] >= 3
+        x["h2"].append(r["h3"])
+        if r["mx"] >= 3:
+            x["h3"].append(r["h3"])
         if r["mx"] > x["mx"] or (r["mx"] == x["mx"] and r["d"] < x["d"]):
             x["mx"], x["d"] = r["mx"], r["d"]
     f, p = ("AND h3 = ANY(%s)", [cells]) if cells is not None else ("", [])
@@ -336,13 +357,17 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
         mx = max(1, x["mx"]) if x["mx"] else 1
         hazards.append({"hazard": hz, "name": name, "level": mx, "level_name": engine.LEVELS[mx],
                         "date": x["d"].isoformat() if x["d"] else None, "when": _when(x["d"], d0),
-                        "cells_2plus": x["c2"], "cells_3plus": x["c3"], "reasons": reasons.get(hz, [])})
+                        "cells_2plus": x["c2"], "cells_3plus": x["c3"], "reasons": reasons.get(hz, []),
+                        "people_2plus": _people(x.get("h2", []), hz), "people_3plus": _people(x.get("h3", []), hz)})
     worst = sorted(hazards, key=lambda h: (-h["level"], h["date"] or "9"))[0]
     status = {"level": worst["level"], "level_name": worst["level_name"], "hazard": worst["hazard"] if worst["level"] >= 2 else None,
               "text": (f"{worst['name']} — {worst['level_name']} {worst['when']}".strip() if worst["level"] >= 2
                        else "Brak istotnych zagrożeń w najbliższych 72 h"),
               "also": [f"{HZ_SHORT.get(h['hazard'], h['name'])} — {h['level_name']} {h['when']}".strip()
                        for h in hazards if h is not worst and h["level"] >= 2]}
+    status["people"] = (worst["people_3plus"] if worst["level"] >= 3 else worst["people_2plus"]) if worst["level"] >= 2 else 0
+    pop = _pop()
+    population = int(pop.population.sum() if cells is None else pop.population.reindex(cells).fillna(0).sum()) if len(pop) else None
 
     # najbliższe godziny (tylko stan rzeczywisty)
     nowcast = []
@@ -421,6 +446,16 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
                 hot_cells[r["h3"]].add(r["hazard"])
         vulnerable = _vulnerable(u["cells"], hot_cells, lv)
 
+    # zmiany od poprzedniego wydania (archiwum; wspólne dla wszystkich użytkowników)
+    issue_changes = None
+    if not scenario:
+        from ..delta import archive
+        H = hierarchy()
+        kids = {k: short_name(H["units"][k]["name"], H["units"][k]["level"]) for k in H["children"].get(aid, [])
+                if k in H["units"]}
+        kp = next((p for p in ancestors(aid) if p.startswith("kppsp:")), None) if lv == "gmi" else None
+        issue_changes = archive.changes(aid, cells, kids, kp)
+
     outline = None
     if aid != "pl":
         g = db.query_rows(f"SELECT ST_AsGeoJSON(ST_SimplifyPreserveTopology(geom, {SIMPLIFY[lv]}), 4) g FROM admin_unit WHERE id = %s",
@@ -428,13 +463,14 @@ def build(aid: str, scenario: str, d0: date, day: date | None = None) -> dict:
         outline = json.loads(g[0]["g"]) if g and g[0]["g"] else None
 
     return {"area": {k: v for k, v in u.items() if k != "cells"}, "n_cells": len(u["cells"]), "issued": d0.isoformat(),
+            "population": population,
             "scenario": scenario, "status": status, "hazards": hazards, "nowcast": nowcast,
             "recommendations": {"total": len(recs), "open": len(open_recs), "by_status": dict(by_status), "top": open_recs[:5],
                                 "open_ids": [r["id"] for r in open_recs]},
             "infra": {"total": len(hot), "crit3": sum(r["crit"] >= 3 for r in hot), "by_sector": dict(sectors.most_common()),
                       "top": hot[:8], "crit3_in_q1": q1},
             "forces": forces, "fires": fires, "stations": stations, "outline": outline,
-            "warnings": warnings, "hydro": hydro, "vulnerable": vulnerable,
+            "warnings": warnings, "hydro": hydro, "vulnerable": vulnerable, "issue_changes": issue_changes,
             "child_level": CHILD[lv], "child_label": LEVEL_LABEL.get(CHILD[lv] or "", None),
             # komórki obszaru — do zawężania list w demo statycznym (bez serwera)
             "cells": u["cells"] if lv != "pl" else None}

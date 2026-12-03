@@ -14,13 +14,13 @@ from pozoga.delta.coverage import Graph, nearest
 
 
 def test_level_thresholds():
-    assert engine._lvl(54, engine.GUST) == 0
-    assert engine._lvl(70, engine.GUST) == 2
-    assert engine._lvl(130, engine.GUST) == 4
+    assert engine._lvl(54, engine.GUST_DEFAULT) == 0
+    assert engine._lvl(70, engine.GUST_DEFAULT) == 2
+    assert engine._lvl(130, engine.GUST_DEFAULT) == 4
     assert engine._lvl(-9, engine.TMIN, reverse=True) == 0
     assert engine._lvl(-15, engine.TMIN, reverse=True) == 2
-    assert engine._lvl(None, engine.GUST) == 0
-    assert engine._lvl(float("nan"), engine.GUST) == 0
+    assert engine._lvl(None, engine.GUST_DEFAULT) == 0
+    assert engine._lvl(float("nan"), engine.GUST_DEFAULT) == 0
 
 
 @pytest.mark.parametrize("event,hz", [("Silny wiatr", "wind"), ("Burze z gradem", "wind"), ("Upał", "heat"),

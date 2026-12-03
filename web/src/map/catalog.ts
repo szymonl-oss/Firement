@@ -8,6 +8,7 @@ export const GROUPS: Group[] = [
   { id: "hazards", label: "Zagrożenia", layers: [
     { id: "hz", label: "Poziom zagrożenia (siatka)", hint: "najwyższy poziom w komórce ~36 km² w wybranym momencie", source: "silnik Delta: prognozy, wodowskazy, ostrzeżenia IMGW, ISOK" },
     { id: "recs", label: "Rekomendacje", hint: "numer = priorytet", source: "silnik Delta" },
+    { id: "radar", label: "Burze z radaru (0–60 min)", hint: "komórki ≥ 45 dBZ i ich położenie za godzinę (ekstrapolacja ruchu); tylko stan rzeczywisty", source: "IMGW-PIB, kompozyt radarowy POLRAD" },
   ] },
   { id: "water", label: "Ostrzeżenia i wody", layers: [
     { id: "warn", label: "Ostrzeżenia IMGW", source: "IMGW-PIB" },
@@ -35,7 +36,7 @@ export const GROUPS: Group[] = [
 export const BOUNDS: [string, string][] = [["woj", "województwa"], ["kppsp", "komendy PSP"], ["nadl", "nadleśnictwa"], ["none", "bez granic"]];
 
 /** Domyślnie: wszystko, co wymaga uwagi — zagrożenia, zadania, ostrzeżenia i wody, pożary, zagrożone obiekty, PSP. */
-export const DEFAULT_LAYERS = ["hz", "recs", "warn", "hydro", "incidents", "hotinfra", "psp"];
+export const DEFAULT_LAYERS = ["hz", "recs", "radar", "warn", "hydro", "incidents", "hotinfra", "psp"];
 
 const KEY = "pozoga.layers.mapa";
 export function loadLayers(): Set<string> {

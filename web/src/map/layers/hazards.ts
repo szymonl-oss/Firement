@@ -10,7 +10,8 @@ import { HZ_ICON } from "../../ui";
 import type { Time } from "../../context";
 import type { Tip, Pick } from "../types";
 
-export type HazardData = { cells: any[]; warn: any; hydro: any[]; zones: any[]; summary: any };
+export type HazardData = { cells: any[]; warn: any; hydro: any[]; zones: any[]; summary: any;
+  archive: { id: string; issued_at: string } | null | undefined };   // dzień historyczny: wydanie z archiwum (null = brak)
 
 /** Dane zależne od trybu i momentu na osi czasu; pobierane tylko dla włączonych warstw. */
 export function useHazardData(on: Set<string>, time: Time, scenario: string, ready: boolean, need: { summary: boolean; warn: boolean }): HazardData {
@@ -19,15 +20,24 @@ export function useHazardData(on: Set<string>, time: Time, scenario: string, rea
   const [hydro, setHydro] = useState<any[]>([]);
   const [zones, setZones] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
+  const [archive, setArchive] = useState<HazardData["archive"]>(undefined);
   const hz = on.has("hz");
   useEffect(() => {
     if (!ready || !hz) return;
-    if (!time.delta) { setCells([]); return; }
     let live = true;
+    if (!time.delta) {
+      setArchive(undefined);
+      // dzień historyczny: siatka z archiwum wydań (ostatnie wydanie z tego dnia), tylko stan rzeczywisty
+      if (time.kind !== "hist" || scenario) { setCells([]); setArchive(null); return; }
+      get(`/api/delta/archive/hazards?date=${time.t}`)
+        .then((d) => { if (live) { setCells(d.cells || []); setArchive(d.issue || null); } })
+        .catch(() => { if (live) { setCells([]); setArchive(null); } });
+      return () => { live = false; };
+    }
     const url = time.kind === "h" ? `/api/delta/nowcast?h=${time.h}` : q("/api/delta/hazards", { k: time.k, scenario });
     get(url).then((d) => live && setCells(d)).catch(() => live && setCells([]));
     return () => { live = false; };
-  }, [hz, ready, time.kind, time.h, time.k, time.delta, scenario]);
+  }, [hz, ready, time.kind, time.h, time.k, time.t, time.delta, scenario]);
   const wantWarn = on.has("warn") || need.warn;
   useEffect(() => {
     if (!ready || !wantWarn) return;
@@ -52,7 +62,7 @@ export function useHazardData(on: Set<string>, time: Time, scenario: string, rea
     get(q("/api/delta/summary", { scenario })).then((d) => live && setSummary(d)).catch(() => live && setSummary(null));
     return () => { live = false; };
   }, [need.summary, ready, scenario]);
-  return { cells, warn, hydro, zones, summary };
+  return { cells, warn, hydro, zones, summary, archive };
 }
 
 export function buildHazards(d: HazardData, o: { on: Set<string>; hazard: string; dim: boolean; zoom: number; recs: any[]; selRec: any;

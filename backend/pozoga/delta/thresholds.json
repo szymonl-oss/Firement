@@ -1,0 +1,24 @@
+{
+ "apply": true,
+ "source": "delta/calibrate.py",
+ "levels": {
+  "gust_max": [
+   47.9,
+   55.4,
+   80.3,
+   110
+  ],
+  "precip": [
+   12.0,
+   17.0,
+   32.8,
+   80
+  ],
+  "snow": [
+   3.7,
+   6.2,
+   12.1,
+   30
+  ]
+ }
+}

@@ -141,6 +141,12 @@ def export_delta(ex: "Exporter") -> None:
     nm = ex.save("/api/delta/nowcast/meta")
     for k in range(len((nm or {}).get("hours", []))):
         ex.save(f"/api/delta/nowcast?h={k}")
+    # jakość (kalibracja, rzetelność, ocena miesięczna), archiwum wydań i historia zagrożeń z archiwum, radar
+    ex.save("/api/delta/quality")
+    ex.save("/api/delta/radar")
+    issues = ex.save("/api/delta/issues") or []
+    for d0 in sorted({i["d0"] for i in issues}):
+        ex.save(f"/api/delta/archive/hazards?date={d0}")
 
 
 REPLAY_KS = 3          # odtworzenia: dni horyzontu w demo (rozmiar)

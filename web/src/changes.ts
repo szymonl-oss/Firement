@@ -1,5 +1,5 @@
-/** „Co się zmieniło” — migawka pulpitu w przeglądarce (localStorage) i różnice przy następnej wizycie.
- *  Liczone od ostatniego „Oznacz jako przejrzane” na tym urządzeniu, nie od wydania dla wszystkich (bez kont). */
+/** „Co się zmieniło” (wariant „od mojej wizyty”) — migawka pulpitu w przeglądarce (localStorage) i różnice przy następnej wizycie.
+ *  Wariant „od poprzedniego wydania” liczy serwer z archiwum wydań (pole issue_changes pulpitu). */
 
 export type Snap = {
   at: string; issued: string;
@@ -51,7 +51,7 @@ export function diff(prev: Snap, cur: Snap, d: any): Change[] {
     const up = Object.entries(cur.hydro).filter(([id, [, l]]) => l === lvl && (prev.hydro[id]?.[1] ?? 0) < lvl).map(([, [n]]) => n);
     const what = lvl >= 4 ? "alarmowego" : "ostrzegawczego";
     if (up.length === 1) out.push({ text: `wodowskaz ${up[0]} powyżej stanu ${what}`, dir: "up", go: { panel: "warn" } });
-    else if (up.length > 1) out.push({ text: `${up.length} wodowskazy powyżej stanu ${what} (${up.slice(0, 3).join(", ")}${up.length > 3 ? "…" : ""})`, dir: "up", go: { panel: "warn" } });
+    else if (up.length > 1) out.push({ text: `${up.length} ${plural(up.length)} powyżej stanu ${what} (${up.slice(0, 3).join(", ")}${up.length > 3 ? "…" : ""})`, dir: "up", go: { panel: "warn" } });
   }
   for (const [id, [name]] of Object.entries(prev.hydro)) {
     if (!cur.hydro[id]) out.push({ text: `wodowskaz ${name} poniżej ostrzegawczego`, dir: "down" });
@@ -68,4 +68,8 @@ export function diff(prev: Snap, cur: Snap, d: any): Change[] {
 
 export function whenPl(iso: string) {
   return new Date(iso).toLocaleString("pl-PL", { weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function plural(n: number) {
+  return n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "wodowskazy" : "wodowskazów";
 }

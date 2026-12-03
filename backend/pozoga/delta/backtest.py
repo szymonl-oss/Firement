@@ -7,7 +7,8 @@ Dla każdego zjawiska i progu poziomu (≥ umiarkowane, ≥ wysokie) liczymy tab
 POD (wykrywalność) = trafienia / (trafienia + chybienia), FAR (odsetek fałszywych alarmów) =
 fałszywe / (trafienia + fałszywe), CSI = trafienia / (trafienia + chybienia + fałszywe), BIAS = prognozy / obserwacje.
 
-To ocena prognozy i progów zjawisk, nie skutków — otwartych danych o interwencjach PSP brak.
+To ocena prognozy względem pogody, nie skutków; kalibrację progów na skutkach (interwencje PSP z dane.gov.pl)
+robi `delta/calibrate.py`, a ocenę wydań z archiwum co miesiąc — `delta/verify.py`.
 ERA5 (~30 km) wygładza ekstrema konwekcyjne (opad, porywy w burzach) — liczby zdarzeń „obserwowanych” są zaniżone.
 """
 from __future__ import annotations

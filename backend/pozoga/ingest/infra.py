@@ -78,9 +78,12 @@ KINDS: dict[str, tuple[str, str, str, int]] = {
     "przedszkole": ("Przedszkole", "obiekty wrażliwe", "point", 1),
     "maszt_telekom": ("Maszt / wieża telekomunikacyjna", "łączność", "point", 1),
     "wezel_telekom": ("Węzeł telekomunikacyjny / centrum danych", "łączność", "point", 2),
+    # spoza OSM: wykazy GIOŚ (ingest/seveso.py)
+    "seveso_zdr": ("Zakład dużego ryzyka (ZDR, Seveso)", "zakłady Seveso", "point", 3),
+    "seveso_zzr": ("Zakład zwiększonego ryzyka (ZZR, Seveso)", "zakłady Seveso", "point", 2),
 }
 SECTORS = ["energetyka", "paliwa i gaz", "woda", "drogi", "kolej", "lotniska i porty", "ratownictwo i zdrowie",
-           "obiekty wrażliwe", "łączność"]
+           "obiekty wrażliwe", "łączność", "zakłady Seveso"]
 MIN_AREA = {"zbiornik": 0.05, "jezioro": 1.0}      # km²
 ATTRS = ("operator", "voltage", "plant:source", "plant:output:electricity", "generator:output:electricity", "capacity",
          "beds", "emergency", "electrified", "usage", "substance", "iata", "icao", "height", "maxspeed", "lanes",
@@ -432,6 +435,11 @@ def update() -> dict:
     db.execute("""UPDATE infra i SET t_psp = r.m FROM (
                     SELECT sr.h3, min(sr.minutes) m FROM station_reach sr JOIN fire_station f ON f.id = sr.station_id
                     WHERE f.kind = 'PSP' GROUP BY sr.h3) r WHERE r.h3 = i.h3""")
+    try:
+        from . import seveso
+        seveso.load()
+    except Exception as e:  # noqa: BLE001 — wykaz GIOŚ / geokoder niedostępny: reszta infrastruktury bez zmian
+        log.warning("Seveso pominięte: %s", e)
     db.execute("ANALYZE infra")
     res = db.query_rows("""SELECT kind, count(*) n, round(sum(length_km)::numeric) km,
                                   count(*) FILTER (WHERE isok >= 2) q1 FROM infra GROUP BY 1 ORDER BY 1""")

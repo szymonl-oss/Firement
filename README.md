@@ -134,12 +134,12 @@ Delta to silnik zagrożeń i rekomendacji, którego wynik widać na mapie (`#/ma
 | Zagrożenie | Źródła i progi (poziomy 1/2/3/4) |
 |---|---|
 | Pożary przyrodnicze | klasa ryzyka z modelu (skalibrowane P wykrycia, `risk_daily`) |
-| Powodzie i podtopienia | wodowskazy IMGW: ≥ 80% stanu ostrzegawczego / ≥ 90% i rośnie albo wzrost > 30 cm na dobę / stan ostrzegawczy / alarmowy, rozchodzone po strefach zalewowych ISOK (niżej); opad 20/30/50/80 mm na dobę w komórkach ze strefą ISOK, zabudową > 10% lub wodą/mokradłami; ostrzeżenia hydro IMGW |
-| Wichury i burze | porywy 55/70/90/110 km/h, burze (kody WMO 95, 96, 99; z gradem: wysokie), ostrzeżenia meteo IMGW |
+| Powodzie i podtopienia | prognoza przepływu GloFAS (Q5 → umiarkowane, Q20 → wysokie; trend koryguje stan wodowskazu, niżej); wodowskazy IMGW: ≥ 80% stanu ostrzegawczego / ≥ 90% i rośnie albo wzrost > 30 cm na dobę / stan ostrzegawczy / alarmowy, rozchodzone po strefach zalewowych ISOK (niżej); opad 12/17/33/80 mm na dobę (eksperckie 20/30/50/80) w komórkach ze strefą ISOK, zabudową > 10% lub wodą/mokradłami; ostrzeżenia hydro IMGW |
+| Wichury i burze | porywy 48/55/80/110 km/h (eksperckie 55/70/90/110), komórki burzowe z radaru IMGW (≥ 45 dBZ umiarkowane, ≥ 55 dBZ wysokie), burze (kody WMO 95, 96, 99; z gradem: wysokie), ostrzeżenia meteo IMGW |
 | Upał i susza | Tmax 30/33/35/37 °C, ostrzeżenia o upale i suszy hydrologicznej |
-| Mróz, śnieg i oblodzenie | Tmin −10/−15/−20/−25 °C, śnieg 5/10/20/30 cm na dobę, opady marznące, ostrzeżenia IMGW |
+| Mróz, śnieg i oblodzenie | Tmin −10/−15/−20/−25 °C, śnieg 4/6/12/30 cm na dobę (eksperckie 5/10/20/30), opady marznące, ostrzeżenia IMGW |
 
-Ostrzeżenie IMGW stopnia 1/2/3 podnosi poziom w swoim obszarze (powiat lub województwo) do odpowiednio 2/3/4.
+Progi porywów, opadu i śniegu dla poziomów umiarkowane/wysokie są **skalibrowane na interwencjach PSP** (niżej); tabela pokazuje wartości po kalibracji, w nawiasie progi eksperckie. Ostrzeżenie IMGW stopnia 1/2/3 podnosi poziom w swoim obszarze (powiat lub województwo) do odpowiednio 2/3/4.
 
 **Strefy zalewowe ISOK.** Mapy zagrożenia powodziowego Wód Polskich (ISOK, usługa INSPIRE `NZ.Fluvial`) dają zasięg wód Q 10% (raz na 10 lat), Q 1% (raz na 100 lat) i Q 0,2% (raz na 500 lat). Usługa WFS jest zbyt ciężka (50 obiektów to 56 MB), więc `ingest/isok.py` rasteryzuje warstwę przez WMS `GetMap` z własnym stylem SLD (wypełnienie wg scenariusza, EPSG:2180, kafle 2048 px po 10 m) i próbkuje ją w punktach zabudowy (1 mln komórek H3 r9). Wynik w `grid_cell`: budynki w strefach Q 10% / Q 1% / Q 0,2% i powierzchnia strefy Q 1% w komórce. W kraju to 4,6 tys. komórek r6 ze strefą i ok. 337 tys. budynków w Q 1% (Kłodzko: ~650 budynków w Q 1% w jednej komórce).
 
@@ -220,7 +220,7 @@ Komendy z poziomem ≥ wysokie w 12 h trafiają na listę „Najbliższe godziny
 Ograniczenia nowcastu:
 * To model próbkowany co ~30 km, a nie radar. Pojedyncze komórki burzowe między węzłami mogą umknąć.
 * Na wschodzie brak LPI (ICON-EU go nie liczy).
-* Obserwowanych wyładowań i radaru nie dodajemy, bo nie ma otwartego źródła z odpowiednią licencją.
+* Obserwowanych wyładowań nie dodajemy (brak otwartego źródła z odpowiednią licencją). Radar IMGW poprawia 0–2 h (sekcja niżej), ale lista produktów IMGW bywa opóźniona o kilka godzin — wtedy warstwa jest wyszarzona, a poziomy pochodzą tylko z modelu.
 * **Licencja:** darmowe API Open-Meteo jest tylko do użytku niekomercyjnego. Użycie operacyjne wymaga planu komercyjnego (`POZOGA_OPENMETEO_KEY` przełącza na `customer-api.open-meteo.com`) albo własnego strumienia IMGW lub DWD.
 
 API: `/api/delta/nowcast/meta` (godziny, przebieg, rekomendacje), `/api/delta/nowcast?h=0..12`, `/api/delta/nowcast/cell/{h3}`.
@@ -228,6 +228,41 @@ API: `/api/delta/nowcast/meta` (godziny, przebieg, rekomendacje), `/api/delta/no
 **Uruchomienie:** `make delta` (graf drogowy, dojazdy, rejestr przykładowy, dane IMGW i Open-Meteo, silnik). Worker odświeża zagrożenia i rekomendacje co godzinę, a dojazdy raz w tygodniu.
 
 API: `/api/delta/meta|summary|hazards?k=|cell/{h3}|recommendations|warnings|hydro|units|points|briefing`, każdy z opcjonalnym `?scenario=` (ćwiczenie albo wydanie odtworzenia `powodz2024@2024-09-13`). Do tego `/api/delta/floodzones`, `/api/delta/eval?scenario=powodz2024`, `/api/delta/journal` i `/api/delta/recommendations/{id}/log`. Zapis (`PUT/DELETE /units/{id}`, `POST /units/{id}/status`, `POST /units/import`, `POST /recommendations/{id}/status`, `POST /run`) jest blokowany przez `POZOGA_READ_ONLY=1`.
+
+## Delta: jakość prognozy, archiwum i nowe źródła
+
+![Analityka: progi skalibrowane na interwencjach PSP i archiwum wydań](reports/screens/delta_quality.png)
+
+**Kalibracja progów na interwencjach PSP** (`delta/calibrate.py`, `make delta-calibrate`). Źródłem skutków są meldunki KSRG o zdarzeniach (dane.gov.pl, „informacja o zdarzeniach”, 2021–2025, 1,83 mln wierszy po agregacji do gmina × doba × rodzaj; `ingest/psp_izz.py`). Każda gmina należy do najbliższej stacji synoptycznej IMGW, więc dla 56 stacji powstaje seria: pomiar stacji (poryw maks., opad dobowy, przyrost pokrywy śnieżnej) i liczba interwencji na 100 tys. mieszkańców (silne wiatry, opady i podtopienia, śnieg). Zdarzenie „umiarkowane” to ≥ 2, „wysokie” ≥ 10 interwencji na 100 tys. na dobę. Próg wybierany jest tak, by CSI było największe, a następnie przeniesiony na skalę prognozy modelu dopasowaniem kwantyli (stacja mierzy punkt, prognoza to średnia z węzła ~50 km, więc porywy w prognozie są niższe). Wynik w `delta/thresholds.json`, który silnik wczytuje przy starcie (bez pliku: progi eksperckie).
+
+| zmienna, poziom | próg ekspercki → skalibrowany | CSI przed → po | POD · FAR po |
+|---|---|---|---|
+| poryw, umiarkowane | 70 → 55 km/h | 0,21 → 0,27 | 0,47 · 0,61 |
+| poryw, wysokie | 90 → 80 km/h | 0,16 → 0,24 | 0,38 · 0,61 |
+| opad dobowy, umiarkowane | 30 → 17 mm | 0,12 → 0,20 | 0,30 · 0,64 |
+| opad dobowy, wysokie | 50 → 33 mm | 0,10 → 0,17 | 0,35 · 0,75 |
+| świeży śnieg, umiarkowane | 10 → 6 cm | 0,15 → 0,18 | 0,31 · 0,70 |
+| świeży śnieg, wysokie | 20 → 12 cm | 0,08 → 0,14 | 0,24 · 0,75 |
+
+Niższe progi to więcej sygnałów: wykrywalność rośnie mniej więcej dwukrotnie, a fałszywe alarmy zostają wysokie, bo jeden punkt pomiarowy nie oddaje skutków w całym regionie. Upał i mróz nie mają kategorii w meldunkach, więc ich progi zostają eksperckie; poziom „bardzo wysokie” też (za mało zdarzeń). Ta sama tabela PSP sprawdza **klasy ryzyka pożarowego**: od klasy bardzo niskiej do bardzo wysokiej odsetek powiato-dni z pożarem lasu rośnie monotonicznie (0,8% → 3,9% → 6,6% → 8,5% → 12,2%). Obie tabele są w Analityce.
+
+**Archiwum wydań** (`delta/archive.py`, tabela `delta_issue`). Każde przeliczenie stanu rzeczywistego zapisuje wydanie: siatkę zagrożeń 0–3 dni (gzip, ~20 kB), zadania, wodowskazy ≥ ostrzegawczy i najwyższy poziom każdego zagrożenia per obszar. Wydanie identyczne z poprzednim (ten sam skrót) nie tworzy nowego wpisu. Z archiwum korzystają:
+* Pulpit, „Co się zmieniło” — przełącznik „od poprzedniego wydania” (dla wszystkich jednakowy, liczony na serwerze) albo „od mojej wizyty” (jak dotąd, w przeglądarce);
+* oś czasu — dzień historyczny pokazuje zagrożenia z ostatniego wydania z tego dnia;
+* miesięczna ocena trafności (`delta/verify.py`, 6. dnia miesiąca): prognozy z archiwum a ERA5 w węzłach, POD/FAR/CSI dla wyprzedzenia 0–3 dni.
+
+API: `/api/delta/issues`, `/api/delta/archive/hazards?date=`, `/api/delta/quality`.
+
+**Prognoza przepływu GloFAS i zalane drogi** (`delta/flood.py`). Prognozę przepływu dobowego GloFAS (Copernicus EMS, przez Open-Meteo Flood API) pobieramy dla wodowskazów IMGW z przepływem ≥ 5 m³/s (589 stacji). Dla 105 stacji na dużych rzekach progi Q2/Q5/Q20 dopasowane są rozkładem Gumbela do maksimów rocznych 2004–2023. Prognoza zmienia poziom wodowskazu na dni 1–3:
+* spadek przepływu o ≥ 10% obniża poziom o 1, o ≥ 30% — o 2 (koniec z utrzymywaniem stanu alarmowego przez 72 h);
+* wzrost o ≥ 30% przy poziomie umiarkowanym (wodowskaz blisko stanu ostrzegawczego i rośnie) podnosi poziom o 1;
+* przekroczenie Q5 daje co najmniej „umiarkowane”, Q20 — „wysokie”, także bez bieżącego przekroczenia stanu na wodowskazie.
+
+Przy stanie alarmowym silnik **wyłącza z grafu drogowego węzły r8 w strefie ISOK Q 1%** wokół wodowskazu i przelicza dojazd PSP. Komórki, które tracą dojazd ≤ 20 min, dostają zadanie „dojazd przy zalaniu” z listą do objazdu (ćwiczenie „Wezbranie”: 1 989 węzłów wyłączonych, 108 komórek z dłuższym dojazdem). Luka pokrycia powodziowego liczy się z czasu po zamknięciach.
+
+**Ludność w strefie zagrożenia** (`ingest/population.py`). Siatka Kontur Population (H3 r8, 2023) zsumowana do r6 i przeskalowana do ludności GUS (37,49 mln; Kontur zawyża o ~9%). Każde zadanie, kafel zagrożenia na Pulpicie i Meldunek podaje szacunek mieszkańców: dla powodzi tylko udział komórki w strefie ISOK Q 1% (budynki w strefie / wszystkie budynki), dla pozostałych zagrożeń całą komórkę.
+
+**Burze z radaru IMGW** (`ingest/radar.py`, co 10 min). Kompozyt maksymalnej odbiciowości COMPO_CMAX (POLRAD, 1 km) z otwartych danych IMGW. Komórka burzowa to obszar ≥ 45 dBZ i ≥ 4 km². Ruch liczony jest korelacją fazową dwóch kolejnych skanów (pole przesunięć) i dopasowaniem komórek w promieniu 15 km (maks. 100 km/h). Trasa jest ekstrapolowana na 0–120 min; komórki na trasie dostają w nowcaście 0–12 h poziom wichury umiarkowany (≥ 45 dBZ) lub wysoki (≥ 55 dBZ, możliwy grad) i opad nawalny z zależności Z-R (≥ 20 mm/h). Na mapie: warstwa „Burze z radaru (0–60 min)” — komórka, linia do położenia za 60 min. Skan starszy niż 30 min nie zmienia poziomów i jest wyszarzony. API: `/api/delta/radar`.
 
 ## Infrastruktura: techniczny podgląd Polski
 
@@ -247,6 +282,9 @@ Widok **Infrastruktura** pokazuje obiekty infrastruktury technicznej i krytyczne
 | ratownictwo i zdrowie | szpitale 1 016, stacje pogotowia 434, policja 2 050 |
 | obiekty wrażliwe | DPS i domy opieki 1 020, szkoły 16 658, przedszkola 10 323 |
 | łączność | maszty i wieże 12 011, węzły telekomunikacyjne i centra danych 100 |
+| zakłady Seveso | zakłady dużego ryzyka (ZDR) 221, zwiększonego ryzyka (ZZR) 273 — rejestr GIOŚ, stan 31.12.2024 |
+
+Zakłady Seveso nie pochodzą z OSM: wykaz GIOŚ ma tylko adresy, więc `ingest/seveso.py` geokoduje je usługą GUGiK UUG (adres z ulicą lub numerem porządkowym, z kontrolą kodu pocztowego). 322 z 494 zakładów ma położenie z adresu, 172 — tylko środek miejscowości (oznaczone w panelu obiektu). Zakład Seveso jest istotny dla wichury, upału, pożaru i (w strefie Q 1%) powodzi.
 
 Długości dróg liczone są po jezdniach, więc droga dwujezdniowa liczy się podwójnie. W polskim OSM drogi ekspresowe dwujezdniowe mają zwykle `highway=motorway`; autostradę od ekspresówki odróżnia numer (A… / S…).
 
@@ -306,6 +344,12 @@ Ograniczenia:
 | Open-Meteo Historical (ERA5) | reanaliza do backtestu progów Delta | CC BY 4.0, Copernicus ERA5 |
 | OpenStreetMap (Infrastruktura) | energetyka, paliwa i gaz, woda (SUW, oczyszczalnie, zapory, jazy, wały, zbiorniki), drogi, kolej, lotniska, porty, szpitale, DPS, szkoły, łączność | ODbL, © współtwórcy OpenStreetMap |
 | OpenStreetMap (Delta) | graf drogowy do czasów dojazdu, hydranty, punkty czerpania wody, lądowiska | ODbL, © współtwórcy OpenStreetMap |
+| KG PSP przez dane.gov.pl — informacja o zdarzeniach (meldunki KSRG) 2021–2025 | interwencje wg gminy, doby i rodzaju (kalibracja progów Delty, rzetelność klas ryzyka pożarowego) | otwarte dane publiczne, dane.gov.pl |
+| Kontur Population (H3, 2023) | ludność w komórkach siatki, skalowana do GUS | CC BY 4.0, © Kontur |
+| GIOŚ — rejestr zakładów o zwiększonym i dużym ryzyku (Seveso) | wykaz ZDR i ZZR z adresami | otwarte dane publiczne, dane.gov.pl |
+| GUGiK — Usługa Geokodowania (UUG) | współrzędne adresów zakładów Seveso | usługa publiczna GUGiK |
+| Open-Meteo Flood API (GloFAS v4, Copernicus EMS) | prognoza i historia przepływu dobowego w wodowskazach | CC BY 4.0; dane Copernicus Emergency Management Service |
+| IMGW-PIB — radar POLRAD, kompozyt COMPO_CMAX | odbiciowość co 5 min, 1 km (komórki burzowe) | „Źródłem pochodzenia danych jest IMGW-PIB”; dane przetworzone |
 
 ## Architektura
 
@@ -331,12 +375,14 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Maska przemysłu** jest heurystyczna. Kilka komórek z klasą „zabudowa” i pożarami co roku (np. Twardogóra) wymaga ręcznej weryfikacji; raport je wypisuje.
 * **Scenariusz rozprzestrzeniania** jest poglądowy, nie operacyjny: jednorodne paliwo, stały wiatr, brak topografii i działań gaśniczych.
 * **Delta: siły i środki to dane przykładowe.** Bilans sprzętu i propozycje przesunięć są poglądowe, dopóki rejestr nie zostanie zasilony danymi KW/KM PSP (import CSV lub integracja z systemem SWD PSP).
-* **Delta: progi zagrożeń to jawne heurystyki**, bez kalibracji na zdarzeniach PSP (wyjątek: pożary, które pochodzą z modelu). Przed użyciem operacyjnym trzeba je uzgodnić z PSP i IMGW. Prognoza pogody dla Delty jest grubsza (168 węzłów, ok. 50 km) niż siatka H3.
+* **Delta: progi zagrożeń** porywów, opadu i śniegu (umiarkowane, wysokie) są skalibrowane na interwencjach PSP 2021–2025, ale skuteczność zostaje umiarkowana (CSI 0,14–0,27, FAR 0,6–0,75): pomiar w jednym punkcie stacji nie oddaje skutków w regionie, a meldunki zależą też od gęstości zabudowy i drzewostanu. Po kalibracji sygnałów jest więcej niż przy progach eksperckich. Upał, mróz i „bardzo wysokie” zostają eksperckie. Przed użyciem operacyjnym progi trzeba uzgodnić z PSP i IMGW. Prognoza pogody dla Delty jest grubsza (168 węzłów, ok. 50 km) niż siatka H3.
 * **Delta: czasy dojazdu** liczone są z prędkości wg klasy drogi, bez korków, pory dnia i warunków (śnieg, wiatrołomy), w rozdzielczości ok. 1 km. Zasięg wodowskazu to jego komórka i sąsiednie (~10 km), a nie model hydrauliczny; stan bieżący jest utrzymany w całym horyzoncie. Zasięg wodowskazu wyznaczają strefy ISOK do ~20 km, a nie model hydrauliczny.
 * **Delta: odtworzenie i backtest.** Odtworzenie działa bez archiwalnych ostrzeżeń IMGW (rzeczywisty system miałby je wcześniej) i z dzisiejszymi stanami ostrzegawczymi i alarmowymi. Średnie dobowe stany wód wygładzają kulminacje. Komendy bez wodowskazów z ustalonymi stanami są nieweryfikowalne (np. Głuchołazy). Backtest sprawdza prognozę względem ERA5, a nie szkody.
 * **Delta: podpis decyzji** to wolny tekst, dopóki system nie ma logowania i ról.
 * **Pulpit: wybór obszaru to nie uprawnienia.** Bez logowania każdy widzi każdy obszar; zapis statusów chroni tylko `POZOGA_READ_ONLY`. Role i obszary przypisane do kont to osobny etap.
 * **Pulpit gminy dziedziczy rozdzielczość siatki ~36 km².** Zagrożenia i obiekty liczone są w komórkach H3, których środek leży w gminie; mała gmina (zwykle miejska) bez takiej komórki dostaje komórkę obejmującą jej środek i oznaczenie „wynik przybliżony”. Rekomendacje powstają na poziomie komendy i województwa — gmina widzi ich wycinek, nie osobne rekomendacje gminne.
-* **„Co się zmieniło” liczone jest w przeglądarce** — od ostatniego „Oznacz jako przejrzane” na tym urządzeniu, a nie od wydania dla wszystkich użytkowników (bez kont). Inna przeglądarka lub tryb prywatny zaczyna od zera.
-* **Historia na osi czasu dotyczy pożarów** (incydenty, wykrycia, ryzyko). Prognoz zagrożeń Delty z przeszłych dni system nie przechowuje (wyjątek: odtworzenie powodzi IX 2024). Prognoza ryzyka pożaru na +24…+72 h w demo jest wyeksportowana na dzień wydania Delty.
+* **„Co się zmieniło”** ma dwa warianty: „od poprzedniego wydania” (z archiwum, jednakowy dla wszystkich) i „od mojej wizyty” (w przeglądarce, od ostatniego „Oznacz jako przejrzane” na tym urządzeniu; bez kont). Ćwiczenia i odtworzenia nie są archiwizowane.
+* **Archiwum wydań zaczyna się 2 XII 2026.** Dla wcześniejszych dni oś czasu pokazuje tylko pożary (incydenty, wykrycia, ryzyko), wyjątkiem jest odtworzenie powodzi IX 2024. Pierwsza miesięczna ocena trafności pojawi się po pełnym miesiącu archiwum.
+* **GloFAS** to model globalny (~5 km): na małych rzekach i w górach systematycznie myli się co do wielkości przepływu, dlatego używamy go tylko dla stacji z przepływem ≥ 5 m³/s, a progi Q2/Q5/Q20 liczymy z jego własnej historii (nie z pomiarów IMGW). Zamknięcia dróg to strefa Q 1% w promieniu ~20 km od wodowskazu przy stanie alarmowym — przybliżenie, nie zasięg rzeczywistego zalania.
+* **Ludność** to model (Kontur, 2023) przeskalowany do GUS; w małych komórkach i dla powodzi (udział budynków w strefie) to szacunek rzędu wielkości. Prognoza ryzyka pożaru na +24…+72 h w demo jest wyeksportowana na dzień wydania Delty.
 * **Obiekty wrażliwe pochodzą z OpenStreetMap** — kompletność zależy od kategorii (szkoły i szpitale dobrze, DPS i przedszkola gorzej); to nie urzędowy wykaz. Flaga „strefa Q 1%” dotyczy tylko zagrożenia powodzią, flaga „zagrożenie ≥ wysokie” — komórki ~36 km², w której obiekt leży.

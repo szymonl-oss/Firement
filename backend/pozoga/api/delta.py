@@ -52,7 +52,7 @@ def meta():
             "units": res["n"], "scenarios": [x.as_meta() for x in scenarios.SCENARIOS.values()],
             "replays": [x.as_meta() for x in scenarios.REPLAYS.values()],
             "thresholds": {"gust_kmh": engine.GUST, "tmax_c": engine.TMAX, "tmin_c": engine.TMIN,
-                                               "snow_cm": engine.SNOW, "precip_mm": engine.PRECIP}}
+                                               "snow_cm": engine.SNOW, "precip_mm": engine.PRECIP, "calibrated": engine.CALIBRATED}}
 
 
 @router.get("/hazards")
@@ -64,6 +64,40 @@ def hazards(k: int = 0, scenario: str | None = None):
                                    (array_agg(hazard ORDER BY score DESC))[1] top
                             FROM hazard_cell WHERE date = %s AND scenario = %s GROUP BY h3""", (d, s))
     return [{"h3": r["h3"], "lv": r["lv"], "mx": r["mx"], "top": r["top"]} for r in rows]
+
+
+@router.get("/issues")
+def issues(limit: int = 60):
+    """Archiwum wydań stanu rzeczywistego (najnowsze najpierw): czas, statystyki zagrożeń, liczba zadań."""
+    from ..delta import archive
+    return archive.issues(min(limit, 500))
+
+
+@router.get("/quality")
+def quality():
+    """Jakość Delty: kalibracja progów na interwencjach PSP, rzetelność klas ryzyka pożarowego, ocena miesięczna wydań."""
+    from ..delta import calibrate, verify
+    db.execute(calibrate.DDL)
+    db.execute(verify.DDL)
+    cal = db.query_rows("SELECT * FROM delta_calibration ORDER BY hazard DESC, variable, level")
+    fire = db.query_rows("SELECT * FROM delta_fire_reliability ORDER BY risk_class")
+    skill = db.query_rows("SELECT * FROM delta_skill_monthly ORDER BY month DESC, hazard, lead, level")
+    return {"calibration": cal, "fire": fire, "skill": skill, "calibrated": engine.CALIBRATED,
+            "thresholds": {"gust_max": engine.GUST, "precip": engine.PRECIP, "snow": engine.SNOW},
+            "expert": {"gust_max": engine.GUST_DEFAULT, "precip": engine.PRECIP_DEFAULT, "snow": engine.SNOW_DEFAULT}}
+
+
+@router.get("/archive/hazards")
+def archive_hazards(date: str):
+    """Siatka zagrożeń na dzień przeszły — z ostatniego wydania wydanego tego dnia (historia na osi czasu)."""
+    from datetime import date as _d
+    from ..delta import archive
+    try:
+        day = _d.fromisoformat(date)
+    except ValueError:
+        raise HTTPException(400, "Zła data")
+    issue, cells = archive.hazards_on(day)
+    return {"issue": issue, "cells": cells}
 
 
 @router.get("/cell/{h3}")
@@ -272,6 +306,24 @@ def nowcast_meta():
     run = db.query_rows("SELECT max(run_at) r FROM nowcast_raw")[0]["r"]
     return {"run_at": run.isoformat() if run else None, "hours": nowcast.hours(), "step_deg": ing.STEP,
             "source": "Open-Meteo, ICON-D2 / ICON-EU (icon_seamless)", "recommendations": nowcast.recommendations()}
+
+
+@router.get("/radar")
+def radar():
+    """Burze z radaru IMGW: czas skanu, aktualność i komórki ≥ 45 dBZ z trajektorią 0–120 min."""
+    from datetime import datetime, timezone
+    from ..ingest import radar as rd
+    db.execute(rd.DDL)
+    m = db.query_rows("SELECT ts, prev_ts, fetched_at, n_cells, source FROM radar_meta WHERE id = 1")
+    if not m:
+        return {"ts": None, "cells": [], "stale": True}
+    m = m[0]
+    age = (datetime.now(timezone.utc) - m["ts"]).total_seconds() / 60
+    cells = db.query_rows("""SELECT id, lat, lon, area_km2, dbz_max, rain_mmh, speed_kmh, dir_deg, matched, track
+                             FROM radar_cell ORDER BY dbz_max DESC""")
+    return {"ts": m["ts"].isoformat(), "prev_ts": m["prev_ts"].isoformat() if m["prev_ts"] else None,
+            "age_min": round(age), "stale": age > rd.MAX_AGE_MIN, "source": m["source"],
+            "thresholds": {"storm_dbz": rd.STORM_DBZ, "core_dbz": rd.CORE_DBZ}, "cells": cells}
 
 
 @router.get("/nowcast")

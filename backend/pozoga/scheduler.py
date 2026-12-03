@@ -15,8 +15,8 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from . import db
 from .analytics import incidents, static_mask
-from .delta import coverage, engine
-from .ingest import danger_ibl, firms, hazards, landcover, ndvi, nowcast, power, weather
+from .delta import coverage, engine, verify
+from .ingest import danger_ibl, firms, hazards, landcover, ndvi, nowcast, power, radar, weather
 from .ops import alerts
 from .model import predict
 from .ontology import links
@@ -78,6 +78,10 @@ def main():
     # nowcast 0–12 h (ICON-D2 co 3 h; przebiegi dostępne ok. 1,5 h po terminie)
     s.add_job(lambda: _safe("nowcast", nowcast.update), "cron", hour="1,4,7,10,13,16,19,22", minute=40, id="nowcast")
     s.add_job(lambda: _safe("coverage", coverage.compute), "cron", day_of_week="sun", hour=3, id="coverage")
+    # burze z radaru IMGW (skan co 5 min; komórki i ekstrapolacja 0–2 h → nowcast)
+    s.add_job(lambda: _safe("radar", radar.update), "interval", minutes=10, id="radar")
+    # ocena trafności wydań z archiwum za poprzedni miesiąc (ERA5 ma ~5 dni opóźnienia)
+    s.add_job(lambda: _safe("verify", verify.run), "cron", day=6, hour=5, id="verify")
     log.info("Harmonogram uruchomiony")
     s.start()
 

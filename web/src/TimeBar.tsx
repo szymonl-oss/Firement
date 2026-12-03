@@ -69,7 +69,7 @@ export default function TimeBar({ ncMeta }: { ncMeta: any }) {
         </div>
       )}
       <div className="small muted tb-note">
-        {hist ? <>Dzień {time.t}: pożary, wykrycia i ryzyko pożarowe. Prognozy zagrożeń Delta są tylko dla bieżącego wydania{deltaMeta?.replays?.length ? " i odtworzenia powodzi" : ""}.</>
+        {hist ? <>Dzień {time.t}: pożary, wykrycia i ryzyko pożarowe; zagrożenia Delta — z archiwum wydań, jeśli jest wydanie z tego dnia.</>
           : time.kind === "h" ? <>Zagrożenia: godzina prognozy · ryzyko pożaru: {time.fireDay} · pożary do {time.incEnd}.</>
           : <>Zagrożenia i ryzyko pożaru: {time.fireDay}{time.k > 0 ? " (prognoza)" : ""} · pożary do {time.incEnd}.</>}
       </div>
