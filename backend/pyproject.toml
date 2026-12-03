@@ -26,6 +26,8 @@ dependencies = [
   "eccodes>=2.38",
   "eccodeslib>=2.38",
   "argon2-cffi>=23",
+  "h5py>=3.10",          # radar IMGW (ODIM HDF5)
+  "pillow>=10",          # zalew z satelity (GFM, kafle PNG), mapy ISOK
 ]
 
 [project.optional-dependencies]
