@@ -100,7 +100,7 @@ def _impact_summary() -> dict:
     from ..delta import impact
     m = impact.meta()
     return {"p_level": m.get("p_level"), "hazards": {
-        h: {k: v[k] for k in ("adopted", "label", "variable", "eval", "period", "importance", "deciles") if k in v}
+        h: {k: v[k] for k in ("adopted", "label", "variable", "eval", "eval_synop", "gauge", "period", "importance", "deciles") if k in v}
         for h, v in m.get("hazards", {}).items()}}
 
 
