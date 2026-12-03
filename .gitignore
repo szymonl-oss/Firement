@@ -11,3 +11,4 @@ web/public/data/.DS_Store
 /.venv
 /data
 /web/node_modules
+web/public/data/demo-source.json

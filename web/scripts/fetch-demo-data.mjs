@@ -1,0 +1,53 @@
+// Build Vercel (wersja demonstracyjna): pobiera paczkę dzienną z potoku demo-daily (wskaźnik web/demo-data.json),
+// sprawdza sha256 i podmienia public/data. Przy jakimkolwiek błędzie zostają dane z repozytorium (zrzut) — build
+// nie jest przerywany. Wynik zapisuje w public/data/demo-source.json (znacznik daty danych w interfejsie).
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const root = new URL("..", import.meta.url).pathname;
+const DATA = join(root, "public", "data");
+const POINTER = join(root, "demo-data.json");
+const ALLOWED = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\/demo-data\/demo-data-\d{4}-\d{2}-\d{2}\.tar\.gz$/;
+
+function snapshotInfo(reason) {
+  let issued = null;
+  try { issued = JSON.parse(readFileSync(join(DATA, "delta", "meta.json"), "utf8")).issued; } catch { /* brak */ }
+  return { source: "snapshot", issued, reason, checked_at: new Date().toISOString() };
+}
+
+async function main() {
+  if (!existsSync(POINTER)) return snapshotInfo("brak wskaźnika demo-data.json");
+  const p = JSON.parse(readFileSync(POINTER, "utf8"));
+  if (!p.url) return snapshotInfo("wskaźnik bez paczki (dane z repozytorium)");
+  if (!ALLOWED.test(p.url) || !/^[0-9a-f]{64}$/.test(p.sha256 || "")) return snapshotInfo("niepoprawny wskaźnik");
+  const r = await fetch(p.url, { redirect: "follow", signal: AbortSignal.timeout(180_000) });
+  if (!r.ok) return snapshotInfo(`pobranie: HTTP ${r.status}`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  const sha = createHash("sha256").update(buf).digest("hex");
+  if (sha !== p.sha256) return snapshotInfo("suma sha256 paczki nie zgadza się ze wskaźnikiem");
+  const tmp = join(tmpdir(), `demo-data-${process.pid}`);
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(tmp, { recursive: true });
+  writeFileSync(join(tmp, "data.tar.gz"), buf);
+  const out = join(tmp, "data");
+  mkdirSync(out);
+  execFileSync("tar", ["-xzf", join(tmp, "data.tar.gz"), "-C", out, "--no-same-owner", "--no-same-permissions"], { stdio: "inherit" });
+  if (!existsSync(join(out, "delta", "meta.json"))) return snapshotInfo("paczka bez delta/meta.json");
+  rmSync(DATA, { recursive: true, force: true });
+  renameSync(out, DATA);
+  rmSync(tmp, { recursive: true, force: true });
+  return { source: "daily", date: p.date, issued: p.issued, generated_at: p.generated_at, sha256: p.sha256, bytes: buf.length };
+}
+
+let info;
+try {
+  info = await main();
+} catch (e) {
+  info = snapshotInfo(`błąd: ${e?.message || e}`);
+}
+mkdirSync(DATA, { recursive: true });
+writeFileSync(join(DATA, "demo-source.json"), JSON.stringify(info));
+console.log("[demo-data]", JSON.stringify(info));

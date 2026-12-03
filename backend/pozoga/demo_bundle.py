@@ -1,0 +1,255 @@
+"""Paczki codziennego potoku demo (GitHub Actions → wydanie → Vercel).
+
+* `ref`      — jednorazowo, z pełnej instancji: szczupły zrzut bazy (pg_dump -Fc bez danych tylko do trenowania modeli,
+               bez kont i dziennika), ostatnie 30 dni `risk_daily` (CSV.gz) i pliki `data/{models,derived,glofas,ens}`;
+               całość pocięta na części < 50 MB z manifestem sha256 (trafia na gałąź `demo-ref`).
+* `restore`  — w potoku: składa części, sprawdza sha256, odtwarza bazę i pliki.
+* `state-dump` / `state-restore` — stan narastający między przebiegami (archiwum wydań, sumy dobowe radaru i telemetrii,
+               ocena miesięczna).
+* `validate` — sprawdza eksport przed publikacją (wydanie z dziś, komórki z zagrożeniami, liczba plików).
+* `pointer`  — mały wskaźnik `web/demo-data.json` (data, adres paczki, sha256), którego commit uruchamia wdrożenie.
+
+Polecenia pg_dump / pg_restore idą przez `--pg` (np. `docker exec -i <kontener> pg_dump -U pozoga -d pozoga`), żeby
+wersja narzędzi zgadzała się z serwerem (postgis/postgis:16-3.4).
+
+    python -m pozoga.demo_bundle ref --out DIR --pg "docker exec -i pozoga-db-1"
+    python -m pozoga.demo_bundle restore --src DIR --pg "docker exec -i <id>"
+"""
+from __future__ import annotations
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import logging
+import shlex
+import subprocess
+import sys
+import tarfile
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from . import db
+from .config import DATA_DIR
+
+log = logging.getLogger(__name__)
+CHUNK = 45 * 1024 * 1024
+PG_ARGS = "-U pozoga -d pozoga"
+# dane potrzebne tylko do trenowania / zasilania modeli albo prywatne — bez danych (sama struktura)
+NO_DATA = ["risk_daily", "ndvi_cell", "psp_daily", "power_daily", "opad_daily", "building_cell", "nowcast_raw",
+           "spatial_ref_sys", "app_session", "app_user", "audit_log", "subscription", "alert_sent", "feedback",
+           "reco_assign", "reco_comment", "team_event", "shift_handover", "delta_reco_log"]
+RISK_DAYS = 30
+DATA_PARTS = ["models", "derived", "glofas", "ens"]
+SKIP_FILES = {"training_set.parquet"}
+STATE_TABLES = ["delta_issue", "hazard_forecast_archive", "forecast_archive", "radar_daily", "tele_station", "tele_daily",
+                "delta_eval"]
+TZ = ZoneInfo("Europe/Warsaw")
+
+
+def _sha(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _pg(prefix: str, tool: str, args: str) -> list[str]:
+    return shlex.split(prefix) + [tool] + shlex.split(PG_ARGS) + shlex.split(args)
+
+
+def _split(src: Path, out: Path) -> list[dict]:
+    parts = []
+    with src.open("rb") as f:
+        for i, b in enumerate(iter(lambda: f.read(CHUNK), b"")):
+            p = out / f"{src.name}.part{i:03d}"
+            p.write_bytes(b)
+            parts.append({"name": p.name, "bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()})
+    return parts
+
+
+def ref(out: Path, pg: str) -> dict:
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = out / "_build"
+    tmp.mkdir(exist_ok=True)
+    dump = tmp / "ref.dump"
+    with dump.open("wb") as f:
+        subprocess.run(_pg(pg, "pg_dump", "-Fc -Z 6 " + " ".join(f"--exclude-table-data={t}" for t in NO_DATA)),
+                       stdout=f, check=True)
+    risk = tmp / "risk_daily.csv.gz"
+    d1 = db.query_rows("SELECT max(date) d FROM risk_daily")[0]["d"]
+    with db.conn() as c, gzip.open(risk, "wb") as g:
+        with c.cursor().copy("COPY (SELECT * FROM risk_daily WHERE date > %s) TO STDOUT WITH CSV HEADER",
+                             (d1 - timedelta(days=RISK_DAYS),)) as cp:
+            for chunk in cp:
+                g.write(chunk)
+    files = tmp / "data.tar.gz"
+    with tarfile.open(files, "w:gz") as t:
+        for part in DATA_PARTS:
+            for p in sorted((DATA_DIR / part).rglob("*")):
+                if p.is_file() and p.name not in SKIP_FILES:
+                    t.add(p, arcname=str(p.relative_to(DATA_DIR)))
+    manifest = {"created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "risk_until": d1.isoformat(),
+                "postgres": "postgis/postgis:16-3.4", "files": []}
+    for f in (dump, risk, files):
+        manifest["files"].append({"name": f.name, "bytes": f.stat().st_size, "sha256": _sha(f), "parts": _split(f, out)})
+        f.unlink()
+    tmp.rmdir()
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
+    log.info("Paczka referencyjna: %s", [(f["name"], round(f["bytes"] / 1e6, 1), len(f["parts"])) for f in manifest["files"]])
+    return manifest
+
+
+def _join(src: Path, f: dict, dest: Path) -> Path:
+    p = dest / f["name"]
+    with p.open("wb") as o:
+        for part in f["parts"]:
+            b = (src / part["name"]).read_bytes()
+            if hashlib.sha256(b).hexdigest() != part["sha256"]:
+                raise ValueError(f"suma kontrolna części {part['name']} nie zgadza się")
+            o.write(b)
+    if _sha(p) != f["sha256"]:
+        raise ValueError(f"suma kontrolna {f['name']} nie zgadza się")
+    return p
+
+
+def restore(src: Path, pg: str, work: Path) -> None:
+    m = json.loads((src / "manifest.json").read_text())
+    work.mkdir(parents=True, exist_ok=True)
+    by = {f["name"]: _join(src, f, work) for f in m["files"]}
+    with by["ref.dump"].open("rb") as f:   # błędy „już istnieje” (rozszerzenie postgis) są oczekiwane — sprawdzamy wynik
+        r = subprocess.run(_pg(pg, "pg_restore", "--no-owner --no-privileges"), stdin=f, capture_output=True, text=True)
+    errs = [x for x in r.stderr.splitlines() if "error" in x.lower() and "already exists" not in x]
+    log.info("pg_restore: kod %s, istotnych błędów %d", r.returncode, len(errs))
+    for x in errs[:20]:
+        log.warning("%s", x)
+    with db.conn() as c, gzip.open(by["risk_daily.csv.gz"], "rb") as g:
+        with c.cursor().copy("COPY risk_daily FROM STDIN WITH CSV HEADER") as cp:
+            for b in iter(lambda: g.read(1 << 20), b""):
+                cp.write(b)
+    with tarfile.open(by["data.tar.gz"], "r:gz") as t:
+        t.extractall(DATA_DIR, filter="data")
+    n = {t: db.query_rows(f"SELECT count(*) n FROM {t}")[0]["n"] for t in ("grid_cell", "admin_unit", "risk_daily", "ops_unit")}
+    log.info("Odtworzono: %s", n)
+    if not n["grid_cell"] or not n["admin_unit"]:
+        raise SystemExit("odtworzenie niekompletne: brak siatki lub obszarów")
+
+
+def _existing(tables: list[str]) -> list[str]:
+    have = {r["t"] for r in db.query_rows("SELECT tablename t FROM pg_tables WHERE schemaname = 'public'")}
+    return [t for t in tables if t in have]
+
+
+def state_dump(out: Path, pg: str) -> None:
+    tabs = _existing(STATE_TABLES)
+    with out.open("wb") as f:
+        subprocess.run(_pg(pg, "pg_dump", "-Fc --data-only " + " ".join(f"-t {t}" for t in tabs)), stdout=f, check=True)
+    log.info("Stan demo: %s → %s (%.1f MB)", tabs, out, out.stat().st_size / 1e6)
+
+
+def state_restore(src: Path, pg: str) -> None:
+    if not src.exists() or not src.stat().st_size:
+        log.info("Stan demo: brak (pierwszy przebieg)")
+        return
+    for t in _existing(STATE_TABLES):
+        db.execute(f"TRUNCATE {t}")
+    with src.open("rb") as f:
+        r = subprocess.run(_pg(pg, "pg_restore", "--data-only --disable-triggers"), stdin=f, capture_output=True, text=True)
+    log.info("Stan demo odtworzony (kod %s) %s", r.returncode, r.stderr[-500:])
+
+
+def validate(data: Path, today: date | None = None) -> list[str]:
+    """Lista błędów (pusta = można publikować)."""
+    today = today or datetime.now(TZ).date()
+    errs = []
+    try:
+        meta = json.loads((data / "delta" / "meta.json").read_text())
+    except Exception as e:  # noqa: BLE001
+        return [f"brak delta/meta.json: {e}"]
+    if meta.get("issued") != today.isoformat():
+        errs.append(f"wydanie {meta.get('issued')} ≠ dziś {today}")
+    try:
+        hz = json.loads((data / "delta" / "hazards__k-0.json").read_text())
+        cells = hz.get("cells", hz) if isinstance(hz, dict) else hz
+        if not cells:
+            errs.append("brak komórek z zagrożeniami w dobie 0")
+        elif not any(c.get("p") is not None for c in cells if isinstance(c, dict)):
+            log.warning("brak P (prognoza zespołowa) w dobie 0 — publikuję, karta mówi to wprost")
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"brak delta/hazards__k-0.json: {e}")
+    n = sum(1 for p in data.rglob("*.json"))
+    if n < 3000:
+        errs.append(f"za mało plików: {n}")
+    for need in ("team/events.json", "area/index.json", "delta/recommendations.json", "meta.json"):
+        if not (data / need).exists():
+            errs.append(f"brak {need}")
+    return errs
+
+
+def pack(data: Path, out: Path) -> dict:
+    """tar.gz katalogu danych demo (deterministyczna kolejność plików)."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as t:
+        for p in sorted(data.rglob("*")):
+            if p.is_file():
+                t.add(p, arcname=str(p.relative_to(data)))
+    out.write_bytes(buf.getvalue())
+    return {"bytes": out.stat().st_size, "sha256": _sha(out)}
+
+
+def pointer(data: Path, tar: Path, url: str, out: Path) -> dict:
+    meta = json.loads((data / "delta" / "meta.json").read_text())
+    p = {"date": datetime.now(TZ).date().isoformat(), "issued": meta.get("issued"),
+         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         "url": url, "bytes": tar.stat().st_size, "sha256": _sha(tar)}
+    out.write_text(json.dumps(p, indent=1) + "\n")
+    return p
+
+
+def main(argv=None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    ap = argparse.ArgumentParser(prog="python -m pozoga.demo_bundle")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    for name in ("ref", "restore", "state-dump", "state-restore"):
+        s = sub.add_parser(name)
+        s.add_argument("--pg", default="", help="prefiks poleceń pg_dump/pg_restore, np. 'docker exec -i pozoga-db-1'")
+        s.add_argument("path", type=Path)
+        if name == "restore":
+            s.add_argument("--work", type=Path, default=Path("/tmp/demo-ref-work"))
+    v = sub.add_parser("validate")
+    v.add_argument("data", type=Path)
+    k = sub.add_parser("pack")
+    k.add_argument("data", type=Path)
+    k.add_argument("out", type=Path)
+    p = sub.add_parser("pointer")
+    p.add_argument("data", type=Path)
+    p.add_argument("tar", type=Path)
+    p.add_argument("url")
+    p.add_argument("out", type=Path)
+    a = ap.parse_args(argv)
+    if a.cmd == "ref":
+        ref(a.path, a.pg)
+    elif a.cmd == "restore":
+        restore(a.path, a.pg, a.work)
+    elif a.cmd == "state-dump":
+        state_dump(a.path, a.pg)
+    elif a.cmd == "state-restore":
+        state_restore(a.path, a.pg)
+    elif a.cmd == "validate":
+        errs = validate(a.data)
+        for e in errs:
+            print("BŁĄD:", e)
+        if errs:
+            sys.exit(1)
+        print("OK")
+    elif a.cmd == "pack":
+        print(json.dumps(pack(a.data, a.out)))
+    elif a.cmd == "pointer":
+        print(json.dumps(pointer(a.data, a.tar, a.url, a.out)))
+
+
+if __name__ == "__main__":
+    main()

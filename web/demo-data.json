@@ -1,0 +1,6 @@
+{
+ "date": null,
+ "issued": "2026-12-03",
+ "url": null,
+ "note": "Wskaźnik paczki dziennej demo — aktualizuje go potok .github/workflows/demo-daily.yml; bez url build używa danych z repozytorium."
+}

@@ -38,6 +38,7 @@ export default function App() {
           <svg viewBox="0 0 32 32" width="22" height="22"><path d="M16 2c2 6 9 9 9 17a9 9 0 0 1-18 0c0-5 3-7 4-11 1 3 3 4 3 4s-1-6 2-10z" fill="#f28c3e" /></svg>
           <span>POŻOGA</span><small className="brand-sub">wspólny obraz sytuacji · Polska</small>
         </div>
+        {STATIC && <DemoBadge />}
         <nav className="tabs">
           {TABS.map(([v, label, title]) => (
             <button key={v} className={view === v ? "on" : ""} title={title} onClick={() => go(v)}>
@@ -99,5 +100,27 @@ function Search({ onPick }: { onPick: (r: any) => void }) {
         </ul>
       )}
     </div>
+  );
+}
+
+/** Wersja demonstracyjna: data danych (paczka dzienna z potoku demo-daily albo zrzut z repozytorium) i ostrzeżenie,
+ *  gdy dane są starsze niż 36 h (potok nie zadziałał). */
+function DemoBadge() {
+  const [d, setD] = useState<any | null>(null);
+  useEffect(() => {
+    fetch("/data/demo-source.json").then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((x) => x ? setD(x) : get("/api/delta/meta").then((m) => setD({ source: "snapshot", issued: m.issued })).catch(() => {}));
+  }, []);
+  if (!d?.issued) return null;
+  const at = d.generated_at ? new Date(d.generated_at) : new Date(`${d.issued}T09:00:00`);
+  const stale = Date.now() - at.getTime() > 36 * 3600e3;
+  const when = at.toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const title = (d.source === "daily" ? `Dane odświeżane codziennie ok. 09:00 UTC (potok demo-daily). Ostatnie: ${when}.`
+    : `Dane ze zrzutu w repozytorium (${d.issued})${d.reason ? ` — ${d.reason}` : ""}.`)
+    + " Pożary (ryzyko z modelu, wykrycia FIRMS) pochodzą ze zrzutu referencyjnego; radar w demo bez kalibracji na bieżąco.";
+  return (
+    <span className={`demo-badge ${stale ? "stale" : ""}`} title={title} role="status">
+      {stale ? "⚠ demo nieaktualne · " : ""}dane z {d.issued.slice(8, 10)}.{d.issued.slice(5, 7)}{d.source === "daily" ? " · codziennie" : ""}
+    </span>
   );
 }

@@ -1,0 +1,108 @@
+# Codzienne odświeżenie wersji demonstracyjnej (https://pozoga.vercel.app).
+# Baza PostGIS odtwarzana ze szczupłego zrzutu (gałąź demo-ref) → źródła stanu rzeczywistego → silnik Delty →
+# aktywność kont demo → eksport statyczny → walidacja → paczka jako asset wydania „demo-data” → commit wskaźnika
+# web/demo-data.json na main (uruchamia wdrożenie Vercel; build pobiera paczkę i sprawdza sha256).
+# Przy błędzie walidacji nic nie jest publikowane — demo zostaje na poprzednim dniu.
+name: demo-daily
+
+on:
+  schedule:
+    - cron: "47 8 * * *"          # po publikacji biegu 00z ECMWF (~07:30–08:00 UTC)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/demo-daily.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: demo-daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: pozoga
+          POSTGRES_USER: pozoga
+          POSTGRES_PASSWORD: pozoga
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pozoga -d pozoga" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      DATABASE_URL: postgresql://pozoga:pozoga@localhost:5432/pozoga
+      POZOGA_DATA: ${{ github.workspace }}/data
+      POZOGA_AUTH: "0"
+      TZ: Europe/Warsaw
+      PG: docker exec -i ${{ job.services.db.id }}
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: demo-data
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Dane referencyjne (gałąź demo-ref)
+        uses: actions/checkout@v4
+        with:
+          ref: demo-ref
+          path: demo-ref
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Zależności
+        run: |
+          python -m pip install --quiet uv
+          uv pip install --system --quiet -e backend
+      - name: Odtworzenie bazy i plików
+        run: |
+          mkdir -p "$POZOGA_DATA"
+          cd backend && python -m pozoga.demo_bundle restore --pg "$PG" ../demo-ref --work "$RUNNER_TEMP/ref"
+      - name: Stan narastający z poprzedniego przebiegu
+        run: |
+          gh release download "$RELEASE" --pattern demo-state.dump --dir "$RUNNER_TEMP" --clobber || echo "brak stanu — pierwszy przebieg"
+          cd backend && python -m pozoga.demo_bundle state-restore --pg "$PG" "$RUNNER_TEMP/demo-state.dump"
+      - name: Źródła, silnik Delty, aktywność demo
+        run: cd backend && python -m pozoga.demo_daily
+      - name: Eksport statyczny
+        run: |
+          cd backend
+          python -m pozoga.export_static delta
+          python -m pozoga.export_static forecast
+          python -m pozoga.export_static areas
+      - name: Walidacja przed publikacją
+        run: cd backend && python -m pozoga.demo_bundle validate ../web/public/data
+      - name: Paczka i stan
+        run: |
+          D=$(date +%F)
+          echo "D=$D" >> "$GITHUB_ENV"
+          cd backend
+          python -m pozoga.demo_bundle pack ../web/public/data "$RUNNER_TEMP/demo-data-$D.tar.gz"
+          python -m pozoga.demo_bundle state-dump --pg "$PG" "$RUNNER_TEMP/demo-state.dump"
+      - name: Publikacja (asset wydania)
+        run: |
+          gh release view "$RELEASE" >/dev/null 2>&1 || gh release create "$RELEASE" --prerelease \
+            --title "Demo: dane dzienne" --notes "Paczki danych wersji demonstracyjnej (codziennie, potok demo-daily). Nie do instalacji."
+          gh release upload "$RELEASE" "$RUNNER_TEMP/demo-data-$D.tar.gz" "$RUNNER_TEMP/demo-state.dump" --clobber
+          # retencja: 7 ostatnich paczek dziennych
+          gh release view "$RELEASE" --json assets -q '.assets[].name' | grep '^demo-data-.*\.tar\.gz$' | sort | head -n -7 \
+            | while read -r a; do gh release delete-asset "$RELEASE" "$a" --yes; done
+      - name: Wskaźnik na main (wdrożenie Vercel)
+        run: |
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/demo-data-${D}.tar.gz"
+          cd backend && python -m pozoga.demo_bundle pointer ../web/public/data "$RUNNER_TEMP/demo-data-$D.tar.gz" "$URL" ../web/demo-data.json
+          cd ..
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/demo-data.json
+          git commit -m "Demo: dane z $D (potok demo-daily)"
+          git checkout -- . && git clean -fdq web/public/data     # eksport jest już w paczce — czyste drzewo do rebase
+          for i in 1 2 3 4; do
+            git pull --rebase --quiet origin main && git push origin HEAD:main && break
+            sleep $((i * 10))
+          done
