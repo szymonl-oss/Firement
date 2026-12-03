@@ -149,15 +149,24 @@ async function staticGet(path: string): Promise<any> {
 
 export async function get<T = any>(path: string): Promise<T> {
   if (STATIC) return staticGet(path);
-  const r = await fetch(path);
+  const r = await fetch(path, { credentials: "same-origin" });
+  if (r.status === 401) window.dispatchEvent(new Event("pozoga:unauth"));
   if (!r.ok) throw new Error(`${r.status} ${path}`);
   return r.json();
 }
 
+/** Token CSRF (double-submit): ciasteczko pozoga_csrf → nagłówek X-Pozoga-CSRF przy każdym zapisie. */
+export function csrfHeaders(): Record<string, string> {
+  const m = document.cookie.match(/(?:^|; )pozoga_csrf=([^;]+)/);
+  return m ? { "X-Pozoga-CSRF": decodeURIComponent(m[1]) } : {};
+}
+
 export async function send(method: string, path: string, body?: any): Promise<any> {
   if (STATIC) throw new Error("wersja demonstracyjna jest tylko do odczytu");
-  const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : undefined,
+  const r = await fetch(path, { method, credentials: "same-origin",
+    headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...csrfHeaders() },
     body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401 && !path.startsWith("/api/auth/login")) window.dispatchEvent(new Event("pozoga:unauth"));
   if (!r.ok) {
     let detail = `${r.status}`;
     try { const j = await r.json(); detail = typeof j.detail === "string" ? j.detail : (j.detail?.[0]?.msg || detail); } catch { /* */ }
@@ -167,6 +176,7 @@ export async function send(method: string, path: string, body?: any): Promise<an
 }
 export const post = (path: string, body: any) => send("POST", path, body);
 export const del = (path: string) => send("DELETE", path);
+export const patch = (path: string, body: any) => send("PATCH", path, body);
 
 /** Skala pilności (poziomy 0–4 Delty i klasy ryzyka pożaru): brak i niskie — neutralne szarości (na mapie nierysowane),
  *  umiarkowane — żółty, wysokie — pomarańczowy, bardzo wysokie — czerwony. Kolory ciepłe są zarezerwowane dla zagrożeń;

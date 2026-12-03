@@ -29,9 +29,26 @@ def _cached(key: str, ttl: float, fn):
     return val
 
 
-def _guard_write():
+def _guard_write(perm: str | None = None) -> dict | None:
+    """Zapis: instancja nie tylko do odczytu + (przy kontach) zalogowany użytkownik z uprawnieniem `perm`."""
     if READ_ONLY:
         raise HTTPException(403, "Instancja tylko do odczytu")
+    if perm is None:
+        return None
+    from .auth import require
+    return require(perm)
+
+
+def _audit(action: str, otype: str | None, oid: str | None, payload: dict, area: str | None = None) -> None:
+    from .. import auth
+    if auth.enabled():
+        auth.audit(action, otype, oid, payload, area)
+
+
+def _author(u: dict | None, typed: str | None) -> str | None:
+    """Podpis z konta; bez kont (POZOGA_AUTH=0) — tekst z formularza."""
+    from .. import auth
+    return auth.signature(u) if u else typed
 
 
 # ------------------------------------------------------------------ walidacja
@@ -91,10 +108,13 @@ _feedback_lock = threading.Lock()
 
 @router.post("/feedback")
 def post_feedback(body: FeedbackIn):
-    _guard_write()
+    u = _guard_write("feedback")
     try:
         with _feedback_lock:
-            return feedback.submit(body.object_type, body.object_id, body.label, body.comment, body.landcover, body.author)
+            out = feedback.submit(body.object_type, body.object_id, body.label, body.comment, body.landcover,
+                                  _author(u, body.author))
+        _audit("feedback", body.object_type, body.object_id, {"label": body.label, "comment": body.comment})
+        return out
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
@@ -103,10 +123,12 @@ def post_feedback(body: FeedbackIn):
 
 @router.delete("/feedback/{fid}")
 def delete_feedback(fid: int):
-    _guard_write()
+    _guard_write("feedback")
     try:
         with _feedback_lock:
-            return feedback.revoke(fid)
+            out = feedback.revoke(fid)
+        _audit("feedback_revoke", "feedback", str(fid), {})
+        return out
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
 
@@ -135,10 +157,15 @@ class SubscriptionIn(BaseModel):
 
 @router.post("/subscriptions")
 def post_subscription(body: SubscriptionIn):
-    _guard_write()
+    u = _guard_write("subscriptions")
+    from .auth import require_area
+    require_area(u, body.area_id)
     try:
-        return alerts.create(body.area_id, body.channel, body.target, body.min_severity, body.near_buildings, body.name,
-                             body.topic, body.min_level)
+        out = alerts.create(body.area_id, body.channel, body.target, body.min_severity, body.near_buildings, body.name,
+                            body.topic, body.min_level)
+        _audit("subscription", "subscription", str(out.get("id") if isinstance(out, dict) else ""),
+               {"channel": body.channel, "topic": body.topic, "name": body.name}, body.area_id)
+        return out
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
@@ -152,16 +179,19 @@ def get_subscriptions(area_id: str | None = None):
 
 @router.delete("/subscriptions/{sid}")
 def delete_subscription(sid: str):
-    _guard_write()
+    _guard_write("subscriptions")
     alerts.delete(sid)
+    _audit("subscription_delete", "subscription", sid, {})
     return {"deleted": sid}
 
 
 @router.post("/subscriptions/{sid}/test")
 def test_subscription(sid: str):
-    _guard_write()
+    _guard_write("subscriptions")
     try:
-        return alerts.test(sid)
+        out = alerts.test(sid)
+        _audit("subscription_test", "subscription", sid, {})
+        return out
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
 

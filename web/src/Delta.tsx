@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS } from "./api";
+import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS, csrfHeaders } from "./api";
+import { useAuth } from "./auth";
 import { AreaBackLink, ProbBar } from "./ui";
 
 /** Panele Delty (komórka, jednostka, siły, rejestr, dziennik decyzji, ocena odtworzenia, nowcast) — używane przez mapę sytuacyjną. */
@@ -42,6 +43,7 @@ export function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: strin
             {d.cell.flood_q1_km2 > 0 && <tr><td>strefa zalewowa ISOK</td><td>Q 1%: {fmt(d.cell.flood_q1_km2)} km²; budynki Q 10% ~{fmt(d.cell.bld_q10)} · Q 1% ~{fmt(d.cell.bld_q1)} · Q 0,2% ~{fmt(d.cell.bld_q02)}</td></tr>}
             <tr><td>budynki · las</td><td>{fmt(d.cell.buildings)} · {fmt((d.cell.lc_forest || 0) * 100)}%</td></tr>
             <tr><td>komenda</td><td>{d.cell.kppsp}</td></tr>
+            {d.radar24 && <tr><td>radar 24 h</td><td>{fmt(d.radar24.mm)} mm opadu{d.radar24.calibrated ? "" : " (radar niekalibrowany)"}</td></tr>}
           </tbody></table>
           <h4>Zagrożenia i powody</h4>
           {Object.keys(byDay).length === 0 && <p className="muted small">Brak zagrożeń w horyzoncie 72 h.</p>}
@@ -90,6 +92,7 @@ export function UnitView({ unit, meta, onClose, onSaved }: { unit: Unit; meta: a
   const [status, setStatus] = useState(unit[4]);
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
+  const ro = !useAuth().can("units");
   useEffect(() => { setStatus(unit[4]); setMsg(null); }, [unit]);
   const save = () => post(`/api/delta/units/${encodeURIComponent(unit[0])}/status`, { status, note: note || null })
     .then(() => { setMsg("Zapisano."); onSaved(); }).catch((e) => setMsg(e.message));
@@ -103,13 +106,13 @@ export function UnitView({ unit, meta, onClose, onSaved }: { unit: Unit; meta: a
       </tbody></table>
       <h4>Gotowość</h4>
       <div className="form-row">
-        <select value={status} onChange={(e) => setStatus(e.target.value)} disabled={STATIC}>
+        <select value={status} onChange={(e) => setStatus(e.target.value)} disabled={ro}>
           {(meta?.unit_status || []).map((s: string) => <option key={s}>{s}</option>)}
         </select>
-        <input placeholder="uwaga (np. zastęp w akcji do 18:00)" value={note} onChange={(e) => setNote(e.target.value)} disabled={STATIC} />
-        <button className="btn" onClick={save} disabled={STATIC}>Zapisz</button>
+        <input placeholder="uwaga (np. zastęp w akcji do 18:00)" value={note} onChange={(e) => setNote(e.target.value)} disabled={ro} />
+        <button className="btn" onClick={save} disabled={ro}>Zapisz</button>
       </div>
-      {STATIC && <p className="muted small">Wersja demonstracyjna jest tylko do odczytu.</p>}
+      {ro && <p className="muted small">{STATIC ? "Wersja demonstracyjna jest tylko do odczytu." : "Twoja rola nie zmienia sił i środków — tylko odczyt."}</p>}
       {msg && <p className="small">{msg}</p>}
     </div>
   );
@@ -142,12 +145,13 @@ export function Registry({ meta, units, onClose, onChanged }: { meta: any; units
   const [msg, setMsg] = useState<string | null>(null);
   const rows = useMemo(() => units.filter((u) => (!kind || u[2] === kind) && (!filter || u[1].toLowerCase().includes(filter.toLowerCase()))), [units, filter, kind]);
   const eqTypes = Object.keys(meta?.equipment || {});
+  const ro = !useAuth().can("units");
 
   const save = () => send("PUT", `/api/delta/units/${encodeURIComponent(edit.id)}`, edit)
     .then(() => { setMsg("Zapisano jednostkę."); setEdit(null); onChanged(); }).catch((e) => setMsg(e.message));
   const remove = (id: string) => send("DELETE", `/api/delta/units/${encodeURIComponent(id)}`)
     .then(() => { setMsg("Usunięto."); onChanged(); }).catch((e) => setMsg(e.message));
-  const importCsv = () => fetch("/api/delta/units/import", { method: "POST", headers: { "Content-Type": "text/csv" }, body: csv })
+  const importCsv = () => fetch("/api/delta/units/import", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "text/csv", ...csrfHeaders() }, body: csv })
     .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.detail || r.status); setRes(j); onChanged(); })
     .catch((e) => setRes({ imported: 0, errors: [{ line: "-", error: String(e.message || e) }] }));
 
@@ -156,13 +160,14 @@ export function Registry({ meta, units, onClose, onChanged }: { meta: any; units
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head"><div><div className="eyebrow">Delta</div><h2>Rejestr sił i środków</h2></div><button className="icon" onClick={onClose}>×</button></div>
         {meta?.sample_resources && <p className="sample-note">Rejestr zawiera dane przykładowe (oznaczone w bazie jako <code>sample</code>). Import CSV lub edycja zastępuje je danymi rzeczywistymi.</p>}
-        {STATIC && <p className="muted small">Wersja demonstracyjna jest tylko do odczytu — edycja i import działają w instalacji z bazą danych.</p>}
+        {ro && <p className="muted small">{STATIC ? "Wersja demonstracyjna jest tylko do odczytu — edycja i import działają w instalacji z bazą danych."
+          : "Twoja rola nie zmienia rejestru sił i środków — tylko odczyt."}</p>}
         <div className="modal-cols">
           <div>
             <div className="form-row">
               <input placeholder="Szukaj jednostki…" value={filter} onChange={(e) => setFilter(e.target.value)} />
               <select value={kind} onChange={(e) => setKind(e.target.value)}><option value="PSP">PSP</option><option value="OSP">OSP</option><option value="">wszystkie</option></select>
-              <button className="btn" disabled={STATIC} onClick={() => setEdit({ id: "", name: "", kind: "PSP", lat: 52, lon: 19, ksrg: true, staff_ready: null, status: "gotowa", equipment: {} })}>+ Nowa</button>
+              <button className="btn" disabled={ro} onClick={() => setEdit({ id: "", name: "", kind: "PSP", lat: 52, lon: 19, ksrg: true, staff_ready: null, status: "gotowa", equipment: {} })}>+ Nowa</button>
             </div>
             <div className="small muted">{fmt(rows.length)} jednostek{rows.length > 200 ? " (pokazano 200)" : ""}</div>
             <div className="reg-table">
@@ -172,8 +177,8 @@ export function Registry({ meta, units, onClose, onChanged }: { meta: any; units
                     <td>{u[1]}<div className="muted">{u[2]}{u[3] ? " · KSRG" : ""}</div></td>
                     <td><i className={`st st-${STATUS_CLASS[u[4]]}`} /> {u[4]}</td>
                     <td className="muted">{Object.entries(u[7]).map(([t, n]) => `${t}×${n}`).join(" ")}</td>
-                    <td><button className="link" disabled={STATIC} onClick={() => setEdit({ id: u[0], name: u[1], kind: u[2], ksrg: u[3], status: u[4], lat: u[5], lon: u[6], staff_ready: null, equipment: { ...u[7] } })}>edytuj</button>
-                      <button className="link" disabled={STATIC} onClick={() => remove(u[0])}>usuń</button></td>
+                    <td><button className="link" disabled={ro} onClick={() => setEdit({ id: u[0], name: u[1], kind: u[2], ksrg: u[3], status: u[4], lat: u[5], lon: u[6], staff_ready: null, equipment: { ...u[7] } })}>edytuj</button>
+                      <button className="link" disabled={ro} onClick={() => remove(u[0])}>usuń</button></td>
                   </tr>
                 ))}
               </tbody></table>
@@ -200,15 +205,15 @@ export function Registry({ meta, units, onClose, onChanged }: { meta: any; units
                       onChange={(e) => setEdit({ ...edit, equipment: { ...edit.equipment, [t]: +e.target.value } })} /></label>
                   ))}
                 </div>
-                <div className="form-row"><button className="btn primary" onClick={save} disabled={STATIC || !edit.id || !edit.name}>Zapisz</button><button className="btn" onClick={() => setEdit(null)}>Anuluj</button></div>
+                <div className="form-row"><button className="btn primary" onClick={save} disabled={ro || !edit.id || !edit.name}>Zapisz</button><button className="btn" onClick={() => setEdit(null)}>Anuluj</button></div>
               </div>
             ) : (
               <div>
                 <h4>Import CSV</h4>
                 <p className="small muted">Kolumny: <code>{(meta?.csv_columns || ["id", "name", "kind", "lat", "lon", "ksrg", "staff_ready", "status", ...eqTypes]).join(",")}</code>. Separator „,” lub „;”, przecinek dziesiętny dozwolony.</p>
-                <input type="file" accept=".csv,text/csv" disabled={STATIC} onChange={(e) => e.target.files?.[0]?.text().then(setCsv)} />
-                <textarea rows={8} placeholder={"id;name;kind;lat;lon;ksrg;status;GBA;GCBA\njrg-1-wawa;JRG 1 Warszawa;PSP;52,2297;21,0122;1;gotowa;2;1"} value={csv} onChange={(e) => setCsv(e.target.value)} disabled={STATIC} />
-                <button className="btn primary" disabled={STATIC || !csv.trim()} onClick={importCsv}>Importuj</button>
+                <input type="file" accept=".csv,text/csv" disabled={ro} onChange={(e) => e.target.files?.[0]?.text().then(setCsv)} />
+                <textarea rows={8} placeholder={"id;name;kind;lat;lon;ksrg;status;GBA;GCBA\njrg-1-wawa;JRG 1 Warszawa;PSP;52,2297;21,0122;1;gotowa;2;1"} value={csv} onChange={(e) => setCsv(e.target.value)} disabled={ro} />
+                <button className="btn primary" disabled={ro || !csv.trim()} onClick={importCsv}>Importuj</button>
                 {res && (
                   <div className="small" style={{ marginTop: 8 }}>
                     Zaimportowano: <b>{res.imported}</b>{res.errors.length ? `, błędy: ${res.errors.length}` : ""}

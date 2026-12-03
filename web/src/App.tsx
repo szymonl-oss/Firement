@@ -6,11 +6,15 @@ import MapWorkspace, { type External } from "./map/MapWorkspace";
 import { useApp } from "./context";
 import { AreaPicker, ModeBanner, ModeSelect, LEVEL_OF } from "./ui";
 import { get } from "./api";
+import { UserChip, useAuth } from "./auth";
+import Journal from "./Journal";
 
 export default function App() {
   const { view, extra, go, area, firstVisit, dismissFirst } = useApp();
   const [picker, setPicker] = useState(false);
-  const [ext, setExt] = useState<External>(null);   // zaznaczenie z wyszukiwarki / analityki → mapa sytuacyjna
+  const [ext, setExt] = useState<External>(null);
+  const auth = useAuth();
+  const outside = auth.enabled && !!auth.user && !auth.inArea(area.id, area.parents);   // zaznaczenie z wyszukiwarki / analityki → mapa sytuacyjna
   const toMap = (e: Omit<NonNullable<External>, "n">) => {
     setExt((x) => ({ ...e, n: (x?.n ?? 0) + 1 })); go("mapa");
   };
@@ -47,7 +51,9 @@ export default function App() {
           toMap({ sel: { type: r.type, id: r.id }, focus: { lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 } });
         }} />
         <ModeSelect />
+        <UserChip onJournal={() => go("dziennik")} />
       </header>
+      {outside && <div className="area-outside" role="status">Obszar poza obszarem Twojego konta ({auth.user!.area_id}) — podgląd tylko do odczytu; decyzje podpisujesz w swoim obszarze.</div>}
       <ModeBanner />
       {(picker || firstVisit) && <AreaPicker first={firstVisit && !picker} onClose={() => { setPicker(false); dismissFirst(); }} />}
 
@@ -56,6 +62,8 @@ export default function App() {
           <MapWorkspace ext={ext} />
         ) : view === "pulpit" ? (
           <Pulpit />
+        ) : view === "dziennik" ? (
+          <Journal />
         ) : (
           <Analytics onSelectRegion={(id) => toMap({ sel: { type: "admin_unit", id } })} />
         )}

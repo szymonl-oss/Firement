@@ -30,17 +30,25 @@ def key(reco_id: str) -> str:
     return _DATE.sub("", reco_id, count=1)
 
 
-def set_status(reco_id: str, status: str, comment: str | None = None, author: str | None = None) -> dict:
+def set_status(reco_id: str, status: str, comment: str | None = None, author: str | None = None,
+               user_id: int | None = None) -> dict:
     if status not in STATUSES:
         raise ValueError(f"status: {', '.join(STATUSES)}")
     db.execute(DDL)
     r = db.query_rows("SELECT issued, scenario FROM delta_reco WHERE id = %s", (reco_id,))
     if not r:
         raise LookupError("nieznana rekomendacja")
-    db.execute("""INSERT INTO delta_reco_log (reco_id, key, issued, scenario, status, comment, author)
-                  VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-               (reco_id, key(reco_id), r[0]["issued"], r[0]["scenario"], status,
-                (comment or "").strip()[:500] or None, (author or "").strip()[:80] or None))
+    if user_id is not None:
+        db.execute("ALTER TABLE delta_reco_log ADD COLUMN IF NOT EXISTS user_id int")
+        db.execute("""INSERT INTO delta_reco_log (reco_id, key, issued, scenario, status, comment, author, user_id)
+                      VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                   (reco_id, key(reco_id), r[0]["issued"], r[0]["scenario"], status,
+                    (comment or "").strip()[:500] or None, (author or "").strip()[:120] or None, user_id))
+    else:
+        db.execute("""INSERT INTO delta_reco_log (reco_id, key, issued, scenario, status, comment, author)
+                      VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                   (reco_id, key(reco_id), r[0]["issued"], r[0]["scenario"], status,
+                    (comment or "").strip()[:500] or None, (author or "").strip()[:80] or None))
     return current([reco_id]).get(reco_id, {})
 
 

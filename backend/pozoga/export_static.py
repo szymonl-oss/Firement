@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 import warnings
 from datetime import date, timedelta
@@ -19,6 +20,7 @@ import h3
 from shapely.geometry import mapping, shape
 
 warnings.filterwarnings("ignore")
+os.environ.setdefault("POZOGA_AUTH", "0")    # zrzut w procesie: bez kont (demo jest tylko do odczytu)
 from fastapi.testclient import TestClient  # noqa: E402
 
 from . import db  # noqa: E402
@@ -146,6 +148,8 @@ def export_delta(ex: "Exporter") -> None:
     ex.save("/api/delta/impact")
     ex.save("/api/delta/observed")
     ex.save("/api/delta/radar")
+    ex.save("/api/delta/radar/accum?hours=24")          # opad z radaru (24 h) — migawka stanu z chwili eksportu
+    ex.save("/api/auth/audit")                          # dziennik zmian: przykładowe wpisy kont demo (bez adresów IP)
     issues = ex.save("/api/delta/issues") or []
     for d0 in sorted({i["d0"] for i in issues}):
         ex.save(f"/api/delta/archive/hazards?date={d0}")

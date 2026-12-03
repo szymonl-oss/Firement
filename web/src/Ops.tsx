@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { get, post, del, fmt, pct, STATIC, LC_COLORS, RISK_COLORS, RISK_NAMES } from "./api";
 import { BarChart, HBar, LineChart } from "./charts";
+import { useAuth } from "./auth";
 
 /* ---------------------------------------------------------------- uwagi analityka */
 
@@ -22,6 +23,7 @@ export function FeedbackBox({ type, id, onChanged }: { type: "incident" | "grid_
   const load = () => { if (!STATIC) get(`/api/feedback?object_type=${type}&object_id=${id}`).then(setHist).catch(() => setHist([])); };
   useEffect(() => { setLabel(null); setMsg(null); setComment(""); load(); }, [type, id]);
   const options = FB_LABELS.filter(([k]) => type === "incident" || k === "industrial" || k === "not_fire");
+  const canFb = useAuth().can("feedback");
 
   if (STATIC) {
     return (
@@ -31,6 +33,10 @@ export function FeedbackBox({ type, id, onChanged }: { type: "incident" | "grid_
           albo poprawić klasę terenu. Uwagi od razu zmieniają maskę i incydenty. Wersja demonstracyjna jest tylko do odczytu.</p>
       </section>
     );
+  }
+  if (!canFb) {
+    return <section><h3>Uwagi analityka</h3><p className="muted small">Uwagi (źródło przemysłowe, fałszywy alarm, potwierdzony pożar)
+      wpisują analitycy i dyżurni — Twoja rola ma tylko odczyt.</p></section>;
   }
   const submit = async () => {
     if (!label) return;
@@ -141,6 +147,10 @@ export function SubscribeBox({ areaId, areaName, defaultTopic }: { areaId: strin
   const [msg, setMsg] = useState<string | null>(null);
   const load = () => { if (!STATIC) get(`/api/subscriptions?area_id=${areaId}`).then(setSubs).catch(() => setSubs([])); };
   useEffect(() => { setOpen(false); setMsg(null); load(); }, [areaId]);
+  const auth = useAuth();
+  if (!STATIC && !auth.can("subscriptions")) {
+    return <section><h3>Alerty</h3><p className="muted small">Subskrypcje alertów zakładają dyżurni i analitycy — Twoja rola ma tylko odczyt.</p></section>;
+  }
   if (STATIC) {
     return <section><h3>Alerty</h3><p className="muted small">W wersji z serwerem można subskrybować alerty dla tej jednostki
       (e-mail lub webhook, np. Slack/Teams) przy każdym nowym incydencie albo nowej rekomendacji wyprzedzającej Delta. Wersja demonstracyjna jest tylko do odczytu.</p></section>;

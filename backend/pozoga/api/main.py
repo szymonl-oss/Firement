@@ -429,8 +429,12 @@ def alerts(day: date | None = None):
 from .area import router as area_router  # noqa: E402
 from .delta import router as delta_router  # noqa: E402
 from .infra import router as infra_router  # noqa: E402
+from .auth import middleware as auth_middleware  # noqa: E402
+from .auth import router as auth_router  # noqa: E402
 from .ops import router as ops_router  # noqa: E402
 
+app.middleware("http")(auth_middleware)
+app.include_router(auth_router)
 app.include_router(ops_router)
 app.include_router(area_router)
 app.include_router(delta_router)

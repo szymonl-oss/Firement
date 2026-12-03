@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from .. import db
 from ..delta import actions, engine, llm, resources, scenarios
-from .ops import _cache, _cached, _guard_write
+from .ops import _audit, _author, _cache, _cached, _guard_write
 
 router = APIRouter(prefix="/api/delta")
 
@@ -107,8 +107,9 @@ def _impact_summary() -> dict:
 def _ensemble_info() -> dict | None:
     from ..ingest import ensemble
     x = ensemble.info()
-    if x and x.get("fetched_at"):
-        x["fetched_at"] = x["fetched_at"].isoformat()
+    for k in ("fetched_at", "run"):
+        if x and x.get(k):
+            x[k] = x[k].isoformat()
     return x
 
 
@@ -192,7 +193,23 @@ def cell(h3: str, scenario: str | None = None):
                              WHERE r.h3 = %s ORDER BY r.minutes LIMIT 8""", (h3,))
     for r in rows:
         r["date"] = r["date"].isoformat()
-    return {"cell": g[0], "hazards": rows, "nearest_psp": reach, "infra": _cell_infra(h3)}
+    return {"cell": g[0], "hazards": rows, "nearest_psp": reach, "infra": _cell_infra(h3),
+            "radar24": _cell_radar(h3) if not s else None}
+
+
+def _cell_radar(h3: str) -> dict | None:
+    """Opad z radaru w komórce z ostatnich 24 h (po kalibracji) — obserwacja doby bieżącej."""
+    from ..ingest import radar as rd
+    try:
+        r = db.query_rows("""SELECT sum(mm) mm, min(hour) a, max(hour) b FROM radar_accum
+                             WHERE h3 = %s AND hour >= date_trunc('hour', now()) - interval '23 hours'""", (h3,))[0]
+    except Exception:  # noqa: BLE001 — brak tabeli
+        return None
+    if r["mm"] is None:
+        return None
+    cal = rd.calibration()
+    return {"mm": round(float(r["mm"]) * cal["factor"], 1), "calibrated": cal["calibrated"],
+            "from": r["a"].isoformat(), "to": r["b"].isoformat()}
 
 
 def _cell_infra(h3: str) -> dict:
@@ -251,9 +268,18 @@ class RecoStatusIn(BaseModel):
 
 @router.post("/recommendations/{reco_id:path}/status")
 def reco_status(reco_id: str, body: RecoStatusIn):
-    _guard_write()
+    """Decyzja o rekomendacji. Przy kontach podpisuje ją konto (dyżurny / admin) z obszaru rekomendacji."""
+    u = _guard_write("reco")
+    area = db.query_rows("SELECT area_id FROM delta_reco WHERE id = %s", (reco_id,))
+    if u is not None:
+        from .auth import require_area
+        if not area:
+            raise HTTPException(404, "nieznana rekomendacja")
+        require_area(u, area[0]["area_id"])
     try:
-        out = actions.set_status(reco_id, body.status, body.comment, body.author)
+        out = actions.set_status(reco_id, body.status, body.comment, _author(u, body.author), (u or {}).get("id"))
+        _audit("reco_status", "reco", reco_id, {"status": body.status, "comment": body.comment},
+               area[0]["area_id"] if area else None)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     except LookupError as e:
@@ -400,6 +426,22 @@ def radar():
             "thresholds": {"storm_dbz": rd.STORM_DBZ, "core_dbz": rd.CORE_DBZ}, "cells": cells}
 
 
+@router.get("/radar/accum")
+def radar_accum(hours: int = 24):
+    """Suma opadu z radaru (CMAX, Z–R, kalibracja do posterunków IMGW) z ostatnich `hours` godzin na komórkach r6."""
+    from ..ingest import radar as rd
+    hours = max(1, min(hours, 72))
+    db.execute(rd.DDL)
+    df = rd.sums(hours)
+    cal = df.attrs.get("calibration", {})
+    span = db.query_rows("""SELECT min(hour) a, max(hour) b, count(DISTINCT hour) n FROM radar_accum
+                            WHERE hour >= date_trunc('hour', now()) - %s::interval""", (f"{hours - 1} hours",))[0]
+    cells = [] if df.empty else [{"h3": r.h3, "mm": round(float(r.mm), 1)} for r in df[df.mm >= 0.5].itertuples()]
+    return {"hours": hours, "from": span["a"].isoformat() if span["a"] else None,
+            "to": span["b"].isoformat() if span["b"] else None, "hours_covered": span["n"] or 0,
+            "calibration": cal, "max_mm": max((c["mm"] for c in cells), default=0), "cells": cells}
+
+
 @router.get("/nowcast")
 def nowcast_cells(h: int = 0):
     """Komórki z poziomem ≥ 1 w godzinie h (0 = bieżąca) — format jak /hazards."""
@@ -507,13 +549,16 @@ class UnitIn(BaseModel):
 
 @router.put("/units/{uid}")
 def put_unit(uid: str, body: UnitIn):
-    _guard_write()
+    u = _guard_write("units")
+    _unit_area_check(u, uid, body.lat, body.lon)
     if body.status not in resources.STATUS:
         raise HTTPException(422, f"status: {', '.join(resources.STATUS)}")
     bad = [t for t in body.equipment if t not in resources.EQUIPMENT]
     if bad:
         raise HTTPException(422, f"nieznany sprzęt: {', '.join(bad)}")
-    return resources.upsert_unit({**body.model_dump(), "id": uid})
+    out = resources.upsert_unit({**body.model_dump(), "id": uid})
+    _audit("unit", "unit", uid, {"name": body.name, "status": body.status, "equipment": body.equipment})
+    return out
 
 
 class StatusIn(BaseModel):
@@ -523,31 +568,56 @@ class StatusIn(BaseModel):
 
 @router.post("/units/{uid}/status")
 def post_status(uid: str, body: StatusIn):
-    _guard_write()
+    u = _guard_write("units")
+    _unit_area_check(u, uid)
     try:
         resources.set_status(uid, body.status, body.note)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+    _audit("unit_status", "unit", uid, {"status": body.status, "note": body.note})
     return resources.list_units_by_id(uid)
 
 
 @router.delete("/units/{uid}")
 def del_unit(uid: str):
-    _guard_write()
+    u = _guard_write("units")
+    _unit_area_check(u, uid)
     resources.delete_unit(uid)
+    _audit("unit_delete", "unit", uid, {})
     return {"ok": True}
 
 
 @router.post("/units/import")
 def import_units(csv_text: str = Body(..., media_type="text/csv", max_length=5_000_000)):
-    _guard_write()
+    u = _guard_write("units")
+    if u is not None and u["area_id"] != "pl":
+        raise HTTPException(403, "Import rejestru jednostek — tylko konto z obszarem całego kraju")
     try:
-        return resources.import_csv(csv_text)
+        out = resources.import_csv(csv_text)
+        _audit("units_import", "unit", None, {"result": out})
+        return out
     except Exception as e:  # noqa: BLE001 — błędny plik
         raise HTTPException(422, f"nie udało się odczytać CSV: {e}") from e
 
 
 @router.post("/run")
 def run_engine(scenario: str | None = None):
-    _guard_write()
-    return engine.run(scenario=_scn(scenario))
+    _guard_write("run")
+    out = engine.run(scenario=_scn(scenario))
+    _audit("run", "delta", scenario or "", {})
+    return out
+
+
+def _unit_area_check(u: dict | None, uid: str, lat: float | None = None, lon: float | None = None) -> None:
+    """Jednostka (siły i środki) w obszarze konta: komenda powiatowa PSP z położenia jednostki."""
+    if u is None or u["area_id"] == "pl":
+        return
+    if lat is None:
+        r = db.query_rows("SELECT ST_Y(geom) lat, ST_X(geom) lon FROM ops_unit WHERE id = %s", (uid,))
+        if not r:
+            return
+        lat, lon = r[0]["lat"], r[0]["lon"]
+    k = db.query_rows("""SELECT id FROM admin_unit WHERE level = 'kppsp'
+                         AND ST_Contains(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) LIMIT 1""", (lon, lat))
+    from .auth import require_area
+    require_area(u, k[0]["id"] if k else None)

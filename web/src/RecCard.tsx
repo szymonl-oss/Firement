@@ -2,6 +2,7 @@ import { createPortal } from "react-dom";
 import React, { useEffect, useState } from "react";
 import { get, post, STATIC, fmt, people } from "./api";
 import { HZ_ICON, ProbBar, impactText } from "./ui";
+import { useAuth } from "./auth";
 
 /** Karta rekomendacji Delty (z decyzją i dziennikiem) oraz briefing do druku — wspólne dla Pulpitu i Zagrożeń. */
 
@@ -69,32 +70,49 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
 
 
 export function StatusEditor({ r, onSaved }: { r: any; onSaved: () => void }) {
+  const auth = useAuth();
   const [comment, setComment] = useState("");
   const [author, setAuthor] = useState(() => localStorage.getItem("delta.author") || "");
   const [log, setLog] = useState<any[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [parents, setParents] = useState<{ id: string }[] | null>(null);
   const load = () => get(`/api/delta/recommendations/${encodeURIComponent(r.id)}/log`).then(setLog).catch(() => setLog([]));
   useEffect(() => { if (!STATIC) load(); }, [r.id]);
+  useEffect(() => {
+    if (STATIC || !auth.enabled || !r.area_id || r.area_id === "pl") { setParents([]); return; }
+    get(`/api/area/${r.area_id}`).then((d) => setParents(d.area?.parents || [])).catch(() => setParents([]));
+  }, [r.area_id, auth.enabled]);
+  const signed = auth.enabled;                        // konta: podpis z konta, bez pola „kto”
+  const mayRole = auth.can("reco");
+  const mayArea = parents === null || auth.inArea(r.area_id, parents);
   const save = (status: string) => {
     setErr(null);
-    localStorage.setItem("delta.author", author);
-    post(`/api/delta/recommendations/${encodeURIComponent(r.id)}/status`, { status, comment: comment || null, author: author || null })
+    if (!signed) localStorage.setItem("delta.author", author);
+    post(`/api/delta/recommendations/${encodeURIComponent(r.id)}/status`, { status, comment: comment || null, author: signed ? null : author || null })
       .then(() => { setComment(""); load(); onSaved(); }).catch((e) => setErr(String(e.message || e)));
   };
+  const blocked = signed && (!mayRole ? `Rola „${auth.user?.role_label}” nie podpisuje decyzji o rekomendacjach — podgląd i dziennik.`
+    : !mayArea ? "Rekomendacja spoza obszaru Twojego konta — tylko odczyt. Decyzję podpisuje dyżurny właściwego obszaru." : null);
   return (
     <div className="status-editor">
       <h4>Decyzja</h4>
-      {STATIC ? <p className="small muted">Wersja demonstracyjna jest tylko do odczytu — statusy i dziennik decyzji działają w instalacji z bazą danych.</p> : (
+      {STATIC ? <p className="small muted">Wersja demonstracyjna jest tylko do odczytu — statusy i dziennik decyzji działają w instalacji z bazą danych
+        (z kontami: decyzję podpisuje konto dyżurnego, wpis trafia do dziennika zmian).</p> : (
         <>
-          <div className="status-buttons">
-            {REC_STATUS.slice(1).map((x) => (
-              <button key={x} className={`btn ${r.status === x ? "primary" : ""}`} onClick={() => save(x)}>{x}</button>
-            ))}
-          </div>
-          <div className="form-row">
-            <input placeholder="komentarz (opcjonalnie)" value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} />
-            <input placeholder="kto (np. SK KM PSP)" value={author} maxLength={80} onChange={(e) => setAuthor(e.target.value)} style={{ maxWidth: 150 }} />
-          </div>
+          {blocked ? <p className="small muted">{blocked}</p> : (
+            <>
+              <div className="status-buttons">
+                {REC_STATUS.slice(1).map((x) => (
+                  <button key={x} className={`btn ${r.status === x ? "primary" : ""}`} onClick={() => save(x)}>{x}</button>
+                ))}
+              </div>
+              <div className="form-row">
+                <input placeholder="komentarz (opcjonalnie)" value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} />
+                {!signed && <input placeholder="kto (np. SK KM PSP)" value={author} maxLength={80} onChange={(e) => setAuthor(e.target.value)} style={{ maxWidth: 150 }} />}
+              </div>
+              {signed && <p className="small muted signer">Podpisze: <b>{auth.signature}</b></p>}
+            </>
+          )}
           {err && <p className="small" style={{ color: "#dc3c3d" }}>{err}</p>}
           {log && log.length > 0 && (
             <ul className="small decision-log">
