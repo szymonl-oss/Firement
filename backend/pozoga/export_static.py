@@ -151,10 +151,22 @@ def export_delta(ex: "Exporter") -> None:
     for hrs in (1, 3, 6, 24):                           # opad obserwowany — migawka stanu z chwili eksportu
         ex.save(f"/api/delta/radar/accum?hours={hrs}")
     ex.save("/api/auth/audit")                          # dziennik zmian: przykładowe wpisy kont demo (bez adresów IP)
+    export_team(ex)
     issues = ex.save("/api/delta/issues") or []
     for d0 in sorted({i["d0"] for i in issues}):
         ex.save(f"/api/delta/archive/hazards?date={d0}")
         ex.save(f"/api/delta/observed?date={d0}")      # zalew z satelity na dzień historyczny osi czasu
+
+
+def export_team(ex: "Exporter") -> None:
+    """Praca zespołowa w demo: przykładowe zdarzenia, wątki zadań, tablice i przekazania dyżuru kont demo — kraj
+    i województwa (bez obecności i strumienia na żywo)."""
+    ex.save("/api/team/events")
+    ex.save("/api/team/threads")
+    for aid in ["pl"] + [r["id"] for r in db.query_rows("SELECT id FROM admin_unit WHERE level = 'woj' ORDER BY id")]:
+        ex.save(f"/api/team/board/{aid}")
+        ex.save(f"/api/team/events?area={aid}&limit=60")
+        ex.save(f"/api/team/handover/{aid}")
 
 
 REPLAY_KS = 3          # odtworzenia: dni horyzontu w demo (rozmiar)
@@ -377,10 +389,10 @@ def run_infra(out: Path = OUT_DEFAULT) -> None:
 
 def run_delta(out: Path = OUT_DEFAULT) -> None:
     """Tylko część Delta (bez pełnego eksportu): python -m pozoga.export_static delta"""
-    d = out / "delta"
-    if d.exists():
-        for f in sorted(d.rglob("*"), reverse=True):
-            f.unlink() if f.is_file() else f.rmdir()
+    for d in (out / "delta", out / "team"):
+        if d.exists():
+            for f in sorted(d.rglob("*"), reverse=True):
+                f.unlink() if f.is_file() else f.rmdir()
     ex = Exporter(out)
     export_delta(ex)
     log.info("GOTOWE (Delta): %d plików, %.1f MB", ex.n, ex.bytes / 1e6)

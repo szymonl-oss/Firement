@@ -299,6 +299,20 @@ class RecoStatusIn(BaseModel):
     author: str | None = Field(default=None, max_length=80)
 
 
+def _who(u: dict | None) -> str:
+    return (u or {}).get("display_name") or (u or {}).get("login") or "dyżurny"
+
+
+def _team_emit(kind, text, area, ref_type, ref_id, u) -> None:
+    """Zdarzenie dla zespołu (dzwonek, Sztab, SSE). Błąd strumienia nie może zablokować decyzji."""
+    try:
+        from .. import team
+        team.emit(kind, text, area, ref_type, ref_id, u)
+    except Exception:  # noqa: BLE001
+        import logging
+        logging.getLogger(__name__).exception("team.emit")
+
+
 @router.post("/recommendations/{reco_id:path}/status")
 def reco_status(reco_id: str, body: RecoStatusIn):
     """Decyzja o rekomendacji. Przy kontach podpisuje ją konto (dyżurny / admin) z obszaru rekomendacji."""
@@ -313,6 +327,10 @@ def reco_status(reco_id: str, body: RecoStatusIn):
         out = actions.set_status(reco_id, body.status, body.comment, _author(u, body.author), (u or {}).get("id"))
         _audit("reco_status", "reco", reco_id, {"status": body.status, "comment": body.comment},
                area[0]["area_id"] if area else None)
+        t = db.query_rows("SELECT payload->>'title' t FROM delta_reco WHERE id = %s", (reco_id,))
+        _team_emit("reco_status", f"{_who(u) if u else (body.author or 'dyżurny')}: {body.status} — "
+                   f"{(t[0]['t'] if t else None) or reco_id}" + (f" ({body.comment})" if body.comment else ""),
+                   area[0]["area_id"] if area else None, "reco", reco_id, u)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
     except LookupError as e:
@@ -616,8 +634,12 @@ def post_status(uid: str, body: StatusIn):
         resources.set_status(uid, body.status, body.note)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    _audit("unit_status", "unit", uid, {"status": body.status, "note": body.note})
-    return resources.list_units_by_id(uid)
+    area = _unit_area(uid)
+    _audit("unit_status", "unit", uid, {"status": body.status, "note": body.note}, area)
+    out = resources.list_units_by_id(uid)
+    _team_emit("unit_status", f"{_who(u)}: {out.get('name') or uid} — {body.status}"
+               + (f" ({body.note})" if body.note else ""), area, "unit", uid, u)
+    return out
 
 
 @router.delete("/units/{uid}")
@@ -654,12 +676,17 @@ def _unit_area_check(u: dict | None, uid: str, lat: float | None = None, lon: fl
     """Jednostka (siły i środki) w obszarze konta: komenda powiatowa PSP z położenia jednostki."""
     if u is None or u["area_id"] == "pl":
         return
+    from .auth import require_area
+    require_area(u, _unit_area(uid, lat, lon))
+
+
+def _unit_area(uid: str, lat: float | None = None, lon: float | None = None) -> str | None:
+    """Komenda powiatowa PSP z położenia jednostki (None — jednostka bez położenia lub poza obszarami)."""
     if lat is None:
         r = db.query_rows("SELECT ST_Y(geom) lat, ST_X(geom) lon FROM ops_unit WHERE id = %s", (uid,))
-        if not r:
-            return
+        if not r or r[0]["lat"] is None:
+            return None
         lat, lon = r[0]["lat"], r[0]["lon"]
     k = db.query_rows("""SELECT id FROM admin_unit WHERE level = 'kppsp'
                          AND ST_Contains(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) LIMIT 1""", (lon, lat))
-    from .auth import require_area
-    require_area(u, k[0]["id"] if k else None)
+    return k[0]["id"] if k else None

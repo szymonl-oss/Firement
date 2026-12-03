@@ -5,12 +5,12 @@ import { get } from "./api";
  *  (stan rzeczywisty / ćwiczenie / odtworzenie). Źródłem prawdy jest adres: #/{widok}/{obszar}?tryb=…
  *  Stare linki (#/delta?rec=, #/infra?obj=, #/raport/{id}, #/incident/{id}) działają jako aliasy. */
 
-export type View = "pulpit" | "mapa" | "analityka" | "raport" | "dziennik";
+export type View = "pulpit" | "mapa" | "sztab" | "analityka" | "raport" | "dziennik";
 export type AreaInfo = { id: string; level: "pl" | "woj" | "kppsp" | "gmi"; name: string; short: string; type?: string | null;
   level_label: string; parents: { id: string; level: string; short: string }[]; bbox: number[]; lat: number; lon: number;
   approx?: boolean; outline?: any };
 
-const VIEWS: View[] = ["pulpit", "mapa", "analityka", "raport", "dziennik"];
+const VIEWS: View[] = ["pulpit", "mapa", "sztab", "analityka", "raport", "dziennik"];
 
 /** Odtworzenia pożarowe (dawne „Przykładowe zdarzenia” mapy pożarów): dzień, okno incydentów, kamera. */
 export const FIRE_REPLAYS: { id: string; name: string; description: string; day: string; window: number;

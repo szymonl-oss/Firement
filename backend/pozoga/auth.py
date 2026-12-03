@@ -277,7 +277,8 @@ ACTIONS = {"login": "logowanie", "logout": "wylogowanie", "login_failed": "nieud
            "feedback_revoke": "wycofanie uwagi", "subscription": "subskrypcja", "subscription_delete": "usunięcie subskrypcji",
            "subscription_test": "test subskrypcji", "unit": "jednostka (siły i środki)", "unit_status": "status jednostki",
            "unit_delete": "usunięcie jednostki", "units_import": "import jednostek", "run": "przeliczenie Delty",
-           "user_create": "nowe konto", "user_update": "zmiana konta"}
+           "user_create": "nowe konto", "user_update": "zmiana konta", "reco_assign": "przydział zadania",
+           "reco_comment": "komentarz do zadania", "handover": "przekazanie dyżuru", "handover_ack": "przejęcie dyżuru"}
 
 
 def log_rows(object_type: str | None = None, object_id: str | None = None, login_: str | None = None,

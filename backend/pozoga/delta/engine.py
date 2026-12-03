@@ -819,6 +819,13 @@ def run(d0: date | None = None, scenario: str = "") -> dict:
             archive.save(d0, cells, hz, recs, hs)
         except Exception as e:  # noqa: BLE001 — archiwum nie może zatrzymać wydania
             log.warning("Archiwum wydań: %s", e, exc_info=True)
+        try:  # zdarzenie dla zespołu (dzwonek, Sztab); obszary z rekomendacją ≥ 3 osobno
+            from .. import team
+            hi = sum(1 for r in recs if (r.get("level") or 0) >= 3)
+            team.emit("issue", f"Nowe wydanie Delty {d0:%d.%m}: {len(recs)} rekomendacji"
+                      + (f", {hi} na poziomie ≥ 3" if hi else ""), None, "issue", d0.isoformat())
+        except Exception as e:  # noqa: BLE001
+            log.warning("team.emit: %s", e)
     return {"cells": len(hz), "recommendations": len(recs), "issued": d0.isoformat(), "scenario": scenario,
             "generated_at": datetime.now(timezone.utc).isoformat()}
 

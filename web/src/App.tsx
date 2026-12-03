@@ -5,9 +5,11 @@ import Pulpit from "./Pulpit";
 import MapWorkspace, { type External } from "./map/MapWorkspace";
 import { useApp } from "./context";
 import { AreaPicker, ModeBanner, ModeSelect, LEVEL_OF } from "./ui";
-import { get } from "./api";
+import { STATIC, get } from "./api";
 import { UserChip, useAuth } from "./auth";
 import Journal from "./Journal";
+import Sztab from "./Sztab";
+import { Bell } from "./team";
 
 export default function App() {
   const { view, extra, go, area, firstVisit, dismissFirst } = useApp();
@@ -26,6 +28,7 @@ export default function App() {
   const TABS: [typeof view, string, string][] = [
     ["pulpit", "Pulpit", "Sytuacja, zadania i zagrożenia dla wybranego obszaru"],
     ["mapa", "Mapa", "Jedna mapa sytuacyjna: zagrożenia 72 h, ostrzeżenia i wody, pożary, zagrożona infrastruktura, siły i zadania"],
+    ["sztab", "Sztab", "Praca zespołu w obszarze: tablica zadań z wykonawcami, komentarze, zdarzenia na żywo, przekazanie dyżuru"],
     ["analityka", "Analityka", "Statystyki, walidacja modelu, porównania jednostek"]];
 
   return (
@@ -51,6 +54,7 @@ export default function App() {
           toMap({ sel: { type: r.type, id: r.id }, focus: { lat: r.lat, lon: r.lon, zoom: r.type === "fire_station" ? 13 : 9 } });
         }} />
         <ModeSelect />
+        <Bell onOpen={(e) => go("sztab", { area: STATIC ? "pl" : e.area || undefined, params: { rec: e.rec || undefined } })} />
         <UserChip onJournal={() => go("dziennik")} />
       </header>
       {outside && <div className="area-outside" role="status">Obszar poza obszarem Twojego konta ({auth.user!.area_id}) — podgląd tylko do odczytu; decyzje podpisujesz w swoim obszarze.</div>}
@@ -64,6 +68,8 @@ export default function App() {
           <Pulpit />
         ) : view === "dziennik" ? (
           <Journal />
+        ) : view === "sztab" ? (
+          <Sztab />
         ) : (
           <Analytics onSelectRegion={(id) => toMap({ sel: { type: "admin_unit", id } })} />
         )}

@@ -569,3 +569,63 @@ i.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; mar
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
 .form-grid input, .form-grid select { background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .signer { margin: 4px 0 0; }
+
+/* ---------------------------------------------------------------- praca zespołowa: dzwonek, toasty, wątek, Sztab */
+.bell { position: relative; }
+.bell-btn { position: relative; width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; color: var(--text-secondary); }
+.bell-btn:hover, .bell-btn.on { color: var(--text-primary); }
+.bell-btn.on::after { content: ""; position: absolute; left: 5px; bottom: 5px; width: 5px; height: 5px; border-radius: 50%; background: #3fb27f; }
+.bell-badge { position: absolute; top: -6px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.bell-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 60; width: 380px; max-height: 70vh; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.bell-list, .ev-stream { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.bell-list li, .ev-stream li { display: flex; gap: 8px; padding: 7px 6px; border-bottom: 1px solid var(--line); font-size: 12.5px; line-height: 1.4; }
+.bell-list li { cursor: pointer; }
+.bell-list li:hover { background: var(--surface-2); }
+.bell-list li.unread { box-shadow: inset 3px 0 0 var(--accent); }
+.ev-icon { flex: 0 0 18px; text-align: center; color: var(--text-secondary); font-weight: 700; }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 200; display: flex; flex-direction: column; gap: 8px; max-width: 380px; }
+.toast { display: flex; gap: 10px; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; font-size: 12.5px; line-height: 1.4; box-shadow: 0 6px 24px rgba(0,0,0,.45); cursor: pointer; animation: toast-in .18s ease-out; }
+.toast-icon { font-weight: 700; color: var(--accent); }
+@keyframes toast-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+.rec-thread .assign-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rec-thread select { background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; font-size: 12px; }
+.mine-chip { border-color: var(--accent); color: var(--text-primary); }
+.comments { list-style: none; padding: 0; margin: 4px 0; display: flex; flex-direction: column; gap: 6px; }
+.comments li { padding: 6px 8px; background: var(--surface-2); border-radius: 5px; line-height: 1.45; white-space: pre-wrap; }
+.mention { color: var(--blue); font-weight: 600; }
+.comment-box { display: flex; flex-direction: column; gap: 6px; }
+.comment-box textarea, .handover-form textarea { width: 100%; background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; font: inherit; font-size: 12.5px; resize: vertical; box-sizing: border-box; }
+.mention-hints { display: flex; flex-wrap: wrap; gap: 4px; }
+.comment-box .btn, .handover .btn { align-self: flex-start; }
+.view-sztab { overflow: auto; }
+.sztab { padding: 14px 18px; max-width: 1500px; }
+.sztab-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.sztab-head h2 { margin: 2px 0 4px; font-size: 20px; }
+.presence { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.presence-list { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.presence-chip { display: inline-flex; align-items: center; gap: 5px; }
+.dot-on { width: 7px; height: 7px; border-radius: 50%; background: #3fb27f; display: inline-block; }
+.sztab-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; margin-top: 12px; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-content: start; }
+.board-rejected { grid-column: 1 / -1; }
+.board-col { background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 120px; }
+.board-col h3 { margin-top: 4px; }
+.board-card { background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 9px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 3px; }
+.board-card.mine { border-color: var(--accent); }
+.board-card-head { display: flex; gap: 6px; align-items: center; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+.board-card .rank { min-width: 20px; height: 20px; border-radius: 50%; background: #2a2e35; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+.board-title { font-size: 13px; font-weight: 600; cursor: pointer; line-height: 1.35; }
+.sztab-side h3:first-child { margin-top: 0; }
+.handover { padding: 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 8px; }
+.handover h3 { margin: 0; }
+.handover p { margin: 0; }
+.handover-form { display: flex; flex-direction: column; gap: 6px; }
+.handover-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.handover-list li { padding-top: 6px; border-top: 1px solid var(--line); }
+.handover-note { margin-top: 3px; white-space: pre-wrap; }
+.handover-wait { color: var(--warning); margin-top: 3px; }
+.handover-open { margin: 0; padding-left: 18px; }
+@media (max-width: 1100px) { .sztab-grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .board { grid-template-columns: 1fr; } .bell-pop { width: 300px; } }
+.ev-stream a { color: var(--text-primary); text-decoration: none; } .ev-stream a:hover { text-decoration: underline; }

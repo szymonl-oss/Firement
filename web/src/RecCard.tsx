@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import { get, post, STATIC, fmt, people } from "./api";
 import { HZ_ICON, ProbBar, impactText } from "./ui";
 import { useAuth } from "./auth";
+import { RecThread, useTeamEvents } from "./team";
 
 /** Karta rekomendacji Delty (z decyzją i dziennikiem) oraz briefing do druku — wspólne dla Pulpitu i Zagrożeń. */
 
@@ -33,6 +34,7 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
       {open && (
         <div className="rec-body" onClick={(e) => e.stopPropagation()}>
           <StatusEditor r={r} onSaved={onStatus} />
+          <RecThread r={r} />
           {r.infra?.length > 0 && (
             <>
               <h4>Obiekty w strefie ({r.infra.length})</h4>
@@ -78,6 +80,7 @@ export function StatusEditor({ r, onSaved }: { r: any; onSaved: () => void }) {
   const [parents, setParents] = useState<{ id: string }[] | null>(null);
   const load = () => get(`/api/delta/recommendations/${encodeURIComponent(r.id)}/log`).then(setLog).catch(() => setLog([]));
   useEffect(() => { if (!STATIC) load(); }, [r.id]);
+  useTeamEvents((e) => { if (e.kind === "reco_status" && e.ref_id === r.id) { load(); onSaved(); } }, [r.id]);   // decyzja innej osoby
   useEffect(() => {
     if (STATIC || !auth.enabled || !r.area_id || r.area_id === "pl") { setParents([]); return; }
     get(`/api/area/${r.area_id}`).then((d) => setParents(d.area?.parents || [])).catch(() => setParents([]));
