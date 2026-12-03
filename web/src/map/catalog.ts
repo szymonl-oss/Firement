@@ -14,6 +14,7 @@ export const GROUPS: Group[] = [
   { id: "water", label: "Ostrzeżenia i wody", layers: [
     { id: "warn", label: "Ostrzeżenia IMGW", source: "IMGW-PIB" },
     { id: "hydro", label: "Wodowskazy", hint: "kolor = stan względem ostrzegawczego / alarmowego", source: "IMGW-PIB" },
+    { id: "radar24", label: "Opad z radaru (24 h)", hint: "suma z klatek co 10 min; tylko stan rzeczywisty (radar IMGW nie ma archiwum)", source: "IMGW-PIB, kompozyt POLRAD; kalibracja: posterunki opadowe IMGW" },
     { id: "observed", label: "Zalew z satelity (Sentinel-1)", hint: "woda zaobserwowana radarem w ostatnich ~4 dniach; od przybliżenia 9 — piksele", source: "Copernicus EMS — Global Flood Monitoring" },
     { id: "isok", label: "Strefy zalewowe ISOK (Q 1%)", hint: "po dużym przybliżeniu — obrysy z WMS Wód Polskich", source: "Wody Polskie / ISOK" },
   ] },

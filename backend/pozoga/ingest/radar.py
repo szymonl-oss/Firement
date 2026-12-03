@@ -45,7 +45,15 @@ CREATE TABLE IF NOT EXISTS radar_cell (
   speed_kmh real, dir_deg real, matched boolean, track jsonb, cells jsonb);
 CREATE TABLE IF NOT EXISTS radar_meta (id int PRIMARY KEY, ts timestamptz, prev_ts timestamptz, fetched_at timestamptz,
   stale boolean, n_cells int, motion jsonb, source text);
+ALTER TABLE radar_meta ADD COLUMN IF NOT EXISTS acc_ts timestamptz;
+CREATE TABLE IF NOT EXISTS radar_accum (h3 text, hour timestamptz, mm real, frames int, PRIMARY KEY (h3, hour));
+CREATE TABLE IF NOT EXISTS radar_daily (h3 text, date date, mm real, frames int, PRIMARY KEY (h3, date));
 """
+# akumulacja opadu z klatek CMAX (doba 0 modelu podtopień): Z–R na każdym pikselu, średnia w komórce r6 × czas klatki
+ACC_MAX_GAP_MIN = 15          # przerwa w skanach dłuższa niż 15 min nie jest „dosumowywana”
+ACC_KEEP_DAYS = 30
+ACC_MIN_DBZ = 7.0             # poniżej ~0,1 mm/h — szum / mżawka poza zasięgiem kalibracji
+CAL_MIN_PAIRS = 30
 
 
 def _ts(name: str) -> datetime:
@@ -86,6 +94,115 @@ def _grid(projdef: str, ul_lon: float, ul_lat: float, xs: float, ys: float, nx: 
 
 def georef(where: dict, shape: tuple[int, int]):
     return _grid(where["projdef"], where["UL_lon"], where["UL_lat"], where["xscale"], where["yscale"], shape[1], shape[0])
+
+
+@lru_cache(maxsize=2)
+def _pixel_cells(projdef: str, ul_lon: float, ul_lat: float, xs: float, ys: float, nx: int, ny: int):
+    """Piksel radaru → indeks komórki H3 r6 (co drugi piksel w każdym kierunku — 2 km, wystarcza dla średniej w 36 km²)."""
+    lat, lon = _grid(projdef, ul_lon, ul_lat, xs, ys, nx, ny)
+    sl = (slice(0, None, 2), slice(0, None, 2))
+    la, lo = lat[sl].ravel(), lon[sl].ravel()
+    ok = (la > 48.8) & (la < 55.1) & (lo > 13.8) & (lo < 24.4)
+    ids = np.full(la.shape, -1, np.int64)
+    codes = [h3.latlng_to_cell(a, b, H3_GRID) for a, b in zip(la[ok], lo[ok])]
+    uniq, inv = np.unique(np.asarray(codes), return_inverse=True)
+    ids[ok] = inv
+    return sl, ids, uniq
+
+
+def rain_cells(dbz: np.ndarray, where: dict) -> pd.DataFrame:
+    """Średnie natężenie opadu [mm/h] w komórkach r6 (Marshall–Palmer; brak echa = 0)."""
+    sl, ids, uniq = _pixel_cells(where["projdef"], where["UL_lon"], where["UL_lat"], where["xscale"], where["yscale"],
+                                 dbz.shape[1], dbz.shape[0])
+    d = dbz[sl].ravel()
+    r = np.where(np.isfinite(d) & (d >= ACC_MIN_DBZ), (10 ** (np.nan_to_num(d) / 10) / 200) ** (1 / 1.6), 0.0)
+    ok = ids >= 0
+    s = np.bincount(ids[ok], weights=r[ok], minlength=len(uniq))
+    n = np.bincount(ids[ok], minlength=len(uniq))
+    out = pd.DataFrame({"h3": uniq, "mmh": s / np.maximum(n, 1)})
+    return out[out.mmh > 0.05]
+
+
+def accumulate(client: httpx.Client, fr: list[tuple[datetime, str]], first: tuple | None = None, max_frames: int = 12) -> int:
+    """Dosumowanie klatek nowszych niż ostatnio zsumowana (radar_meta.acc_ts) do radar_accum (godziny UTC)
+    i radar_daily (doby czasu polskiego). Klatka wnosi natężenie × czas do poprzedniej klatki (≤ 15 min)."""
+    from zoneinfo import ZoneInfo
+    db.execute("INSERT INTO radar_meta (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
+    m = db.query_rows("SELECT acc_ts FROM radar_meta WHERE id = 1")
+    last = m[0]["acc_ts"] if m and m[0]["acc_ts"] else None
+    todo = [f for f in fr if last is None or f[0] > last][-max_frames:]   # domyślnie najwyżej godzina zaległości
+    n = 0
+    prev_ts = last
+    for ts, url in todo:
+        gap = (ts - prev_ts).total_seconds() / 60 if prev_ts else 5.0
+        prev_ts = ts
+        if gap <= 0 or gap > ACC_MAX_GAP_MIN:
+            gap = 5.0
+        if first is not None and first[2] == ts:
+            dbz, where = first[0], first[1]
+        else:
+            dbz, where = read(client.get(url, timeout=120).content)
+        rc = rain_cells(dbz, where)
+        if not rc.empty:
+            rc["mm"] = rc.mmh * gap / 60
+            hour = ts.replace(minute=0, second=0, microsecond=0)
+            day = ts.astimezone(ZoneInfo("Europe/Warsaw")).date()
+            rows = [(h, hour, float(v)) for h, v in zip(rc.h3, rc.mm)]
+            with db.conn() as c:
+                with c.cursor() as cur:
+                    cur.executemany("""INSERT INTO radar_accum (h3, hour, mm, frames) VALUES (%s, %s, %s, 1)
+                                       ON CONFLICT (h3, hour) DO UPDATE SET mm = radar_accum.mm + EXCLUDED.mm,
+                                       frames = radar_accum.frames + 1""", rows)
+                    cur.executemany("""INSERT INTO radar_daily (h3, date, mm, frames) VALUES (%s, %s, %s, 1)
+                                       ON CONFLICT (h3, date) DO UPDATE SET mm = radar_daily.mm + EXCLUDED.mm,
+                                       frames = radar_daily.frames + 1""", [(h, day, v) for h, _, v in rows])
+        db.execute("UPDATE radar_meta SET acc_ts = %s WHERE id = 1", (ts,))
+        n += 1
+    db.execute("DELETE FROM radar_accum WHERE hour < now() - %s::interval", (f"{ACC_KEEP_DAYS} days",))
+    return n
+
+
+def backfill(hours: int = 72) -> int:
+    """Uzupełnienie akumulacji z klatek dostępnych w API IMGW (ok. 3 doby wstecz) — po pierwszym uruchomieniu."""
+    db.execute(DDL)
+    with httpx.Client(headers=HTTP_HEADERS, follow_redirects=True) as client:
+        fr = frames(client)
+        t0 = fr[-1][0] - timedelta(hours=hours)
+        db.execute("INSERT INTO radar_meta (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
+        db.execute("UPDATE radar_meta SET acc_ts = %s WHERE id = 1", (t0,))
+        db.execute("DELETE FROM radar_accum WHERE hour >= %s", (t0.replace(minute=0),))
+        db.execute("DELETE FROM radar_daily WHERE date >= %s", ((t0 + timedelta(days=1)).date(),))
+        return accumulate(client, [f for f in fr if f[0] > t0], max_frames=10_000)
+
+
+def calibration() -> dict:
+    """Radar (CMAX, Z–R) → skala posterunków: mediana(posterunek) / mediana(radar) w parach posterunek-doba ≥ 1 mm
+    (komórka r6 posterunku). Do CAL_MIN_PAIRS par — współczynnik 1 i flaga „niekalibrowany”."""
+    try:
+        rd = db.query_df("SELECT h3, date, mm FROM radar_daily WHERE mm >= 1")
+        if rd.empty:
+            return {"factor": 1.0, "pairs": 0, "calibrated": False}
+        st = db.query_df("SELECT station, lat, lon FROM opad_station WHERE lat IS NOT NULL")
+        st["h3"] = [h3.latlng_to_cell(a, b, H3_GRID) for a, b in zip(st.lat, st.lon)]
+        od = db.query_df("SELECT station, date, precip FROM opad_daily WHERE precip >= 1 AND date >= %s", (rd.date.min(),))
+        pr = od.merge(st[["station", "h3"]], on="station").merge(rd, on=["h3", "date"])
+    except Exception:  # noqa: BLE001 — brak tabel
+        return {"factor": 1.0, "pairs": 0, "calibrated": False}
+    n = len(pr)
+    if n < CAL_MIN_PAIRS:
+        return {"factor": 1.0, "pairs": n, "calibrated": False}
+    return {"factor": round(float(np.clip(pr.precip.median() / pr.mm.median(), 0.2, 3.0)), 3), "pairs": n, "calibrated": True}
+
+
+def sums(hours: int = 24) -> pd.DataFrame:
+    """Suma opadu z radaru z ostatnich `hours` godzin w komórkach r6 (po kalibracji)."""
+    cal = calibration()
+    df = db.query_df("""SELECT h3, sum(mm) mm, sum(frames) frames FROM radar_accum
+                        WHERE hour >= date_trunc('hour', now()) - %s::interval GROUP BY 1""", (f"{hours - 1} hours",))
+    if not df.empty:
+        df["mm"] = df.mm * cal["factor"]
+    df.attrs["calibration"] = cal
+    return df
 
 
 def zr(dbz: float) -> float:
@@ -259,6 +376,11 @@ def update(now: datetime | None = None) -> dict:
         if prev:
             p_ts = prev[-1][0]
             p_dbz, _ = read(client.get(prev[-1][1], timeout=120).content)
+        try:
+            n_acc = accumulate(client, fr, (dbz, where, ts))
+        except Exception as e:  # noqa: BLE001 — akumulacja nie może zatrzymać burz
+            log.warning("Radar: akumulacja opadu: %s", e)
+            n_acc = 0
     age = (now - ts).total_seconds() / 60
     stale = age > MAX_AGE_MIN
     rc = analyse(dbz, p_dbz, (ts - p_ts).total_seconds() / 60 if p_ts else 10.0, where, ts)
@@ -273,6 +395,7 @@ def update(now: datetime | None = None) -> dict:
                (ts, p_ts, now, stale, len(rc), json.dumps(motion), "IMGW POLRAD COMPO_CMAX (1 km, 5 min)"))
     n = apply_nowcast(now)
     res = {"scan": ts.isoformat(), "age_min": round(age), "stale": stale, "storm_cells": len(rc), "nowcast_rows": n,
+           "acc_frames": n_acc,
            "max_dbz": float(np.nanmax(dbz)) if np.isfinite(dbz).any() else None}
     log.info("Radar: %s", res)
     db.log_job("radar", len(rc))
@@ -282,4 +405,5 @@ def update(now: datetime | None = None) -> dict:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    print(update())
+    import sys
+    print(backfill(int(sys.argv[2]) if len(sys.argv) > 2 else 72) if sys.argv[1:2] == ["backfill"] else update())

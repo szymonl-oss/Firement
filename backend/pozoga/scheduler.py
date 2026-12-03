@@ -16,7 +16,7 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 from . import db
 from .analytics import incidents, static_mask
 from .delta import coverage, engine, verify
-from .ingest import danger_ibl, ecmwf_ens, firms, gfm, hazards, landcover, ndvi, nowcast, power, radar, weather
+from .ingest import danger_ibl, ecmwf_ens, firms, gfm, hazards, landcover, ndvi, nowcast, opad, power, radar, weather
 from .ops import alerts
 from .model import predict
 from .ontology import links
@@ -85,6 +85,8 @@ def main():
     # ENS z ECMWF Open Data (bieg 00 UTC publikowany ~8:00 UTC); przy awarii — Open-Meteo Ensemble
     s.add_job(lambda: _safe("ensemble", ecmwf_ens.refresh), "cron", hour=8, minute=40, id="ensemble")
     s.add_job(lambda: _safe("gfm", gfm.update), "cron", hour="11,19", minute=5, id="gfm")
+    # posterunki opadowe IMGW (paczki miesięczne, ~2–3 mies. opóźnienia) — trening podtopień i kalibracja radaru
+    s.add_job(lambda: _safe("opad", lambda: opad.update(range(2020, date.today().year + 1))), "cron", day=12, hour=4, id="opad")
     # ocena trafności wydań z archiwum za poprzedni miesiąc (ERA5 ma ~5 dni opóźnienia)
     s.add_job(lambda: _safe("verify", verify.run), "cron", day=6, hour=5, id="verify")
     log.info("Harmonogram uruchomiony")

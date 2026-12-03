@@ -7,6 +7,8 @@ const FEAT: Record<string, string> = {
   precip_nb: "opad w sąsiedztwie", snow: "świeży śnieg", snow3: "śnieg 3-dniowy", log_pop: "ludność gminy", log_bld: "budynki",
   q1_share: "udział budynków w Q 1%", forest: "udział lasu", urban: "zabudowa", wet: "mokradła", road_km: "drogi (km)",
   hv_km: "linie WN (km)", seveso: "zakłady Seveso", area_km2: "powierzchnia", doy_sin: "pora roku (sin)", doy_cos: "pora roku (cos)",
+  g_idw: "opad z posterunków (IDW)", g_max: "maks. posterunek w pobliżu", g_n20: "posterunki ≥ 20 mm", g_idw3: "posterunki 3-dniowo (IDW)",
+  g_max3: "maks. posterunek 3-dniowo", stream_dens: "gęstość cieków", culvert_dens: "przepusty", drain_dens: "odwodnienie (OSM)",
 };
 const LV: Record<number, string> = { 2: "umiarkowane", 3: "wysokie" };
 const n2 = (x: any) => x == null ? "—" : (+x).toFixed(2).replace(".", ",");
@@ -90,6 +92,13 @@ export function ImpactCard({ q }: { q: any }) {
           const worse = (hz[h].eval || []).filter((e: any) => e.csi_model <= e.csi_base);
           return `${hz[h].label.split(" (")[0]}: model nie pobił progów (${worse.map((e: any) => `${LV[e.level]} ${n2(e.csi_base)} → ${n2(e.csi_model)}`).join(", ")} CSI)`;
         }).join("; ")} — skutki opadu i śniegu zależą od lokalnej kanalizacji, rzeźby i odśnieżania, których dane stacyjne nie widzą. Wezbrania rzek prowadzą wodowskazy i GloFAS.</p>}
+      {hz.flood?.gauge && <p className="muted small">
+        Podtopienia — próba z gęstą siecią opadową IMGW: {fmt(hz.flood.gauge.located)} z {fmt(hz.flood.gauge.stations)} posterunków
+        z ustalonym położeniem (~{fmt(hz.flood.gauge.per_day)} dziennie) i cechy miejskie z OSM (gęstość cieków, przepusty, odwodnienie).
+        {" "}{(hz.flood.eval || []).map((e: any) => `${LV[e.level]}: CSI ${n2(e.csi_base)} (progi) → ${n2(e.csi_model)} (model)`).join(" · ")}
+        {(hz.flood.eval_synop || []).length > 0 && <> · bez posterunków (tylko synop): {hz.flood.eval_synop.map((e: any) => `${LV[e.level]} ${n2(e.csi_model)}`).join(", ")}</>}.
+        {" "}{hz.flood.adopted ? "Model przyjęty." : "Reguła wymaga wygranej na obu poziomach, więc zostają progi."}
+        {" "}Radar IMGW nie ma publicznego archiwum, więc nie był w treningu — klatki są archiwizowane od XII 2026 pod przyszły retrening.</p>}
     </div>
   );
 }

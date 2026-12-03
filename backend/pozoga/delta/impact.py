@@ -46,6 +46,10 @@ WEATHER = ["gust_max", "precip", "precip3", "snow", "snow3", "gust_nb", "precip_
 NB_KM = 100                        # sąsiedztwo: stacje (węzły prognozy) w promieniu 100 km
 STATIC = ["log_pop", "log_bld", "q1_share", "forest", "urban", "wet", "road_km", "hv_km", "seveso", "area_km2"]
 FEATURES = WEATHER + STATIC + ["doy_sin", "doy_cos"]
+# podtopienia: gęsta sieć opadowa IMGW (posterunki → gmina) i hydrologia miejska z OSM (ingest/opad.py)
+GAUGE = ["g_idw", "g_max", "g_n20", "g_idw3", "g_max3"]
+URBAN = ["stream_dens", "culvert_dens", "drain_dens"]
+G_RADIUS, G_IDW_KM, G_N20_KM = 15.0, 50.0, 25.0
 TRAIN, VALID, TEST = (2021, 2023), 2024, 2025
 PARAMS = {"objective": "poisson", "learning_rate": 0.05, "num_leaves": 31, "min_data_in_leaf": 200,
           "feature_fraction": 0.9, "bagging_fraction": 0.8, "bagging_freq": 1, "lambda_l2": 1.0, "verbose": -1, "seed": 7}
@@ -129,8 +133,10 @@ def season(dates: pd.Series) -> tuple[np.ndarray, np.ndarray]:
     return np.sin(2 * np.pi * doy / 365.25), np.cos(2 * np.pi * doy / 365.25)
 
 
-def dataset(g: pd.DataFrame, w: pd.DataFrame, kinds: list[str]) -> pd.DataFrame:
-    """gmina × doba: pogoda stacji, ekspozycja, liczba interwencji (0, gdy brak meldunku)."""
+def dataset(g: pd.DataFrame, w: pd.DataFrame, kinds: list[str], extra: pd.DataFrame | None = None,
+            feats: list[str] | None = None) -> pd.DataFrame:
+    """gmina × doba: pogoda stacji, ekspozycja, liczba interwencji (0, gdy brak meldunku); `extra` — dodatkowe cechy
+    gmina × doba (posterunki opadowe) lub gmina (hydrologia miejska)."""
     p = db.query_df("SELECT teryt6, date, sum(n) n FROM psp_daily WHERE kind = ANY(%s) AND date BETWEEN %s AND %s GROUP BY 1, 2",
                     (kinds, f"{TRAIN[0]}-01-01", f"{TEST}-12-31"))
     p["date"] = pd.to_datetime(p.date)
@@ -139,9 +145,82 @@ def dataset(g: pd.DataFrame, w: pd.DataFrame, kinds: list[str]) -> pd.DataFrame:
     d = d.merge(p, on=["teryt6", "date"], how="left")
     d["n"] = d.n.fillna(0).astype("float32")
     d["doy_sin"], d["doy_cos"] = season(d.date)
-    for c in FEATURES:
+    if extra is not None:
+        for e in extra if isinstance(extra, list) else [extra]:
+            d = d.merge(e, on=[c for c in ("teryt6", "date") if c in e], how="left")
+    for c in feats or FEATURES:
         d[c] = d[c].astype("float32")
     return d
+
+
+def features(hz: str, meta_: dict | None = None) -> list[str]:
+    """Cechy modelu zagrożenia: zapisane w meta (model wyuczony) albo domyślne."""
+    m = (meta_ or {}).get("hazards", {}).get(hz, {})
+    return m.get("features") or FEATURES
+
+
+def gmina_geo() -> pd.DataFrame:
+    """Środek gminy (średnia środków komórek r6) i promień równoważny (pole = 36 km² × liczba komórek)."""
+    import h3
+    c = db.query_df("SELECT h3, substr(gmi_id, 5, 6) teryt6 FROM grid_cell WHERE gmi_id IS NOT NULL")
+    ll = np.array([h3.cell_to_latlng(x) for x in c.h3])
+    c["lat"], c["lon"] = ll[:, 0], ll[:, 1]
+    g = c.groupby("teryt6").agg(lat=("lat", "mean"), lon=("lon", "mean"), n=("h3", "size")).reset_index()
+    g["r_km"] = np.sqrt(g.n * 36.0 / np.pi)
+    return g
+
+
+def urban_static() -> pd.DataFrame:
+    """Gęstość cieków, przepustów i wpustów deszczowych (OSM) w gminie, na km²."""
+    from ..ingest import opad
+    hy = opad.load_hydro()
+    c = db.query_df("SELECT h3, substr(gmi_id, 5, 6) teryt6 FROM grid_cell WHERE gmi_id IS NOT NULL")
+    d = c.merge(hy, on="h3", how="left").fillna({"stream_km": 0, "culverts": 0, "drains": 0})
+    g = d.groupby("teryt6").agg(stream=("stream_km", "sum"), culv=("culverts", "sum"), drains=("drains", "sum"),
+                                n=("h3", "size")).reset_index()
+    a = g.n * 36.0
+    return pd.DataFrame({"teryt6": g.teryt6, "stream_dens": g.stream / a, "culvert_dens": g.culv / a, "drain_dens": g.drains / a})
+
+
+def gauge_features(geo: pd.DataFrame, obs: pd.DataFrame) -> pd.DataFrame:
+    """gmina × doba z posterunków opadowych: g_idw (IDW², ≤ 50 km, do 6 najbliższych), g_max (maks. posterunku
+    w gminie + 15 km), g_n20 (posterunki ≥ 20 mm w promieniu 25 km + promień gminy), sumy 3-dniowe g_idw3 / g_max3.
+    obs: station, date, precip, lat, lon."""
+    st = obs.drop_duplicates("station")[["station", "lat", "lon"]].reset_index(drop=True)
+    sidx = {s: i for i, s in enumerate(st.station)}
+    P = obs.pivot_table(index="date", columns="station", values="precip", aggfunc="first")
+    P = P.reindex(columns=st.station)
+    dates = pd.to_datetime(P.index)
+    M = P.to_numpy(float)                                                   # [doba, posterunek], NaN = brak pomiaru
+    la1, lo1 = np.radians(geo.lat.to_numpy())[:, None], np.radians(geo.lon.to_numpy())[:, None]
+    la2, lo2 = np.radians(st.lat.to_numpy())[None], np.radians(st.lon.to_numpy())[None]
+    h = np.sin((la2 - la1) / 2) ** 2 + np.cos(la1) * np.cos(la2) * np.sin((lo2 - lo1) / 2) ** 2
+    D = 2 * 6371 * np.arcsin(np.sqrt(h))                                    # [gmina, posterunek] km
+    r = geo.r_km.to_numpy()[:, None]
+    out = []
+    ok = np.isfinite(M)
+    Mz = np.where(ok, M, 0.0)
+    for gi in range(len(geo)):
+        d = D[gi]
+        near = np.where(d <= G_IDW_KM)[0]
+        near = near[np.argsort(d[near])]
+        w = 1.0 / np.maximum(d[near], 1.0) ** 2
+        okn = ok[:, near]
+        # IDW z dostępnych (do 6 najbliższych z pomiarem w danej dobie)
+        rank = np.cumsum(okn, axis=1)
+        use = okn & (rank <= 6)
+        ws = (use * w).sum(axis=1)
+        idw = np.where(ws > 0, (Mz[:, near] * use * w).sum(axis=1) / np.where(ws > 0, ws, 1), np.nan)
+        inm = np.where(d <= r[gi, 0] + G_RADIUS)[0]
+        gmax = np.where(ok[:, inm].any(axis=1), np.where(ok[:, inm], Mz[:, inm], -1).max(axis=1), np.nan) if len(inm) else np.full(len(dates), np.nan)
+        in20 = np.where(d <= r[gi, 0] + G_N20_KM)[0]
+        n20 = ((Mz[:, in20] >= 20) & ok[:, in20]).sum(axis=1) if len(in20) else np.zeros(len(dates))
+        out.append(pd.DataFrame({"teryt6": geo.teryt6.iloc[gi], "date": dates, "g_idw": idw, "g_max": gmax, "g_n20": n20}))
+    f = pd.concat(out, ignore_index=True).sort_values(["teryt6", "date"])
+    f["g_idw3"] = f.groupby("teryt6").g_idw.transform(lambda s: s.rolling(3, min_periods=1).sum())
+    f["g_max3"] = f.groupby("teryt6").g_max.transform(lambda s: s.rolling(3, min_periods=1).sum())
+    del sidx
+    return f
 
 
 # ------------------------------------------------------------------ ocena (region stacji, jak kalibracja progów)
@@ -190,6 +269,26 @@ def adopt(res: list[dict]) -> bool:
                              and r["csi_model"] > r["csi_base"] for r in res)
 
 
+def flood_inputs() -> tuple[list[str], list | None, dict | None]:
+    """Cechy podtopień: posterunki opadowe + hydrologia miejska, gdy sieć opadowa jest użyteczna (≥ 60% posterunków
+    zlokalizowanych); inaczej — jak dawniej (stacje synoptyczne)."""
+    from ..ingest import opad
+    try:
+        st = db.query_rows("SELECT count(*) n, count(lat) located FROM opad_station")[0]
+    except Exception:  # noqa: BLE001
+        return FEATURES, None, None
+    if not st["n"] or st["located"] / st["n"] < opad.MIN_SHARE:
+        log.warning("Podtopienia: sieć opadowa nieużyteczna (%s) — cechy stacyjne", st)
+        return FEATURES, None, None
+    obs = opad.daily(f"{TRAIN[0] - 1}-12-29", f"{TEST}-12-31")
+    obs["date"] = pd.to_datetime(obs.date)
+    gf = gauge_features(gmina_geo(), obs)
+    info = {"stations": int(st["n"]), "located": int(st["located"]), "station_days": int(len(obs)),
+            "per_day": round(float(obs.groupby("date").size().median()), 0)}
+    log.info("Podtopienia: posterunki %s", info)
+    return FEATURES + GAUGE + URBAN, [gf, urban_static()], info
+
+
 def train(hazards: list[str] | None = None) -> dict:
     import lightgbm as lgb
     db.execute(DDL)
@@ -201,34 +300,40 @@ def train(hazards: list[str] | None = None) -> dict:
     for hz in hazards or list(HAZARDS):
         kinds, label = HAZARDS[hz]
         var = {"wind": "gust_max", "flood": "precip", "cold": "snow"}[hz]
-        d = dataset(g, w, kinds)
+        feats, extra, gauge = FEATURES, None, None
+        if hz == "flood":
+            feats, extra, gauge = flood_inputs()
+        d = dataset(g, w, kinds, extra, feats)
         y = d.date.dt.year
         tr, va, te = d[(y >= TRAIN[0]) & (y <= TRAIN[1])], d[y == VALID], d[y == TEST]
-        dtr = lgb.Dataset(tr[FEATURES], tr.n)
-        dva = lgb.Dataset(va[FEATURES], va.n, reference=dtr)
+        dtr = lgb.Dataset(tr[feats], tr.n)
+        dva = lgb.Dataset(va[feats], va.n, reference=dtr)
         m = lgb.train(PARAMS, dtr, num_boost_round=1500, valid_sets=[dva],
                       callbacks=[lgb.early_stopping(50, verbose=False), lgb.log_evaluation(0)])
         n_iter = max(50, m.best_iteration)
         dev = d[y < TEST]
-        fit = lambda x: lgb.train(PARAMS, lgb.Dataset(x[FEATURES], x.n), num_boost_round=n_iter)
+        fit = lambda x: lgb.train(PARAMS, lgb.Dataset(x[feats], x.n), num_boost_round=n_iter)
         # prognozy „poza próbą” dla 2021–2024 (każdy rok z modelu uczonego na pozostałych) — na nich strojony jest próg
         # modelu, a na tych samych latach próg stacyjny; obu używamy potem bez zmian na 2025
         oof = []
         for yr in sorted(dev.date.dt.year.unique()):
             mm = fit(dev[dev.date.dt.year != yr])
             part = dev[dev.date.dt.year == yr]
-            oof.append(part.assign(pred=mm.predict(part[FEATURES])))
+            oof.append(part.assign(pred=mm.predict(part[feats])))
         dev = pd.concat(oof)
         mt = fit(d[y < TEST])
-        te = te.assign(pred=mt.predict(te[FEATURES]))
+        te = te.assign(pred=mt.predict(te[feats]))
         res = evaluate(dev, te, var)
         adopted = adopt(res)
-        imp = dict(zip(FEATURES, mt.feature_importance("gain")))
+        imp = dict(zip(feats, mt.feature_importance("gain")))
         tot = sum(imp.values()) or 1
         # model produkcyjny: wszystkie lata, ta sama liczba iteracji
         fit(d).save_model(str(MODEL_DIR / f"impact_{hz}.txt"))
         period = f"strojenie {TRAIN[0]}–{VALID} (prognozy poza próbą, rok po roku), test {TEST}; {d.teryt6.nunique()} gmin"
-        meta["hazards"][hz] = {"adopted": adopted, "label": label, "variable": var, "n_iter": n_iter,
+        prev = meta["hazards"].get(hz, {})
+        meta["hazards"][hz] = {"adopted": adopted, "label": label, "variable": var, "n_iter": n_iter, "features": feats,
+                               **({"gauge": gauge, "eval_synop": prev.get("eval_synop") or prev.get("eval")}
+                                  if gauge else {}),
                                "thr": {str(r["level"]): r["thr_model"] for r in res}, "eval": res, "period": period,
                                "importance": {k: round(v / tot, 4) for k, v in sorted(imp.items(), key=lambda x: -x[1])},
                                "deciles": calibration_deciles(te)}
@@ -325,6 +430,10 @@ def predict(fc: pd.DataFrame, hazard: str) -> pd.DataFrame:
     if key not in _CACHE:
         _CACHE[key] = lgb.Booster(model_file=str(MODEL_DIR / f"impact_{hazard}.txt"))
     model = _CACHE[key]
+    if meta().get("hazards", {}).get(hazard, {}).get("features", FEATURES) != FEATURES:
+        # model z cechami posterunków / cech miejskich wymaga ich odpowiedników w prognozie (radar doby 0,
+        # mapowanie kwantylowe prognozy) — bez nich zostają progi
+        raise ValueError(f"model {hazard}: cechy spoza prognozy węzłów")
     g, nb = node_static()
     w = fc.copy()
     w["date"] = pd.to_datetime(w.date)
