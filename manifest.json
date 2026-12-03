@@ -1,0 +1,53 @@
+{
+ "created_at": "2026-12-03T19:37:08+00:00",
+ "risk_until": "2026-12-11",
+ "postgres": "postgis/postgis:16-3.4",
+ "files": [
+  {
+   "name": "ref.dump",
+   "bytes": 97180988,
+   "sha256": "f01dab0e7002d08fac5447b4633680062cd4d830908b73d0410d5ac9206287a0",
+   "parts": [
+    {
+     "name": "ref.dump.part000",
+     "bytes": 47185920,
+     "sha256": "6e4facb764fe24dae1c44d943d4bf89eab88b2e47116555cc3204698c9e3991d"
+    },
+    {
+     "name": "ref.dump.part001",
+     "bytes": 47185920,
+     "sha256": "8f3cf1a1bbe26706ae382424d83f545de315b8db69aca362d036490c94b16be5"
+    },
+    {
+     "name": "ref.dump.part002",
+     "bytes": 2809148,
+     "sha256": "cb85f4364f6adac79796483ee9d9b430722a10184ad1db8b133573f21efea017"
+    }
+   ]
+  },
+  {
+   "name": "risk_daily.csv.gz",
+   "bytes": 519616,
+   "sha256": "72b4eac79db6e3c06ea0dbc00ed5e5c3b45088beb3622d9b3fb9c8a488dba806",
+   "parts": [
+    {
+     "name": "risk_daily.csv.gz.part000",
+     "bytes": 519616,
+     "sha256": "72b4eac79db6e3c06ea0dbc00ed5e5c3b45088beb3622d9b3fb9c8a488dba806"
+    }
+   ]
+  },
+  {
+   "name": "data.tar.gz",
+   "bytes": 31511400,
+   "sha256": "ea73df54b4c7675aa14b054c6a6f0dcb2257599eca67899518a937c24808a731",
+   "parts": [
+    {
+     "name": "data.tar.gz.part000",
+     "bytes": 31511400,
+     "sha256": "ea73df54b4c7675aa14b054c6a6f0dcb2257599eca67899518a937c24808a731"
+    }
+   ]
+  }
+ ]
+}
