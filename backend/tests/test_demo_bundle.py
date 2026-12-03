@@ -66,3 +66,19 @@ def test_pack_and_pointer(tmp_path):
     ptr = tmp_path / "demo-data.json"
     p = b.pointer(d, tar, "https://github.com/o/r/releases/download/demo-data/demo-data-2026-12-04.tar.gz", ptr)
     assert p["sha256"] == info["sha256"] and p["issued"] == "2026-12-04" and json.loads(ptr.read_text())["bytes"] == info["bytes"]
+
+
+def test_quantile_maps_fallback(tmp_path, monkeypatch):
+    """Szczupła instancja (bez surowych paczek SYNOP): mapy kwantyli z pliku zapisanego przez pełną instancję."""
+    from pozoga.delta import impact
+    monkeypatch.setattr(impact, "MODEL_DIR", tmp_path)
+    monkeypatch.setattr(impact, "_CACHE", {})
+
+    def boom(*a, **k):
+        raise RuntimeError("brak archiwum")
+    monkeypatch.setattr(impact.db, "query_df", boom)
+    assert impact.quantile_maps() == {}
+    (tmp_path / "impact_qmap.json").write_text(json.dumps({"gust_max": [[0, 50, 100], [0, 40, 90]]}))
+    monkeypatch.setattr(impact, "_CACHE", {})
+    m = impact.quantile_maps()
+    assert list(m) == ["gust_max"] and m["gust_max"][1].tolist() == [0, 40, 90]

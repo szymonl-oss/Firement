@@ -29,6 +29,8 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | **Pulpit obszaru** | Strona startowa na każdym szczeblu (kraj → województwo → komenda PSP → gmina): sytuacja jednym zdaniem, 5 zagrożeń × 72 h, do zrobienia, zagrożona infrastruktura, siły, pożary, tabela podjednostek. Wspólny obszar i tryb (stan rzeczywisty / ćwiczenie / odtworzenie) dla wszystkich widoków | `api/area.py`, `web/src/Pulpit.tsx`, `web/src/context.tsx` |
 | **Delta** | Wspólny obraz sytuacji i rekomendacje wyprzedzające (72 h) dla pięciu zagrożeń: pożary, powodzie i podtopienia, wichury i burze, upał i susza, mróz, śnieg i oblodzenie. Rejestr sił i środków, czasy dojazdu po grafie drogowym, bilans sprzętu z propozycjami przesunięć, briefing (szablon lub opcjonalnie model językowy), scenariusze ćwiczebne | `delta/`, `web/src/Delta.tsx` |
 | **Delta: skutki i obserwacje** | Model skutków (LightGBM: spodziewane interwencje PSP gmina × dzień, w silniku dla wichur), prognoza zespołowa ECMWF ENS z ECMWF Open Data (prawdopodobieństwo poziomów na siatce 0,25°), opad z radaru 24 h, próba modelu podtopień na gęstej sieci posterunków IMGW, zalew z satelity Sentinel-1 (Copernicus GFM) z potwierdzeniem hydrologicznym i zamykaniem dróg | `delta/impact.py`, `ingest/ecmwf_ens.py`, `ingest/ensemble.py`, `ingest/opad.py`, `ingest/radar.py`, `ingest/gfm.py`, `web/src/ImpactQuality.tsx` |
+| **Opad obserwowany „na dziś”** | Posterunki telemetryczne IMGW co 10 min (~790, opad 10-min i poryw), radar kalibrowany na bieżąco do posterunków (mean-field bias z par godzinowych, ocena leave-one-station-out), korekta przy posterunkach, sumy 1 / 3 / 6 / 24 h; w dobie 0 silnika opad ≥ kryteriów IMGW i poryw zmierzony | `ingest/telemetry.py`, `ingest/radar.py`, `delta/observed.py` |
+| **Praca zespołowa** | Przydział zadań (rekomendacji) do kont, komentarze z @wzmiankami, zdarzenia na żywo (SSE: dzwonek, toasty), widok Sztab z tablicą zadań i obecnością, przekazanie dyżuru z raportem zmiany i potwierdzeniem przejęcia | `team.py`, `api/team.py`, `web/src/team.tsx`, `web/src/Sztab.tsx` |
 | **Konta, role i dziennik zmian** | Logowanie (argon2id, sesja w ciasteczku HttpOnly, CSRF), role admin / dyżurny / analityk / obserwator z obszarem konta, podpis decyzji z konta, dziennik zmian spięty łańcuchem sha256 | `auth.py`, `api/auth.py`, `web/src/auth.tsx`, `web/src/Journal.tsx` |
 | **Infrastruktura** | Techniczny podgląd Polski z OSM: 38 rodzajów obiektów w 9 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, ratownictwo i zdrowie, obiekty wrażliwe, łączność), krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
 | Raport | Wnioski z danych generowane z bazy | `pozoga/report.py` → [`reports/raport_polska.md`](reports/raport_polska.md) |
@@ -98,8 +100,8 @@ python -m pozoga.auth list | disable LOGIN | enable LOGIN | verify-audit
 | rola | może |
 |---|---|
 | `admin` | wszystko, konta (widok „Dziennik zmian” → „Konta”), cały kraj |
-| `dyzurny` | status i podpis rekomendacji, siły i środki, przeliczenie Delty, uwagi, subskrypcje — w obszarze konta; dziennik zmian swojego obszaru |
-| `analityk` | uwagi analityka (maska, etykiety), subskrypcje; bez podpisu decyzji |
+| `dyzurny` | status i podpis rekomendacji, przydział zadań, przekazanie i przejęcie dyżuru, siły i środki, przeliczenie Delty, komentarze, uwagi, subskrypcje — w obszarze konta; dziennik zmian swojego obszaru |
+| `analityk` | komentarze do zadań, uwagi analityka (maska, etykiety), subskrypcje; bez podpisu decyzji i przydziału |
 | `obserwator` | tylko odczyt |
 
 * **Obszar konta** (`pl`, `woj:…`, `kppsp:…`) ogranicza zapisy: rekomendację podpisuje konto, którego obszar obejmuje jednostkę rekomendacji (hierarchia z `/api/area`). Inne obszary można przeglądać — z paskiem „poza obszarem konta, tylko odczyt”.
@@ -109,11 +111,21 @@ python -m pozoga.auth list | disable LOGIN | enable LOGIN | verify-audit
 
 API: `POST /api/auth/login|logout`, `GET /api/auth/me`, `GET/POST /api/auth/users`, `PATCH /api/auth/users/{login}`, `GET /api/auth/audit?object_type=&login=&since=`, `GET /api/auth/audit/verify`.
 
-Wersja demonstracyjna nie ma logowania („Gość · tylko odczyt”); jej „Dziennik zmian” to zrzut przykładowych wpisów kont demo z lokalnej instalacji.
+Wersja demonstracyjna nie ma logowania („Gość · tylko odczyt”); jej „Dziennik zmian”, Sztab i dzwonek pokazują przykładową aktywność kont demo (`python -m pozoga.demo_activity`, przez prawdziwe API — także w codziennym potoku demo).
 
-### Wersja demonstracyjna (Vercel, bez bazy)
+### Wersja demonstracyjna (Vercel, bez bazy) — odświeżana codziennie
 
-`make static` zapisuje zrzut API (wybrane dni, okna 1–30 dni, cała analityka i obiekty ontologii) do `web/public/data/*.json`. Frontend zbudowany z `VITE_STATIC=1` czyta te pliki zamiast `/api/...` (reguła mapowania: `staticPath` w `web/src/api.ts` i `static_path` w `backend/pozoga/export_static.py`). Projekt Vercel wskazuje katalog `web`; konfiguracja jest w `web/vercel.json`. Wersja demo nie ma workera, więc dane się nie odświeżają. Aby je zaktualizować, uruchom `make static` przy działającej bazie i wypchnij zmiany.
+`make static` zapisuje zrzut API (wybrane dni, okna 1–30 dni, cała analityka i obiekty ontologii) do `web/public/data/*.json`. Frontend zbudowany z `VITE_STATIC=1` czyta te pliki zamiast `/api/...` (reguła mapowania: `staticPath` w `web/src/api.ts` i `static_path` w `backend/pozoga/export_static.py`). Projekt Vercel wskazuje katalog `web`; konfiguracja jest w `web/vercel.json`.
+
+**Potok `demo-daily`** (`.github/workflows/demo-daily.yml`, codziennie 08:47 UTC, ręcznie przez „Run workflow”):
+1. **Baza z paczki referencyjnej.** Gałąź `demo-ref` (tylko dane, ~130 MB w częściach < 50 MB z sumami sha256) zawiera szczupły zrzut PostGIS: bez danych służących wyłącznie do trenowania modeli (NDVI, interwencje PSP, budynki r9, pełne `risk_daily`), bez kont i dziennika. Do tego ostatnie 30 dni ryzyka pożarowego i pliki modeli. Tworzy ją jednorazowo `python -m pozoga.demo_bundle ref DIR --pg "docker exec -i pozoga-db-1"` z pełnej instancji; potok odtwarza ją na usłudze `postgis/postgis:16-3.4` (~1 min).
+2. **Stan narastający** (archiwum wydań, sumy dobowe radaru i telemetrii, ocena miesięczna) przechodzi między przebiegami jako asset `demo-state.dump`.
+3. **Przebieg** `python -m pozoga.demo_daily`: ostrzeżenia i wodowskazy IMGW, prognoza punktowa Open-Meteo, GloFAS, ECMWF ENS, nowcasting, radar z 24 h, migawka telemetrii, GFM → silnik Delty (stan rzeczywisty i ćwiczenia) → aktywność kont demo.
+4. **Eksport** `delta`, `forecast`, `areas` → **walidacja** (`demo_bundle validate`: wydanie z dziś, komórki z zagrożeniami, liczba plików). Przy błędzie nic nie jest publikowane i demo zostaje na poprzednim dniu.
+5. **Publikacja**: `web/public/data` jako `demo-data-RRRR-MM-DD.tar.gz` w wydaniu `demo-data` (7 ostatnich), potem commit wskaźnika `web/demo-data.json` (data, adres, sha256) na `main`.
+6. **Vercel**: commit uruchamia build; `web/scripts/fetch-demo-data.mjs` pobiera paczkę z adresu z wskaźnika (tylko wydanie `demo-data` tego repozytorium), sprawdza sha256 i podmienia `public/data`. Przy jakimkolwiek błędzie zostają dane z repozytorium. Znacznik w nagłówku pokazuje datę danych, a przy danych starszych niż 36 h — „demo nieaktualne”.
+
+Co się **nie** odświeża: ryzyko pożarowe z modelu, wykrycia FIRMS i incydenty (model i FIRMS wymagają pełnej instancji z kluczem — zostają ze zrzutu referencyjnego), a radar w demo jest niekalibrowany (telemetria to jedna migawka, bez sum godzinowych). Aktualizacja paczki referencyjnej: `demo_bundle ref` i wymuszone wypchnięcie gałęzi `demo-ref`.
 
 ### Klucz FIRMS (opcjonalny)
 
@@ -326,8 +338,19 @@ O wichurach decydują poryw w sąsiedztwie (34% zysku drzew) i na stacji (24%), 
 * **Posterunki opadowe IMGW-PIB** (`dane_meteorologiczne/dobowe/opad`, paczki miesięczne): 655 posterunków 2020–2025. Wykaz nie ma współrzędnych, więc położenie ustalamy z nazwy: kod posterunku wyznacza kwadrat 1°, w nim szukamy miejscowości OSM o tej samej nazwie (lub pierwszym członie), a nazwy niejednoznaczne (> 5 km rozrzutu) pomijamy — 552 posterunki (84%), ~466 pomiarów dziennie. Dzień nieobecny w miesiącu, w którym posterunek raportował, to 0 mm (zgodnie z opisem formatu).
 * **Cechy gmina × doba**: opad z posterunków (IDW² z ≤ 6 najbliższych w 50 km, maksimum w gminie + 15 km, liczba posterunków ≥ 20 mm w 25 km, sumy 3-dniowe) i **cechy miejskie z OSM**: gęstość cieków i rowów, przepusty (`tunnel=culvert`), odwodnienie (`man_made=storm_drain`, `manhole=drain`).
 * **Wynik na 2025** (te same regiony i zdarzenia co progi): CSI umiarkowane 0,17 → **0,23**, wysokie 0,21 → 0,16. Model lepiej łapie częste podtopienia, ale gorzej silne — reguła wymaga wygranej na obu poziomach, więc **zostają progi**. Najważniejsze cechy to opad 3-dniowy ze stacji i maksimum posterunków 3-dniowe; cechy miejskie z OSM wnoszą mało (pokrycie OSM jest nierówne).
-* **Radar „na dziś”**: klatki CMAX co 10 min (Z = 200 R^1,6) sumowane na komórkach H3 (`radar_accum` godzinowo, 30 dni; `radar_daily` na stałe). Warstwa mapy „Opad z radaru (24 h)” i wiersz „radar 24 h” w szczegółach komórki. API: `/api/delta/radar/accum?hours=24`.
-* **Radar IMGW nie ma publicznego archiwum** (API zwraca ostatnie ~3 doby, produkty PAC/SRI są puste), więc nie mógł być w treningu. Klatki archiwizujemy od XII 2026. Kalibracja radaru do posterunków (mediana posterunek / radar w parach ≥ 1 mm) włączy się po zebraniu ≥ 30 par — paczki posterunków publikowane są z ~2–3 miesięcznym opóźnieniem, więc do tego czasu warstwa ma etykietę „niekalibrowany”.
+* **Radar „na dziś”**: klatki CMAX co 10 min (Z = 200 R^1,6) sumowane na komórkach H3 (`radar_accum` godzinowo, 30 dni; `radar_daily` na stałe). Radar IMGW nie ma publicznego archiwum (API zwraca ostatnie ~3 doby, produkty PAC/SRI są puste), więc nie mógł być w treningu; klatki archiwizujemy od XII 2026.
+
+**Opad obserwowany: telemetria IMGW i radar kalibrowany na bieżąco** (`ingest/telemetry.py`, `ingest/radar.py`, `delta/observed.py`). Paczki posterunków opadowych wychodzą z 2–3-miesięcznym opóźnieniem, więc kalibracja radaru na nich czekałaby miesiącami. API `danepubliczne.imgw.pl/api/data/meteo/` zwraca bieżący pomiar **~790 automatycznych posterunków telemetrycznych** ze współrzędnymi (~700 z opadem 10-min, ~60 z porywem 10-min). Archiwum telemetrii nie jest publiczne, więc instancja z workerem sama buduje szereg:
+* odpytanie co 10 min (`tele_obs`: pomiary 10-min, 30 dni; `tele_daily` na stałe), pomiar starszy niż 60 min pomijany; suma godzinowa tylko z ≥ 5 z 6 pomiarów, suma okna tylko na posterunkach z ≥ 80% godzin (bez dosztukowania luk);
+* **kalibracja radaru — mean-field bias**: pary godzinowe posterunek × komórka radaru z 72 h, w których którakolwiek strona ≥ 0,5 mm; współczynnik = Σ posterunki / Σ radar, obcięty do 0,2–3; wymaga ≥ 30 par z ≥ 10 posterunków. Wynik zawiera **błąd godzinowy przed i po kalibracji liczony leave-one-station-out** (posterunek oceniany współczynnikiem bez własnych par). Bez wystarczających par — pary dobowe z posterunków opadowych, a dalej „niekalibrowany”;
+* **korekta przy posterunkach**: komórka posterunku i jej sąsiedzi dostają resztę posterunek − radar (średnia ważona, bez wartości ujemnych);
+* warstwa mapy **„Opad obserwowany (radar + posterunki)”** z przełącznikiem 1 / 3 / 6 / 24 h, punkty posterunków z sumą (obwódka odróżnia pomiar od radaru), notka z kalibracją; karta „Opad obserwowany” w Analityce; w komórce „opad obserwowany 1 h · 3 h · 24 h”. API: `/api/delta/radar/accum?hours=1|3|6|24` (komórki, posterunki, kalibracja).
+
+**Doba 0 z obserwacji.** W stanie rzeczywistym silnik dokłada do doby bieżącej:
+* opad zmierzony ≥ progów — dla 12 h i 24 h to kryteria ostrzeżeń IMGW „intensywne opady deszczu” (24 h: 30 / 50 / 90 mm, 12 h: 25 / 40 / 70 mm → umiarkowane / wysokie / bardzo wysokie), dla 1 h i 3 h progi opadów nawalnych (15 / 25 / 40 mm i 20 / 30 / 45 mm); progi eksperckie, sygnał tylko w komórkach, w których opad daje podtopienia (strefa ISOK, zabudowa > 10%, wody i mokradła), z uzasadnieniem „obserwacja: 34 mm / 3 h (radar skalibrowany do 41 posterunków)”;
+* poryw zmierzony na posterunku ≥ progów wichury (tych samych co prognoza) w komórce posterunku i sąsiednich, z nazwą stacji i godziną.
+
+Dane starsze niż 90 min nie zasilają doby 0; dni 1–3, ćwiczenia i odtworzenia działają bez obserwacji. Skuteczności sygnału doby 0 nie da się dziś sprawdzić na interwencjach PSP 2021–2025 (brak archiwum telemetrii i radaru) — ocena od XII 2026. 3 XII 2026 (dzień uruchomienia) było sucho, a radar IMGW publikował klatki z ~2-godzinnym opóźnieniem, więc kalibracja pokazuje „za mało mokrych par”.
 
 **Zalew z satelity** (`ingest/gfm.py`). Copernicus Global Flood Monitoring publikuje dzienny zasięg wody powodziowej z radaru Sentinel-1 (przez chmury, ~20 m). Usługę WMS rasteryzujemy kaflami (0,001°) w oknie 4 dni (Sentinel-1 przelatuje co 1–3 dni):
 * zalane piksele → budynki w zalewie (komórki zabudowy r9 × udział zalania);
@@ -339,6 +362,20 @@ Radar daje też fałszywe sygnały (mokry śnieg, zamarznięta lub zaorana gleba
 **Walidacja na powodzi IX 2024** (`python -m pozoga.ingest.gfm validate`). Okno 14–22 IX: 215 km² zalewu i ~2 600 budynków w 196 komórkach.
 * 49% zalanej powierzchni leży w strefie ISOK Q 1%. Reszta to doliny bez map ISOK, zbiorniki i poldery, a także woda w miejscach, których mapy nie przewidziały.
 * Odtworzenie Delty oznaczyło ≥ wysokie 80% komórek z zalewem przed pierwszą obserwacją satelitarną (mediana wyprzedzenia 5 dni). W którymkolwiek wydaniu było to 87% komórek, w których leży 97% zalanych budynków.
+
+## Praca zespołowa: przydział, komentarze, Sztab, przekazanie dyżuru
+
+![Sztab województwa: tablica zadań z wykonawcami, wątek, przekazanie dyżuru i zdarzenia zespołu](reports/screens/sztab.png)
+
+Konta i obszary (wyżej) wyznaczają, kto co może; praca zespołowa dodaje rozmowę i odpowiedzialność przy zadaniach (`team.py`, `api/team.py`):
+* **Przydział** (dyżurny, administrator): wykonawcą może być tylko konto z prawem decyzji, którego obszar obejmuje zadanie (inaczej nie mogłoby go podpisać). Bieżący wykonawca to ostatni wpis `reco_assign`; zadanie można zwolnić. Karta pokazuje „Wykonuje: …” i znacznik „moje”.
+* **Komentarze** (dyżurny, administrator, analityk) pod dziennikiem decyzji; `@login` w treści to wzmianka — trafia do skrzynki adresata. Formularz podpowiada loginy kont z obszaru zadania.
+* **Zdarzenia** (`team_event`): nowe wydanie Delty, decyzja o zadaniu, przydział, komentarz, wzmianka, status jednostki, przekazanie i przejęcie dyżuru. Zdarzenie widzi adresat albo — bez adresata — każde konto, którego obszar obejmuje obszar zdarzenia. Każdy zapis trafia też do dziennika zmian (łańcuch sha256).
+* **Na żywo**: `GET /api/team/stream` (Server-Sent Events) odpytuje bazę co 2 s — zdarzenia piszą też worker i harmonogram, czyli inne procesy niż API — z heartbeatem co 25 s; po zerwaniu przeglądarka wznawia od nagłówka `Last-Event-ID`. W nagłówku **dzwonek** (nieprzeczytane, „moje zadania”, ostatnie zdarzenia) i **toasty** z działaniami innych osób; otwarte karty, wątki i tablica odświeżają się bez przeładowania.
+* **Sztab** (`#/sztab/{obszar}`): kto ma otwartą aplikację w obszarze, tablica zadań bieżącego wydania (nowe / przyjęte — w toku / zrealizowane) z wykonawcami i liczbą komentarzy, decyzja i wątek w karcie, strumień zdarzeń obszaru.
+* **Przekazanie dyżuru**: raport zmiany od poprzedniego przekazania (najwyżej 24 h) — decyzje, przydziały, komentarze, zmiany sił i środków z dziennika, otwarte zadania obszaru z wykonawcami — plus notatka. Przejęcie potwierdza następna osoba (nie przekazująca); oba kroki w dzienniku zmian.
+
+API: `GET /api/team/reco/{id}/thread`, `POST /api/team/reco/{id}/comment|assign`, `GET /api/team/inbox`, `POST /api/team/seen`, `GET /api/team/events?after=&area=`, `GET /api/team/stream`, `GET /api/team/presence?area=`, `GET /api/team/board/{obszar}`, `GET /api/team/handover/{obszar}`, `POST /api/team/handover`, `POST /api/team/handover/{id}/ack`. Bez kont (`POZOGA_AUTH=0`) praca zespołowa jest tylko do odczytu.
 
 ## Infrastruktura: techniczny podgląd Polski
 
@@ -429,6 +466,7 @@ Ograniczenia:
 | ECMWF Open Data — IFS ENS 0,25° | prognoza zespołowa 50 członków na 4 dni (prawdopodobieństwa na siatce, model skutków) | CC BY 4.0, © ECMWF |
 | Open-Meteo Ensemble API — ECMWF IFS ENS 0,25° | zapasowe źródło prognozy zespołowej (węzły) | CC BY 4.0; dane ECMWF (CC BY 4.0); darmowe API tylko niekomercyjnie |
 | IMGW-PIB — dane dobowe posterunków opadowych | opad dobowy 2020–2025, trening podtopień, kalibracja radaru | Źródło: Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy (warunki IMGW-PIB) |
+| IMGW-PIB — automatyczne posterunki telemetryczne (`api/data/meteo/`) | opad 10-min i poryw 10-min ~790 posterunków (kalibracja radaru, doba 0) | „Źródłem pochodzenia danych jest IMGW-PIB”; dane przetworzone |
 | Copernicus EMS — Global Flood Monitoring (`observed_flood_extent`, WMS) | zasięg zalewu obserwowanego z Sentinel-1 (zalewy w silniku, zamknięcia dróg, warstwa mapy) | © European Union, Copernicus Emergency Management Service; dane Copernicus Sentinel |
 
 ## Architektura
@@ -458,6 +496,9 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Delta: progi zagrożeń** porywów, opadu i śniegu (umiarkowane, wysokie) są skalibrowane na interwencjach PSP 2021–2025, ale skuteczność zostaje umiarkowana (CSI 0,14–0,27, FAR 0,6–0,75): pomiar w jednym punkcie stacji nie oddaje skutków w regionie, a meldunki zależą też od gęstości zabudowy i drzewostanu. Po kalibracji sygnałów jest więcej niż przy progach eksperckich. Upał, mróz i „bardzo wysokie” zostają eksperckie. Przed użyciem operacyjnym progi trzeba uzgodnić z PSP i IMGW. Prognoza pogody dla Delty jest grubsza (168 węzłów, ok. 50 km) niż siatka H3.
 * **Delta: czasy dojazdu** liczone są z prędkości wg klasy drogi, bez korków, pory dnia i warunków (śnieg, wiatrołomy), w rozdzielczości ok. 1 km. Zasięg wodowskazu to jego komórka i sąsiednie (~10 km), a nie model hydrauliczny; stan bieżący jest utrzymany w całym horyzoncie. Zasięg wodowskazu wyznaczają strefy ISOK do ~20 km, a nie model hydrauliczny.
 * **Delta: odtworzenie i backtest.** Odtworzenie działa bez archiwalnych ostrzeżeń IMGW (rzeczywisty system miałby je wcześniej) i z dzisiejszymi stanami ostrzegawczymi i alarmowymi. Średnie dobowe stany wód wygładzają kulminacje. Komendy bez wodowskazów z ustalonymi stanami są nieweryfikowalne (np. Głuchołazy). Backtest sprawdza prognozę względem ERA5, a nie szkody.
+* **Opad obserwowany i doba 0.** Kalibracja mean-field bias poprawia błąd systematyczny radaru, nie jego rozkład przestrzenny (np. zaniżenie w cieniu wiązki daleko od radaru); korekta przy posterunkach działa tylko w ich pobliżu (~10 km). Telemetria IMGW to dane operacyjne bez kontroli jakości (pojedyncze przekłamania); progi doby 0 są eksperckie (kryteria IMGW), a ich skuteczności na interwencjach PSP jeszcze nie znamy.
+* **Praca zespołowa: jeden proces API.** Obecność („kto ma otwartą aplikację”) liczona jest w pamięci procesu API — przy kilku procesach lub instancjach każdy widzi tylko swoich użytkowników. Strumień zdarzeń odpytuje bazę co 2 s (opóźnienie do ~2 s); przy dużej liczbie użytkowników trzeba przejść na LISTEN/NOTIFY lub brokera.
+* **Demo odświeżane codziennie, ale nie całe.** Pożary (ryzyko z modelu, FIRMS, incydenty) zostają ze zrzutu referencyjnego, radar w demo jest niekalibrowany, a aktywność zespołu to ten sam scenariusz kont demo odtwarzany na każdym wydaniu. Jeśli potok zawiedzie, demo zostaje na poprzednim dniu ze znacznikiem „demo nieaktualne”.
 * **Konta: brak SSO i 2FA.** Logowanie hasłem z limitem prób; integracja z katalogiem PSP (LDAP / OIDC) i drugi składnik to osobny etap. Obszar konta ogranicza zapisy, a nie odczyt — każde konto widzi cały kraj. Łańcuch dziennika wykrywa manipulację, ale bez zewnętrznego zapisu skrótów nie chroni przed administratorem bazy.
 * **Pulpit gminy dziedziczy rozdzielczość siatki ~36 km².** Zagrożenia i obiekty liczone są w komórkach H3, których środek leży w gminie; mała gmina (zwykle miejska) bez takiej komórki dostaje komórkę obejmującą jej środek i oznaczenie „wynik przybliżony”. Rekomendacje powstają na poziomie komendy i województwa — gmina widzi ich wycinek, nie osobne rekomendacje gminne.
 * **„Co się zmieniło”** ma dwa warianty: „od poprzedniego wydania” (z archiwum, jednakowy dla wszystkich) i „od mojej wizyty” (w przeglądarce, od ostatniego „Oznacz jako przejrzane” na tym urządzeniu; bez kont). Ćwiczenia i odtworzenia nie są archiwizowane.

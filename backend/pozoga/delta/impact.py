@@ -385,8 +385,18 @@ def quantile_maps() -> dict:
             m = df[[f"{v}_st", f"{v}_fc"]].dropna()
             if len(m) >= 500 and (m[f"{v}_st"] > 0).sum() >= 200:
                 out[v] = (np.quantile(m[f"{v}_fc"], qs), np.quantile(m[f"{v}_st"], qs))
-    except Exception as e:  # noqa: BLE001 — bez archiwum: bez przeniesienia skali
-        log.warning("Model skutków: dopasowanie kwantyli niedostępne (%s)", e)
+    except Exception as e:  # noqa: BLE001 — bez surowych paczek SYNOP (np. szczupła instancja demo): zapisane mapy
+        log.info("Model skutków: dopasowanie kwantyli z archiwum niedostępne (%s) — próba zapisanych map", e)
+    qf = MODEL_DIR / "impact_qmap.json"
+    if out:
+        try:
+            qf.write_text(json.dumps({v: [a.round(4).tolist(), b.round(4).tolist()] for v, (a, b) in out.items()}))
+        except OSError:
+            pass
+    elif qf.exists():
+        out = {v: (np.array(a), np.array(b)) for v, (a, b) in json.loads(qf.read_text()).items()}
+    else:
+        log.warning("Model skutków: dopasowanie kwantyli niedostępne — wartości prognozy bez przeniesienia skali")
     _CACHE["qmap"] = out
     return out
 
