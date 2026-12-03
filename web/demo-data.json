@@ -1,6 +1,8 @@
 {
- "date": null,
+ "date": "2026-12-03",
  "issued": "2026-12-03",
- "url": null,
- "note": "Wskaźnik paczki dziennej demo — aktualizuje go potok .github/workflows/demo-daily.yml; bez url build używa danych z repozytorium."
+ "generated_at": "2026-12-03T20:39:28+00:00",
+ "url": "https://github.com/szymonl-oss/Firement/releases/download/demo-data/demo-data-2026-12-03.tar.gz",
+ "bytes": 20430705,
+ "sha256": "9113772083acc7d1773ec1fe8cc49ffc86e7b4e7f56633083d2febfe74b941e9"
 }
