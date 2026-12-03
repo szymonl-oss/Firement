@@ -25,7 +25,7 @@ export const FIRE_REPLAYS: { id: string; name: string; description: string; day:
 ];
 
 /** Moment na wspólnej osi czasu: najbliższe godziny (nowcast), dzień horyzontu 72 h albo dzień historyczny. */
-export type Time = { kind: "h" | "d" | "hist"; t: string; h: number; k: number; fireDay: string; incEnd: string; delta: boolean };
+export type Time = { kind: "h" | "d" | "hist"; t: string; h: number; k: number; fireDay: string; incEnd: string; delta: boolean; ready: boolean };
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 // dawne zakładki map → jedna scalona mapa; zakładka prawego panelu odpowiada dawnemu widokowi
 const ALIAS: Record<string, View> = { delta: "mapa", zagrozenia: "mapa", pozary: "mapa", infra: "mapa", incident: "mapa" };
@@ -97,13 +97,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const time = useMemo<Time>(() => {
     const today = deltaMeta?.issued || fireMeta?.default_day || new Date().toISOString().slice(0, 10);
     const base = replay && rday ? rday : today;
+    const ready = !!(deltaMeta || fireMeta);   // bez metadanych „dziś” to data przeglądarki — nie pobieraj jeszcze danych dnia
     const hist = /^\d{4}-\d{2}-\d{2}$/.test(tp) ? tp : fireReplay ? fireReplay.day : null;
-    if (hist) return { kind: "hist", t: hist, h: 0, k: 0, fireDay: hist, incEnd: hist, delta: false };
+    if (hist) return { kind: "hist", t: hist, h: 0, k: 0, fireDay: hist, incEnd: hist, delta: false, ready: true };
     const hm = tp.match(/^h(\d+)$/);
-    if (hm && !mode) return { kind: "h", t: tp, h: +hm[1], k: 0, fireDay: base, incEnd: base, delta: true };
+    if (hm && !mode) return { kind: "h", t: tp, h: +hm[1], k: 0, fireDay: base, incEnd: base, delta: true, ready };
     const k = Math.min(3, +(tp.match(/^d(\d)$/)?.[1] ?? 0));
-    return { kind: "d", t: `d${k}`, h: 0, k, fireDay: addDays(base, k), incEnd: base, delta: true };
-  }, [tp, mode, rday, replay?.id, fireReplay?.id, deltaMeta?.issued, fireMeta?.default_day]);
+    return { kind: "d", t: `d${k}`, h: 0, k, fireDay: addDays(base, k), incEnd: base, delta: true, ready };
+  }, [tp, mode, rday, replay?.id, fireReplay?.id, deltaMeta?.issued, fireMeta?.default_day, !!(deltaMeta || fireMeta)]);
 
   const go = useCallback((view: View, opts: { area?: string; params?: Record<string, string | undefined>; keepParams?: boolean } = {}) => {
     const keep: Record<string, string | undefined> = {};

@@ -93,11 +93,12 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const [alerts, setAlerts] = useState<any[]>([]);
   const [danger, setDanger] = useState<any[]>([]);
   useEffect(() => {
+    if (!time.ready) return;
     let live = true;
     get(`/api/alerts?day=${time.incEnd}`).then((a) => live && setAlerts(a)).catch(() => live && setAlerts([]));
     get(`/api/forest_danger?day=${time.fireDay}`).then((d) => live && setDanger(d)).catch(() => live && setDanger([]));
     return () => { live = false; };
-  }, [time.incEnd, time.fireDay]);
+  }, [time.incEnd, time.fireDay, time.ready]);
   const [status, setStatus] = useState<any>(null);
   useEffect(() => {
     if (!ready) return;

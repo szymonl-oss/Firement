@@ -22,7 +22,7 @@ export function useFireData(on: Set<string>, time: Time, windowDays: number, sel
   const [hull, setHull] = useState<any>(null);
   const day = time.fireDay, end = time.incEnd;
   const start = addDays(end, 1 - windowDays);
-  const has = (k: string) => on.has(k);
+  const has = (k: string) => time.ready && on.has(k);
   useEffect(() => {
     if (!has("risk")) return;
     let live = true;
