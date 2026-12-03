@@ -12,3 +12,4 @@ web/public/data/.DS_Store
 /data
 /web/node_modules
 web/public/data/demo-source.json
+web/.demo-data-*/

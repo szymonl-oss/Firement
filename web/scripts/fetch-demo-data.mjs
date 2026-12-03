@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -28,17 +27,28 @@ async function main() {
   const buf = Buffer.from(await r.arrayBuffer());
   const sha = createHash("sha256").update(buf).digest("hex");
   if (sha !== p.sha256) return snapshotInfo("suma sha256 paczki nie zgadza się ze wskaźnikiem");
-  const tmp = join(tmpdir(), `demo-data-${process.pid}`);
+  // rozpakowanie obok public/ (ten sam wolumen — rename działa atomowo; /tmp bywa innym systemem plików)
+  const tmp = join(root, `.demo-data-${process.pid}`);
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp, { recursive: true });
-  writeFileSync(join(tmp, "data.tar.gz"), buf);
-  const out = join(tmp, "data");
-  mkdirSync(out);
-  execFileSync("tar", ["-xzf", join(tmp, "data.tar.gz"), "-C", out, "--no-same-owner", "--no-same-permissions"], { stdio: "inherit" });
-  if (!existsSync(join(out, "delta", "meta.json"))) return snapshotInfo("paczka bez delta/meta.json");
-  rmSync(DATA, { recursive: true, force: true });
-  renameSync(out, DATA);
-  rmSync(tmp, { recursive: true, force: true });
+  try {
+    writeFileSync(join(tmp, "data.tar.gz"), buf);
+    const out = join(tmp, "data");
+    mkdirSync(out);
+    execFileSync("tar", ["-xzf", join(tmp, "data.tar.gz"), "-C", out, "--no-same-owner", "--no-same-permissions"], { stdio: "inherit" });
+    if (!existsSync(join(out, "delta", "meta.json"))) return snapshotInfo("paczka bez delta/meta.json");
+    // podmiana z kopią: przy błędzie zostaje zrzut z repozytorium
+    const old = join(tmp, "snapshot");
+    renameSync(DATA, old);
+    try {
+      renameSync(out, DATA);
+    } catch (e) {
+      renameSync(old, DATA);
+      throw e;
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
   return { source: "daily", date: p.date, issued: p.issued, generated_at: p.generated_at, sha256: p.sha256, bytes: buf.length };
 }
 
@@ -51,3 +61,8 @@ try {
 mkdirSync(DATA, { recursive: true });
 writeFileSync(join(DATA, "demo-source.json"), JSON.stringify(info));
 console.log("[demo-data]", JSON.stringify(info));
+if (!existsSync(join(DATA, "delta", "meta.json"))) {
+  // bez danych demo nie wdrażamy — Vercel zostawia poprzednie wdrożenie
+  console.error("[demo-data] brak public/data/delta/meta.json — przerywam build");
+  process.exit(1);
+}
