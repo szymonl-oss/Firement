@@ -138,6 +138,32 @@ def decide(pid: int, body: DecideIn):
         raise HTTPException(409, str(e)) from e
 
 
+class BatchIn(BaseModel):
+    ids: list[int] = Field(..., min_length=1, max_length=100)
+    accept: bool = True
+    note: str | None = Field(None, max_length=500)
+
+
+@router.post("/proposals/decide-batch")
+def decide_batch(body: BatchIn):
+    """Decyzja pakietem („Przyjmij 12 przydziałów”): każda propozycja osobno, z osobnym wpisem w dzienniku zmian;
+    nieaktualne lub spoza obszaru są pomijane z powodem."""
+    u = _write("live")
+    done, skipped = [], []
+    for pid in body.ids:
+        try:
+            p = proposals.get(pid)
+            require_area(u, p["area_id"])
+            if p["incident_id"]:
+                _inc(p["incident_id"], u, write=True)
+            done.append(proposals.decide(pid, u, body.accept, body.note))
+        except HTTPException as e:
+            skipped.append({"id": pid, "why": e.detail})
+        except (LookupError, ValueError) as e:
+            skipped.append({"id": pid, "why": str(e)})
+    return {"done": done, "skipped": skipped}
+
+
 class ProposeIn(BaseModel):
     rodzaj: str
     zdarzenie_id: int | None = None

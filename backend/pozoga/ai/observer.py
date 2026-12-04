@@ -121,6 +121,12 @@ def run() -> dict:
             made += check_incident(live._row(inc))
         except Exception as e:  # noqa: BLE001 — jedno zdarzenie nie może zatrzymać obserwatora
             log.exception("obserwator #%s: %s", inc["id"], e)
-    if made:
-        log.info("obserwator: %d nowych propozycji", len(made))
-    return {"created": len(made), "expired": expired}
+    queue = 0
+    try:
+        from .. import calls
+        queue = calls.observe()["created"]
+    except Exception as e:  # noqa: BLE001
+        log.exception("obserwator — kolejka zgłoszeń: %s", e)
+    if made or queue:
+        log.info("obserwator: %d nowych propozycji (kolejka: %d)", len(made), queue)
+    return {"created": len(made) + queue, "expired": expired}

@@ -9,7 +9,7 @@ import { InfraObjectPanel, HotList, Exposure, type Kind } from "../Infra";
 import ObjectPanel from "../ObjectPanel";
 import type { Selection, Focus } from "./types";
 import { useLive } from "../live/store";
-import { IncidentList } from "../live/Incidents";
+import { CallCard, LivePanel } from "../live/Calls";
 import IncidentCard from "../live/IncidentCard";
 import { Assistant } from "../live/ai";
 
@@ -42,6 +42,9 @@ export default function Inspector(p: {
   let body: React.ReactNode;
   if (sel?.type === "op") {
     body = <IncidentCard id={+sel.id} onClose={p.onClose} onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 11 })} />;
+  } else if (sel?.type === "call") {
+    body = <CallCard id={+sel.id} onPickIncident={(iid) => { const i = live.incidents.find((x) => x.id === iid);
+      setSel({ type: "op", id: String(iid), lat: i?.lat, lon: i?.lon }); }} />;
   } else if (sel?.type === "cell") {
     body = <CellView h3={sel.id} scenario={scenario} onClose={p.onClose} onUnit={(id) => setSel({ type: "unit", id })}
       onInfra={(id) => { p.addInfra(id.split(":")[1]); setSel({ type: "infra", id, kind: id.split(":")[1] }); }} />;
@@ -59,7 +62,8 @@ export default function Inspector(p: {
     const selRec = sel?.type === "rec" ? p.recs.find((r) => r.id === sel.id) : null;
     const t = tab === "eval" && !replay ? "recs" : tab;
     const nWarn = p.warn?.warnings?.length ?? 0;
-    const nLive = live.incidents.filter((i) => i.status !== "zakończone").length;
+    const nLive = live.incidents.filter((i) => i.status !== "zakończone").length
+      + live.calls.filter((c) => c.status === "nowe").length;
     const nProp = live.proposals.filter((x) => x.status === "oczekuje").length;
     const tabs: [string, string][] = [...(live.available ? [["live", `Akcje (${nLive})`], ["ai", `Asystent${nProp ? ` (${nProp})` : ""}`]] as [string, string][] : []), ["recs", `Zadania (${hzRecs.length})`], ["warn", `Ostrzeżenia (${nWarn})`], ["fires", `Pożary (${p.alerts.length})`],
       ["hot", `Obiekty (${p.hot.length >= 300 ? "300+" : p.hot.length})`], ["forces", "Siły"], ["brief", "Briefing"], ["log", "Dziennik"],
@@ -78,8 +82,9 @@ export default function Inspector(p: {
             onPickIncident={(id, lat, lon) => { setSel({ type: "op", id: String(id), lat, lon }); if (lat != null && lon != null) setFocus({ lat, lon, zoom: 11 }); }}
             onPickUnit={(id, lat, lon) => { setSel({ type: "unit", id }); if (lat != null && lon != null) setFocus({ lat, lon, zoom: 12 }); }}
             onClearIncident={() => live.openAi(null)} />
-        : t === "live" ? <IncidentList onPick={(i) => setSel({ type: "op", id: String(i.id), lat: i.lat, lon: i.lon })}
-            onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 11 })} />
+        : t === "live" ? <LivePanel onPick={(i) => setSel({ type: "op", id: String(i.id), lat: i.lat, lon: i.lon })}
+            onPickCall={(c) => { setSel({ type: "call", id: String(c.id), lat: c.lat, lon: c.lon }); setFocus({ lat: c.lat, lon: c.lon, zoom: 12 }); }}
+            onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 11 })} />
         : t === "eval" ? <Evaluation replay={replay} onPick={() => { const d = replay.days; setRday(d[d.length - 1]); setTime("d0"); setTab("recs"); }} />
         : t === "log" ? <Journal scenario={scenario} onPick={(id) => { setSel({ type: "rec", id }); setTab("recs"); setShowAll(true); }} />
         : t === "forces" ? <Forces summary={p.summary?.resources} sample={deltaMeta?.sample_resources} onOpen={p.openRegistry} />

@@ -31,6 +31,27 @@ export type NearUnit = { id: string; name: string; kind: string; status: string;
 export type NewIncident = { kind: string; lat: number; lon: number; title?: string; address?: string; note?: string;
   priority?: number; mode?: string };
 
+/** Zgłoszenie z kolejki (zjawiska masowe): jedno zdanie z punktem, odczytane i uszeregowane przez AI. */
+export type Call = { id: number; at: string; text: string; lat: number; lon: number; address?: string | null; area_id: string | null;
+  kppsp_id?: string | null; gmina?: string | null; category: string; category_label: string; flags: string[]; flag_labels: string[];
+  priority: number; score: number; reason: string | null; near?: any; status: string; duplicate_of?: number | null; reporters: number;
+  unit_id?: string | null; unit_name?: string | null; unit_lat?: number | null; unit_lon?: number | null; route_seq?: number | null;
+  incident_id?: number | null; mode: string; provider?: string | null; need?: string | null; done_at?: string | null };
+export type CallSummary = { by_status: Record<string, number>; by_category: Record<string, number>; open: number;
+  model: { kppsp_id: string; name: string; calls: number; n: number; n_lo: number; n_hi: number; above: boolean }[] };
+export type NewCall = { text: string; lat: number; lon: number; address?: string; mode?: string };
+export interface CallsSource {
+  list(): Promise<Call[]>;
+  create(b: NewCall): Promise<Call>;
+  status(id: number, status: string, note?: string): Promise<Call>;
+  done(id: number): Promise<Call>;
+  unassign(id: number): Promise<Call>;
+  plan(mode: string): Promise<{ proposals: Proposal[]; unassigned: number }>;
+  summary(mode?: string): Promise<CallSummary>;
+}
+export const CALL_PRIORITY: Record<number, string> = { 1: "P1", 2: "P2", 3: "P3" };
+export const CALL_RGB: Record<number, [number, number, number]> = { 1: [200, 32, 47], 2: [239, 125, 22], 3: [92, 116, 140] };
+
 export type Proposal = { id: number; at: string; incident_id: number | null; area_id: string | null; kind: string; kind_label: string;
   title: string; params: any; reason: string | null; source: string; status: string; decided_by_name?: string | null;
   decided_at?: string | null; decision_note?: string | null; provider?: string | null };
@@ -41,6 +62,8 @@ export interface AiSource {
   meta(): Promise<AiMeta>;
   proposals(incidentId?: number): Promise<Proposal[]>;
   decide(id: number, b: { accept: boolean; note?: string; unit_id?: string; text?: string }): Promise<Proposal>;
+  /** decyzja pakietem („Przyjmij wszystkie”) — każda propozycja osobno w dzienniku zmian */
+  decideBatch(ids: number[], accept: boolean, note?: string): Promise<{ done: Proposal[]; skipped: { id: number; why: string }[] }>;
   chat(b: { text: string; incident_id?: number | null; conversation_id?: number | null }, on: (e: AiEvent) => void): Promise<void>;
   draft(incidentId: number): Promise<{ text: string; provider: string }>;
   /** podpowiadane pytania (odtwarzacz ćwiczenia ma odpowiedzi tylko na nie) */
@@ -76,6 +99,7 @@ export const apiAi: AiSource = {
   meta: () => get("/api/ai/meta"),
   proposals: (iid) => get(`/api/ai/proposals${iid ? `?incident_id=${iid}` : ""}`),
   decide: (id, b) => post(`/api/ai/proposals/${id}/decide`, b),
+  decideBatch: (ids, accept, note) => post("/api/ai/proposals/decide-batch", { ids, accept, note }),
   chat: sseChat,
   draft: (iid) => post(`/api/ai/incidents/${iid}/draft`, {}),
 };
@@ -91,7 +115,19 @@ export interface LiveSource {
   dispatch(id: number, unitId: string, note?: string): Promise<Detail>;
   stage(id: number, unitId: string, stage: string): Promise<Detail>;
   nearest(id: number, o?: { equipment?: string; limit?: number }): Promise<NearUnit[]>;
+  /** kolejka zgłoszeń masowych (brak = źródło jej nie obsługuje) */
+  calls?: CallsSource;
 }
+
+export const apiCalls: CallsSource = {
+  list: () => get("/api/live/calls"),
+  create: (b) => post("/api/live/calls", b),
+  status: (id, status, note) => post(`/api/live/calls/${id}/status`, { status, note }),
+  done: (id) => post(`/api/live/calls/${id}/done`, {}),
+  unassign: (id) => post(`/api/live/calls/${id}/unassign`, {}),
+  plan: (mode) => post("/api/live/calls/plan", { mode }),
+  summary: (mode) => get(`/api/live/calls/summary${mode ? `?mode=${mode}` : ""}`),
+};
 
 export const apiSource: LiveSource = {
   kind: "api",
@@ -104,9 +140,11 @@ export const apiSource: LiveSource = {
   stage: (id, unitId, stage) => post(`/api/live/incidents/${id}/units/${encodeURIComponent(unitId)}`, { stage }),
   nearest: (id, o = {}) => get(`/api/live/incidents/${id}/nearest?limit=${o.limit ?? 8}${o.equipment ? `&equipment=${o.equipment}` : ""}`),
   ai: apiAi,
+  calls: apiCalls,
 };
 
-type PickPoint = ((cb: (lat: number, lon: number) => void) => void) | null;
+/** Wskazanie punktu: zwraca funkcję anulowania (np. zamknięcie formularza w trakcie wskazywania). */
+export type PickPoint = ((cb: (lat: number, lon: number) => void, label?: string) => () => void) | null;
 type Ctx = {
   available: boolean; canWrite: boolean; source: LiveSource; incidents: Incident[]; version: number; reload: () => void;
   bump: () => void; error: string | null;
@@ -118,12 +156,14 @@ type Ctx = {
   exercise: string | null; startExercise: (id: string) => void; stopExercise: () => void;
   /** oczekujące propozycje AI w obszarze konta */
   proposals: Proposal[];
+  /** kolejka zgłoszeń masowych (otwarte + z ostatniej doby) */
+  calls: Call[];
   /** prośba o otwarcie asystenta (z kontekstem zdarzenia) — obsługuje mapa sytuacyjna */
   askAi: { incidentId: number | null; text?: string; n: number } | null; openAi: (incidentId: number | null, text?: string) => void;
 };
 const LiveCtx = createContext<Ctx | null>(null);
 export const useLive = () => useContext(LiveCtx)!;
-export const LIVE_KINDS = new Set(["incident", "incident_log", "dispatch", "proposal", "proposal_decision", "ai"]);
+export const LIVE_KINDS = new Set(["incident", "incident_log", "dispatch", "proposal", "proposal_decision", "ai", "call"]);
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
@@ -136,6 +176,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [pickPoint, setPickPointRaw] = useState<PickPoint>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [calls, setCalls] = useState<Call[]>([]);
   const [askAi, setAskAi] = useState<Ctx["askAi"]>(null);
   const [exercise, setExercise] = useState<string | null>(null);
   const startExercise = useCallback((id: string) => setExercise(id), []);
@@ -145,16 +186,18 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const srcRef = useRef(source);
   srcRef.current = source;
   const reload = useCallback(() => {
-    if (!available) { setIncidents([]); return; }
+    if (!available) { setIncidents([]); setCalls([]); return; }
     srcRef.current.list(true).then((r) => { setIncidents(r); setError(null); }).catch((e) => setError(String(e?.message || e)));
     srcRef.current.ai.proposals().then(setProposals).catch(() => setProposals([]));
+    if (srcRef.current.calls) srcRef.current.calls.list().then(setCalls).catch(() => setCalls([]));
+    else setCalls([]);
   }, [available]);
   useEffect(() => { reload(); }, [reload, source, auth.user?.id]);
   const bump = useCallback(() => { setVersion((v) => v + 1); reload(); }, [reload]);
   useTeamEvents((e) => { if (LIVE_KINDS.has(e.kind) && !custom) bump(); }, [bump, custom]);
   const value = useMemo(() => ({ available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint,
-    setSource: setCustom, player: !!custom, proposals, askAi, openAi, exercise, startExercise, stopExercise }),
-  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, custom, proposals, askAi, openAi,
+    setSource: setCustom, player: !!custom, proposals, calls, askAi, openAi, exercise, startExercise, stopExercise }),
+  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, custom, proposals, calls, askAi, openAi,
     exercise, startExercise, stopExercise]);
   return <LiveCtx.Provider value={value}>{children}</LiveCtx.Provider>;
 }

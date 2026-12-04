@@ -31,6 +31,7 @@ DISPATCH = {"zadysponowany": "dispatched_at", "w drodze": "enroute_at", "na miej
 LOG_KINDS = {"zgloszenie": "zgłoszenie", "meldunek": "meldunek", "dysponowanie": "dysponowanie", "status": "status",
              "uwaga": "uwaga", "ai": "asystent AI"}
 MODES = ("real", "exercise")
+CLOSE_HOOKS: list = []          # wywoływane po zamknięciu zdarzenia: fn(incident_id, user) — np. kolejka zgłoszeń
 
 DDL = """
 CREATE TABLE IF NOT EXISTS op_incident (id bigserial PRIMARY KEY, kind text NOT NULL, title text NOT NULL,
@@ -212,6 +213,9 @@ def set_status(iid: int, status: str, user: dict | None, note: str | None = None
     team.emit("incident", f"#{iid} {inc['title']}: {status}", inc["area_id"], "incident", str(iid), user)
     auth.audit("incident_status", "incident", str(iid), {"from": inc["status"], "to": status, "note": note},
                inc["area_id"], user=user)
+    if status == "zakończone":
+        for hook in list(CLOSE_HOOKS):
+            hook(iid, user)
     return detail(iid)
 
 

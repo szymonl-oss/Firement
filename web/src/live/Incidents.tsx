@@ -61,12 +61,14 @@ function NewIncident({ onDone, exercise }: { onDone: (i: Incident | null) => voi
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const asExercise = exercise || !!mode;
+  const cancel = React.useRef<(() => void) | null>(null);
   const pick = () => {
     if (!pickPoint) { setErr("Mapa niedostępna — otwórz widok Mapa"); return; }
+    cancel.current?.();
     setPicking(true);
-    pickPoint((lat, lon) => { setPt([lat, lon]); setPicking(false); });
+    cancel.current = pickPoint((lat, lon) => { cancel.current = null; setPt([lat, lon]); setPicking(false); });
   };
-  useEffect(() => { pick(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { pick(); return () => cancel.current?.(); }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     if (!pt) { setErr("Wskaż miejsce zdarzenia na mapie"); return; }
     setBusy(true); setErr(null);

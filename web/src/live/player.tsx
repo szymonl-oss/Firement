@@ -172,6 +172,13 @@ class Player {
         P.push({ type: "decide", pid: id, accept: b.accept, note: b.note, data: b.unit_id ? { unit_id: b.unit_id } : b.text ? { text: b.text } : undefined });
         return st().props.get(id)!;
       },
+      decideBatch: async (ids, accept, note) => {
+        const done: Proposal[] = [], skipped: { id: number; why: string }[] = [];
+        for (const id of ids) {
+          try { done.push(await ai.decide(id, { accept, note })); } catch (e: any) { skipped.push({ id, why: e?.message || String(e) }); }
+        }
+        return { done, skipped };
+      },
       chat: async (b, on) => {
         const q = b.text.trim().toLowerCase();
         const key = Object.keys(P.rec.chats).find((k) => k.toLowerCase() === q);

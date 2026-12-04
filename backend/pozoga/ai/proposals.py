@@ -18,6 +18,14 @@ STATUS = ("oczekuje", "przyjęta", "odrzucona", "wygasła")
 STAGES = ["zadysponowany", "w drodze", "na miejscu", "powrót", "zakończony"]
 PREV_STAGE = {"w drodze": "zadysponowany", "na miejscu": "w drodze", "powrót": "na miejscu", "zakończony": "powrót"}
 MAX_PER_INCIDENT = 6
+# rodzaje dopisywane przez inne moduły (kolejka zgłoszeń, siły w akcji): kind → {label, check, title, validate, execute}
+# check(p) → powód wygaśnięcia | None; title(p) → str; validate(p) → p; execute(p, user, tag) → None
+EXT: dict[str, dict] = {}
+
+
+def register(kind: str, label: str, *, check, title, validate, execute, editable: tuple = ()) -> None:
+    KINDS[kind] = label
+    EXT[kind] = {"check": check, "title": title, "validate": validate, "execute": execute, "editable": editable}
 
 
 def _iso(r: dict) -> dict:
@@ -31,6 +39,8 @@ def _active_dispatch(iid: int, unit_id: str) -> dict | None:
 
 def check(kind: str, p: dict, incident: dict | None) -> str | None:
     """Czy propozycja nadal ma sens — zwraca powód wygaśnięcia albo None."""
+    if kind in EXT:
+        return EXT[kind]["check"](p)
     if incident is not None and incident["status"] == "zakończone" and kind not in ("komunikat",):
         return "zdarzenie zakończone"
     if kind == "dysponowanie":
@@ -55,6 +65,8 @@ def check(kind: str, p: dict, incident: dict | None) -> str | None:
 
 
 def _title(kind: str, p: dict, inc: dict | None) -> str:
+    if kind in EXT:
+        return EXT[kind]["title"](p)
     tag = f"#{inc['id']} " if inc else ""
     if kind == "dysponowanie":
         u = db.query_rows("SELECT name FROM ops_unit WHERE id = %s", (p["unit_id"],))
@@ -75,6 +87,8 @@ def _title(kind: str, p: dict, inc: dict | None) -> str:
 def _validate(kind: str, p: dict, inc: dict | None) -> dict:
     if kind not in KINDS:
         raise ValueError(f"rodzaj propozycji: {', '.join(KINDS)}")
+    if kind in EXT:
+        return EXT[kind]["validate"](p)
     if kind in ("dysponowanie", "etap", "status_zdarzenia", "wpis", "przypomnienie") and inc is None:
         raise ValueError("propozycja wymaga zdarzenia")
     if kind in ("dysponowanie", "etap") and not p.get("unit_id"):
@@ -98,7 +112,7 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
     store.ensure()
     inc = live.get(incident_id) if incident_id else None
     p = _validate(kind, dict(params or {}), inc)
-    if inc is not None and check(kind, p, inc):
+    if (inc is not None or kind in EXT) and check(kind, p, inc):
         return None
     if dedup:
         if db.query_rows("""SELECT 1 FROM ai_proposal WHERE dedup = %s AND (status IN ('oczekuje', 'przyjęta')
@@ -155,7 +169,9 @@ def refresh() -> int:
     n = 0
     for r in db.query_rows("SELECT * FROM ai_proposal WHERE status = 'oczekuje'"):
         why = "minął czas" if r["expires_at"] and r["expires_at"] < db.query_rows("SELECT now() t")[0]["t"] else None
-        if not why and r["incident_id"]:
+        if not why and r["kind"] in EXT:
+            why = check(r["kind"], r["params"], None)
+        elif not why and r["incident_id"]:
             try:
                 why = check(r["kind"], r["params"], live.get(r["incident_id"]))
             except LookupError:
@@ -198,15 +214,18 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
         return get(pid)
     p = dict(pr["params"])
     if params:
-        p.update({k: v for k, v in params.items() if k in ("unit_id", "text", "status", "stage") and v})
+        keys = EXT[pr["kind"]]["editable"] if pr["kind"] in EXT else ("unit_id", "text", "status", "stage")
+        p.update({k: v for k, v in params.items() if k in keys and v})
         p = _validate(pr["kind"], p, inc)
-    why = check(pr["kind"], p, inc) if inc else None
+    why = check(pr["kind"], p, inc) if (inc or pr["kind"] in EXT) else None
     if why:
         _expire(pid, why)
         raise ValueError(f"Propozycja nieaktualna: {why}")
     tag = f"z propozycji AI #{pid}"
     k = pr["kind"]
-    if k == "dysponowanie":
+    if k in EXT:
+        EXT[k]["execute"](p, user, tag)
+    elif k == "dysponowanie":
         live.dispatch(inc["id"], p["unit_id"], user, note=tag)
     elif k == "etap":
         live.dispatch_status(inc["id"], p["unit_id"], p["stage"], user)
@@ -225,3 +244,6 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
                {"title": pr["title"], "kind": k, "params": p, "changed": bool(params), "source": pr["source"],
                 "proposed_by": "Asystent AI", "approved_by": who}, pr["area_id"], user=user)
     return get(pid)
+
+
+from .. import calls as _calls  # noqa: E402,F401 — rejestruje rodzaje propozycji kolejki zgłoszeń
