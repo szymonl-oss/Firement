@@ -436,6 +436,7 @@ from .team import router as team_router  # noqa: E402
 from .live import router as live_router  # noqa: E402
 from .calls import router as calls_router  # noqa: E402
 from .ai import router as ai_router  # noqa: E402
+from .sluzba import router as sluzba_router  # noqa: E402
 
 app.middleware("http")(auth_middleware)
 app.include_router(auth_router)
@@ -447,6 +448,7 @@ app.include_router(team_router)
 app.include_router(live_router)
 app.include_router(calls_router)
 app.include_router(ai_router)
+app.include_router(sluzba_router)
 
 
 def _ai_observer_loop():

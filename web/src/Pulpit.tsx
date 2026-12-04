@@ -131,6 +131,7 @@ export default function Pulpit() {
               <ul className="plain">{d.stations.list.map((s: any, i: number) => <li key={i}>{s.name} <span className="muted">({s.kind})</span></li>)}</ul>
             </details>
           )}
+          <ReadinessLine areaId={areaId} />
           <button className="link" onClick={() => go("mapa", { params: { rejestr: "1", panel: "forces" } })}>rejestr sił i środków →</button>
         </section>);
       case "fires": return (
@@ -288,6 +289,20 @@ function Situation({ d }: { d: any }) {
 }
 
 /** „Kto to robi”: zadania w toku z wykonawcą, bez wykonawcy, ostatnie przekazanie dyżuru (tablica Sztabu). */
+/** Skrót gotowości (Służba → Gotowość): pojazdy poza dysponowaniem i terminy przeglądów. */
+function ReadinessLine({ areaId }: { areaId: string }) {
+  const { go } = useApp();
+  const [r, setR] = useState<any>(null);
+  useEffect(() => { setR(null); get(`/api/readiness/summary?area=${areaId}`).then(setR).catch(() => setR(null)); }, [areaId]);
+  if (!r) return null;
+  const broken = r.broken.length;
+  return (
+    <p className="small">Pojazdy poza dysponowaniem (naprawa, przegląd): <b className={broken ? "sl-bad" : ""}>{broken}</b> ·
+      przeglądy po terminie: <b className={r.overdue.length ? "sl-bad" : ""}>{r.overdue.length}</b> · w ciągu {r.due_days} dni: <b>{r.due.length}</b>{" "}
+      <button className="link" onClick={() => go("sluzba", { params: { t: "gotowosc" } })}>gotowość →</button></p>
+  );
+}
+
 function TeamCard({ areaId, live }: { areaId: string; live: boolean }) {
   const { go } = useApp();
   const [b, setB] = useState<any>(undefined);

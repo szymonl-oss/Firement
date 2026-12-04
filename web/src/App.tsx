@@ -5,11 +5,12 @@ import Pulpit from "./Pulpit";
 import MapWorkspace, { type External } from "./map/MapWorkspace";
 import { useApp } from "./context";
 import { AreaPicker, ModeBanner, LEVEL_OF } from "./ui";
-import { Chart, Chevron, Home, MapIcon, Search as SearchIcon, Star, Team } from "./icons";
+import { Chart, Chevron, Home, MapIcon, Search as SearchIcon, Star, Team, Truck } from "./icons";
 import { STATIC, get } from "./api";
 import { UserChip, useAuth } from "./auth";
 import Journal from "./Journal";
 import Sztab from "./Sztab";
+import Sluzba from "./Sluzba";
 import { Bell } from "./team";
 import { ExerciseRunner } from "./live/player";
 
@@ -40,6 +41,7 @@ export default function App() {
     ["pulpit", "Pulpit", "Co się zmieniło, co zrobić i kto to robi w wybranym obszarze", <Home />],
     ["mapa", "Mapa", "Mapa sytuacyjna: zagrożenia na 3 doby, ostrzeżenia i wody, pożary, siły, zadania", <MapIcon />],
     ["sztab", "Sztab", "Tablica zadań zespołu, komentarze, przekazanie dyżuru", <Team />],
+    ["sluzba", "Służba", "Gotowość (obsada, pojazdy, przeglądy), karty obiektów i czynności kontrolno-rozpoznawcze, zestawienie dobowe", <Truck />],
     ["analityka", "Analityka", "Trafność prognoz, kalibracja progów, statystyki", <Chart />]];
   const pick = (r: any) => {
     if (r.type === "infra") { go("mapa", { params: { obj: r.id } }); return; }
@@ -88,6 +90,8 @@ export default function App() {
           <Journal />
         ) : view === "sztab" ? (
           <Sztab />
+        ) : view === "sluzba" ? (
+          <Sluzba />
         ) : (
           <Analytics onSelectRegion={(id) => toMap({ sel: { type: "admin_unit", id } })} />
         )}

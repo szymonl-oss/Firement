@@ -30,6 +30,7 @@ from datetime import datetime, timedelta, timezone
 from . import db
 
 ROLES = {"admin": "administrator", "dyzurny": "dyżurny SK", "analityk": "analityk", "obserwator": "obserwator",
+         "prewencja": "prewencja (czynności kontrolno-rozpoznawcze)",
          "asystent": "Asystent AI"}         # asystent: tylko propozycje i komentarze — niczego nie zatwierdza
 PERMS = {                      # uprawnienie → role
     "reco": {"admin", "dyzurny"},
@@ -41,7 +42,8 @@ PERMS = {                      # uprawnienie → role
     "audit": {"admin", "dyzurny"},
     "live": {"admin", "dyzurny"},                     # zgłoszenia, meldunki, dysponowanie, decyzje o propozycjach AI
     "propose": {"asystent"},                          # propozycje AI (wykonuje je dopiero człowiek z uprawnieniem)
-    "ai": {"admin", "dyzurny", "analityk", "obserwator"},   # rozmowa z asystentem
+    "ai": {"admin", "dyzurny", "analityk", "obserwator", "prewencja"},   # rozmowa z asystentem
+    "objects": {"admin", "prewencja"},                # karty obiektów i czynności kontrolno-rozpoznawcze (dyżurny czyta)
 }
 SESSION_H = 12
 FAIL_MAX, FAIL_MIN = 5, 15

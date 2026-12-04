@@ -31,7 +31,8 @@ def ldb(monkeypatch):
     monkeypatch.setattr(live, "_DONE", False)
     from pozoga.ai import store
     monkeypatch.setattr(store, "_DONE", False)          # propozycje AI w schemacie testu (nie w public)
-    from pozoga import actions, casualties, ewidencja, tactical
+    from pozoga import actions, casualties, ewidencja, objects, tactical
+    monkeypatch.setattr(objects, "_DONE", False)
     monkeypatch.setattr(tactical, "_DONE", False)            # kolumna op_incident.tactical w schemacie testu
     monkeypatch.setattr(actions, "_DONE", False)
     monkeypatch.setattr(casualties, "_DONE", False)
@@ -43,6 +44,10 @@ def ldb(monkeypatch):
                    updated_at timestamptz DEFAULT now(), geom geometry(Point, 4326));
                    CREATE TABLE {SCHEMA}.ops_equipment (unit_id text, type text, count int);
                    CREATE TABLE {SCHEMA}.station_reach (station_id bigint, h3 text, minutes real)""")
+    from pozoga import readiness
+    db.execute(readiness.DDL)                                   # pojazdy i zmiany w schemacie testu (nie w public)
+    monkeypatch.setattr(readiness, "_DONE", True)
+    monkeypatch.setitem(readiness._SCOPE, "t", 0.0)
     cell = live.locate(*KOSCIERZYNA)["h3"]
     for uid, sid, name, kind, m, eq in (("psp-1", 1, "JRG Kościerzyna", "PSP", 6.5, {"GBA": 2, "SLRt": 1}),
                                          ("osp-2", 2, "OSP Wąglikowice", "OSP", 9.0, {"GBA": 1}),
@@ -57,6 +62,7 @@ def ldb(monkeypatch):
     auth.create_user("dyz2", PW, "dyzurny", "mł. kpt. Ewa Lis", "SK KP PSP Kościerzyna", "kppsp:1331913")
     auth.create_user("krk", PW, "dyzurny", "st. kpt. Adam Wójcik", "SK KW PSP Kraków", "woj:12")
     auth.create_user("obs", PW, "obserwator", "Anna Obserwator", None, "pl")
+    auth.create_user("prew", PW, "prewencja", "kpt. Piotr Kontrola", "Wydz. KR KP PSP Kościerzyna", "kppsp:1331913")
     yield
     pool.close()
     monkeypatch.undo()

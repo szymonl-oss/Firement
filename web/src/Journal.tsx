@@ -103,7 +103,7 @@ function Users() {
         <input placeholder="imię i nazwisko / stopień" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={120} required />
         <input placeholder="jednostka (np. SK KW PSP Opole)" value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })} maxLength={120} />
         <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
-          <option value="dyzurny">dyżurny SK</option><option value="analityk">analityk</option>
+          <option value="dyzurny">dyżurny SK</option><option value="prewencja">prewencja</option><option value="analityk">analityk</option>
           <option value="obserwator">obserwator</option><option value="admin">administrator</option></select>
         <input placeholder="obszar (pl, woj:…, kppsp:…)" value={f.area_id} onChange={(e) => setF({ ...f, area_id: e.target.value })} maxLength={40} />
         <input type="password" placeholder="hasło początkowe (≥ 10 znaków)" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} minLength={10} required autoComplete="new-password" />

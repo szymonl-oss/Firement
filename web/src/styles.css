@@ -1229,3 +1229,59 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .acts-list li.on span:last-child { color: var(--text-primary); }
 .acts-list li.on label span { text-decoration: none; font-weight: 600; }
 .acts .row-btns select { max-width: 260px; }
+
+/* ---------------------------------------------------------------- Służba: gotowość, obiekty, zestawienie dobowe */
+.sluzba .sl-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.sluzba .sl-head h2 { margin: 0; }
+.sluzba .sl-head .seg { margin-top: 0; }
+.sluzba h4 { margin: 12px 0 4px; font-size: 13px; color: var(--text-primary); }
+.sl-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.sl-kpi { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.sl-kpi b { font-size: 20px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.sl-kpi span { font-size: 12px; color: var(--text-secondary); }
+.sl-kpi small { font-size: 11px; }
+.sl-kpi.warn b { color: var(--warning); }
+.sl-bad { color: var(--warning); }
+.sl-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 18px; }
+.sl-list { list-style: none; margin: 0; padding: 0; }
+.sl-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.sl-list li.clickable { cursor: pointer; }
+.sl-list li.clickable:hover { background: var(--surface-2); }
+.sl-units tr.sl-edit > td { background: var(--surface-2); padding: 10px 12px; }
+.sl-unit { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(360px, 2fr); gap: 18px; }
+.sl-unit h4 { margin-top: 0; }
+.sl-shift { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px 10px; align-items: end; }
+.sl-shift label, .sl-insp-form label, .sl-form label { display: flex; flex-direction: column; gap: 2px; }
+.sl-shift input[type=number] { width: 100%; }
+.sl-shift .sl-note { grid-column: 1 / -1; }
+.sl-check { flex-direction: row !important; align-items: center; gap: 6px !important; }
+.sl-kit { display: inline-flex; align-items: center; gap: 3px; margin-right: 8px; white-space: nowrap; }
+.sl-form { border: 0; padding: 0; margin: 8px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 14px; font-size: 13px; }
+.sl-form .wide, .sl-insp-form .wide { grid-column: 1 / -1; }
+.sl-form textarea { width: 100%; resize: vertical; }
+.sl-form[disabled] input, .sl-form[disabled] select, .sl-form[disabled] textarea { opacity: .85; }
+.sl-pair { display: flex; gap: 6px; align-items: center; margin: 3px 0; }
+.sl-pair input:not([type=checkbox]) { flex: 1; min-width: 0; }
+.sl-obj-head { display: flex; justify-content: space-between; align-items: center; }
+.sl-insp { margin-top: 10px; border-top: 1px solid var(--line); }
+.sl-insp-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px 12px; margin: 8px 0; padding: 8px; background: var(--surface-2); border-radius: 6px; }
+.sl-find { margin: 0; padding-left: 16px; }
+.sl-find li.fixed { color: var(--text-secondary); text-decoration: line-through; }
+.chip.ok { color: var(--text-primary); }
+.chip.todo { border-style: dashed; }
+.sl-counts { list-style: none; margin: 0; padding: 0; }
+.sl-counts li { display: grid; grid-template-columns: minmax(120px, 1.2fr) 1fr 28px; gap: 8px; align-items: center; padding: 2px 0; }
+.sl-counts b { text-align: right; font-variant-numeric: tabular-nums; }
+.sl-bar { height: 8px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+.sl-bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.sl-hours { width: 100%; max-width: 620px; height: auto; }
+.sl-hours .bar { fill: var(--accent); }
+.sl-hours .axis { stroke: var(--line-strong); }
+.sl-hours .tick, .sl-hours .val { fill: var(--text-secondary); font-size: 10px; }
+.sl-hours .val { fill: var(--text-primary); }
+.table tr.on td { background: var(--surface-2); }
+.btn.danger { color: var(--critical); }
+.inc-object .obj-dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 6px 0; }
+.inc-object dt { color: var(--text-secondary); }
+.inc-object dd { margin: 0; white-space: pre-wrap; }
+@media (max-width: 760px) { .sl-unit { grid-template-columns: 1fr; } }

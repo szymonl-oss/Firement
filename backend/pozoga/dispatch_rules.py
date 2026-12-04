@@ -154,8 +154,9 @@ def _unit(d: dict) -> dict:
 def _units_info(ids: list[str]) -> dict[str, dict]:
     if not ids:
         return {}
-    rows = db.query_rows("""SELECT u.id, u.name, u.kind, coalesce(u.staff_ready, 0) staff,
-                              coalesce((SELECT jsonb_object_agg(e.type, e.count) FROM ops_equipment e WHERE e.unit_id = u.id), '{}') eq,
+    from .readiness import EQ_SQL, STAFF_SQL
+    rows = db.query_rows(f"""SELECT u.id, u.name, u.kind, {STAFF_SQL.format(u="u.id", staff="u.staff_ready")} staff,
+                              {EQ_SQL.format(u="u.id")} eq,
                               coalesce((SELECT jsonb_agg(g.kind) FROM ops_group g WHERE g.unit_id = u.id AND g.ready), '[]') groups
                             FROM ops_unit u WHERE u.id = ANY(%s)""", (ids,))
     return {r["id"]: _unit(r) for r in rows}

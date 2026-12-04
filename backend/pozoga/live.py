@@ -70,6 +70,8 @@ def ensure() -> None:
         team.ensure()
         db.execute(DDL)
         resources.ensure_tables()          # rejestr sił (jednostki, sprzęt, grupy SGR) — karty zdarzeń z niego czytają
+        from . import readiness
+        readiness.ensure()                 # pojazdy (stan) i zmiany — sprzęt sprawny i obsada na dziś
         _DONE = True
 
 
@@ -227,10 +229,10 @@ def log(iid: int) -> list[dict]:
 
 
 def dispatches(iid: int) -> list[dict]:
-    rows = db.query_rows("""SELECT d.*, u.name unit_name, u.kind unit_kind, u.status unit_status,
-                                   coalesce((SELECT jsonb_object_agg(e.type, e.count) FROM ops_equipment e
-                                             WHERE e.unit_id = d.unit_id), '{}') equipment,
-                                   coalesce(u.staff_ready, 0) staff,
+    from .readiness import EQ_SQL, STAFF_SQL
+    rows = db.query_rows(f"""SELECT d.*, u.name unit_name, u.kind unit_kind, u.status unit_status,
+                                   {EQ_SQL.format(u="d.unit_id")} equipment,
+                                   {STAFF_SQL.format(u="d.unit_id", staff="u.staff_ready")} staff,
                                    coalesce((SELECT jsonb_agg(g.kind ORDER BY g.kind) FROM ops_group g
                                              WHERE g.unit_id = d.unit_id AND g.ready), '[]') groups
                             FROM op_dispatch d LEFT JOIN ops_unit u ON u.id = d.unit_id
@@ -248,6 +250,15 @@ def detail(iid: int) -> dict:
         out["cas"] = {"items": rows, "stats": _casualties.stats(rows)}
     except Exception as e:  # noqa: BLE001
         log_.warning("poszkodowani #%s: %s", iid, e)
+    try:
+        from . import objects
+        o = objects.near(inc["lat"], inc["lon"])
+        if o:
+            out["object"] = {k: o[k] for k in ("id", "name", "address", "object_code", "object_label", "floors", "height_m", "persons",
+                                                "zl", "access", "hydrants", "connections", "cutoffs", "substances", "hazards",
+                                                "phones", "notes", "status", "distance_m")}
+    except Exception as e:  # noqa: BLE001
+        log_.warning("karta obiektu #%s: %s", iid, e)
     try:
         from . import actions
         out["actions"] = actions.block(inc)
@@ -446,6 +457,7 @@ def nearest_units(lat: float, lon: float, limit: int = 8, only_ready: bool = Tru
     """Jednostki z najkrótszym dojazdem do punktu (graf drogowy: `station_reach`, komórka r6 i — gdy pusto — sąsiednie).
     W ćwiczeniu „gotowość” liczona bez zadysponowanych w ćwiczeniu (rejestr sił nietknięty)."""
     ensure()
+    from .readiness import EQ_SQL
     c = h3.latlng_to_cell(lat, lon, H3_GRID)
     busy = {r["unit_id"] for r in db.query_rows("""SELECT d.unit_id FROM op_dispatch d JOIN op_incident i ON i.id = d.incident_id
                                                   WHERE d.status <> 'zakończony' AND i.mode = %s""", (mode,))}
@@ -457,7 +469,7 @@ def nearest_units(lat: float, lon: float, limit: int = 8, only_ready: bool = Tru
         where.append("u.kind = %s")
         p.append(kind)
     if equipment:
-        where.append("EXISTS (SELECT 1 FROM ops_equipment e WHERE e.unit_id = u.id AND e.type = %s AND e.count > 0)")
+        where.append(f"({EQ_SQL.format(u='u.id')}) ? %s")
         p.append(equipment)
     rows: list[dict] = []
     try:
@@ -467,7 +479,7 @@ def nearest_units(lat: float, lon: float, limit: int = 8, only_ready: bool = Tru
                 WITH r AS (SELECT station_id, min(minutes) minutes FROM station_reach WHERE h3 = ANY(%s) GROUP BY 1)
                 SELECT u.id, u.name, u.kind, u.status, round(r.minutes::numeric, 1)::float minutes,
                        round(ST_Y(u.geom)::numeric, 5)::float lat, round(ST_X(u.geom)::numeric, 5)::float lon,
-                       coalesce((SELECT jsonb_object_agg(e.type, e.count) FROM ops_equipment e WHERE e.unit_id = u.id), '{{}}') equipment
+                       {EQ_SQL.format(u="u.id")} equipment
                 FROM r JOIN ops_unit u ON u.station_id = r.station_id
                 WHERE {' AND '.join(where)} ORDER BY r.minutes, u.kind DESC LIMIT %s""",
                                  (cells, *p, limit + len(busy) + 5))
@@ -481,7 +493,7 @@ def nearest_units(lat: float, lon: float, limit: int = 8, only_ready: bool = Tru
             SELECT u.id, u.name, u.kind, u.status,
                    round((ST_DistanceSphere(u.geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) * 1.4 / 1000 / 50 * 60)::numeric, 1)::float minutes,
                    round(ST_Y(u.geom)::numeric, 5)::float lat, round(ST_X(u.geom)::numeric, 5)::float lon,
-                   coalesce((SELECT jsonb_object_agg(e.type, e.count) FROM ops_equipment e WHERE e.unit_id = u.id), '{{}}') equipment
+                   {EQ_SQL.format(u="u.id")} equipment
             FROM ops_unit u WHERE {' AND '.join(where)}
             ORDER BY u.geom <-> ST_SetSRID(ST_MakePoint(%s, %s), 4326) LIMIT %s""",
                              (lon, lat, *p, lon, lat, limit + len(busy) + 5))
@@ -492,3 +504,4 @@ def nearest_units(lat: float, lon: float, limit: int = 8, only_ready: bool = Tru
 from . import casualties as _casualties  # noqa: E402,F401 — poszkodowani zasilają ewidencję (PSP_AUTO)
 from . import ewidencja as _ewidencja  # noqa: E402,F401 — przypomnienie o IzZ przy zamknięciu
 from . import hazmat as _hazmat  # noqa: E402,F401 — substancja → okoliczność „subst”, propozycja ewakuacji strefy
+from . import objects as _objects  # noqa: E402,F401 — karta obiektu → kod obiektu i kondygnacje (PSP_AUTO)

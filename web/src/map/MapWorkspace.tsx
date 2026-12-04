@@ -228,6 +228,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     if (k) addInfra(k);
     setSel({ type: "infra", id: objParam, kind: k }); setRightOpen(true);
   }, [objParam]);
+  const opParam = params.get("op");
+  useEffect(() => {   // link: #/mapa/{obszar}?op={id} — zdarzenie z dziennika akcji (Służba → zestawienie dobowe)
+    if (!opParam || !/^\d+$/.test(opParam)) return;
+    setSel({ type: "op", id: opParam }); setRightOpen(true);
+  }, [opParam]);
   useEffect(() => {   // link: #/incident/{id}
     if (!extra || !/^\d+$/.test(extra)) return;
     setSel({ type: "incident", id: extra }); setRightOpen(true);
