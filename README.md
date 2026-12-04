@@ -33,7 +33,8 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | **Praca na żywo z AI** | Dziennik akcji (zgłoszenia, dysponowanie zastępów z czasem dojazdu, etapy, meldunki tekstem) widoczny u wszystkich w ≤ 2 s; asystent AI z narzędziami tylko do odczytu, obserwator akcji, odczyt meldunków, szkic meldunku dla przełożonych, @AI w wątkach i streszczenie zmiany. **AI tylko proponuje — decyduje człowiek.** W demo: ćwiczenie z nagranym przebiegiem | `live.py`, `ai/`, `api/live.py`, `api/ai.py`, `web/src/live/` |
 | **Praca zespołowa** | Przydział zadań (rekomendacji) do kont, komentarze z @wzmiankami, zdarzenia na żywo (SSE: dzwonek, toasty), widok Sztab z tablicą zadań i obecnością, przekazanie dyżuru z raportem zmiany i potwierdzeniem przejęcia | `team.py`, `api/team.py`, `web/src/team.tsx`, `web/src/Sztab.tsx` |
 | **Konta, role i dziennik zmian** | Logowanie (argon2id, sesja w ciasteczku HttpOnly, CSRF), role admin / dyżurny / analityk / obserwator z obszarem konta, podpis decyzji z konta, dziennik zmian spięty łańcuchem sha256 | `auth.py`, `api/auth.py`, `web/src/auth.tsx`, `web/src/Journal.tsx` |
-| **Infrastruktura** | Techniczny podgląd Polski z OSM: 38 rodzajów obiektów w 9 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, ratownictwo i zdrowie, obiekty wrażliwe, łączność), krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
+| **Infrastruktura** | Techniczny podgląd Polski z OSM: 39 rodzajów obiektów w 10 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, górnictwo, ratownictwo i zdrowie, obiekty wrażliwe, łączność), obrysy dużych obiektów, krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
+| **Porządek informacji** | Lista „Teraz” (działaj / obserwuj / tło) z jawnym powodem przy każdej pozycji, profile widoku wg roli i szczebla (dyżurny KP, KW, KCKRiOL, prewencja, analityk), legenda mapy „Co widzisz” (pokazane / ukryte / dlaczego), fokus obszaru, tryb akcji, stan źródeł danych; obrysy dużych obiektów (jeziora, lotniska, elektrownie, kopalnie, Seveso) | `attention.py`, `sources.py`, `web/src/attention.ts`, `web/src/Teraz.tsx`, `web/src/profile.ts`, `web/src/map/Legend.tsx` |
 | Raport | Wnioski z danych generowane z bazy | `pozoga/report.py` → [`reports/raport_polska.md`](reports/raport_polska.md) |
 
 ## Najważniejsze wyniki
@@ -625,6 +626,81 @@ Konta i obszary (wyżej) wyznaczają, kto co może; praca zespołowa dodaje rozm
 
 API: `GET /api/team/reco/{id}/thread`, `POST /api/team/reco/{id}/comment|assign`, `GET /api/team/inbox`, `POST /api/team/seen`, `GET /api/team/events?after=&area=`, `GET /api/team/stream`, `GET /api/team/presence?area=`, `GET /api/team/board/{obszar}`, `GET /api/team/handover/{obszar}`, `POST /api/team/handover`, `POST /api/team/handover/{id}/ack`. Bez kont (`POZOGA_AUTH=0`) praca zespołowa jest tylko do odczytu.
 
+## Porządek informacji: każdy widzi swoje, nic nie znika po cichu
+
+Wiele modułów konkuruje o uwagę dyżurnego: zagrożenia Delty, ostrzeżenia, wodowskazy, akcje, propozycje AI, zgłoszenia, siły, terminy Służby. Etap Q wprowadza dla nich **jedną miarę ważności** z jawnym powodem przy każdej pozycji.
+
+**Lista „Teraz”** (karta na Pulpicie, w miejscu dawnego „Do zrobienia”; zadania są niżej na Pulpicie) ma trzy pasma:
+* **Działaj teraz** — zawsze rozwinięte; ich liczba jest też na dzwonku (czerwona plakietka po lewej);
+* **Obserwuj** — 5 pozycji i „pokaż wszystkie”;
+* **Tło** — tylko liczby według rodzaju, z „pokaż”.
+
+Każda pozycja: ikona rodzaju, tytuł, **„dlaczego to widzę”**, źródło i wiek danych, link (karta akcji, mapa w miejscu zdarzenia, Sztab, Służba, stan źródeł).
+
+**Reguły (wersja 1)** — `backend/pozoga/attention.py` (serwer) i `web/src/attention.ts` (dziennik akcji; tak samo przy serwerze i w ćwiczeniu w demo). Tier podany jako KP / KW / KG:
+
+| Źródło | Warunek | KP | KW | KG |
+|---|---|---|---|---|
+| Zagrożenie Delty | poziom ≥ bardzo wysoki w ciągu 24 h | 1 | 1 | 1 |
+| | poziom wysoki w 72 h | 2 | 2 | 3 |
+| | umiarkowany | 3 | 3 | 3 |
+| Najbliższe godziny (0–12 h) | poziom ≥ wysoki | 1 | 2 | 3 |
+| Rekomendacja otwarta | poziom bardzo wysoki / niższy | 1 / 2 | 1 / 2 | 2 / 3 |
+| Ostrzeżenie IMGW | stopień 3 / 2 / 1 i komunikaty | 1 / 2 / 3 | 1 / 2 / 3 | 1 / 3 / 3 |
+| Wodowskaz | stan alarmowy / ostrzegawczy | 1 / 2 | 1 / 2 | 2 / 3 |
+| Zagrożona infrastruktura | jest obiekt krytyczności 3 / brak | 2 / 3 | 2 / 3 | 3 |
+| Gotowość sił | < 50% jednostek PSP gotowych | 1 | 1 | 2 |
+| | pojazdy niesprawne; przeglądy po terminie | 2 | 3 | 3 |
+| Służba — prewencja | nieprawidłowość po terminie (prewencja: 1) | 2 | 3 | 3 |
+| Akcja (dziennik) | priorytet pilny albo zgłoszona bez sił | 1 | — | — |
+| | pozostałe otwarte | 2 | 3 (zbiorczo) | 3 (zbiorczo) |
+| | „do zameldowania wyżej” (`daily.report_up`) | 1 | 1 | 1 |
+| Propozycja AI | dysponowanie, przypomnienie, ewakuacja strefy | 1 | 2 (1 przy meldunku wyżej) | 3 |
+| | inna, czeka > 2 min | 1 | 3 | 3 |
+| Zgłoszenie z kolejki | priorytet 1, nieprzydzielone | 1 | 3 | 3 |
+| Źródło danych | wydanie Delty, ostrzeżenia, wodowskazy: nieaktualne lub brak | 2 | 2 | 2 |
+| | inne opóźnione / nieaktualne | 3 | 3 | 3 |
+
+Na szczeblu KW i KG małe akcje nie zajmują listy: są **jedną pozycją zbiorczą** („12 akcji bez meldunku wyżej w 5 komendach”). Do pasma „Działaj teraz” awansują dopiero, gdy spełnią warunek zameldowania wyżej.
+
+**Profile widoku** (`web/src/profile.ts`). Ten sam stan sytuacji, inna ważność i inny domyślny zestaw warstw mapy:
+
+| Profil | Wybierany, gdy | Mapa domyślnie |
+|---|---|---|
+| Dyżurny SK KP | obszar: komenda lub gmina | „Akcje i siły” |
+| Dyżurny SK KW | obszar: województwo | „Przegląd” |
+| KCKRiOL | obszar: kraj | „Przegląd” |
+| Prewencja | rola konta „prewencja” | „Przegląd” |
+| Analityk | rola „analityk” lub „obserwator” | „Przegląd”; źródła danych wyżej |
+
+Profil można zmienić w menu konta („Widok jak: …”), także jako gość w demo. Ręczny wybór jest zapamiętany i widoczny na karcie jako „(zmieniony)” z przyciskiem „Przywróć”.
+
+**Mapa: legenda „Co widzisz”** (prawy dolny róg, zwijana) zastępuje przejściowe notki. Dla każdej włączonej warstwy pokazuje:
+* ile pokazano;
+* **ile ukrył filtr i dlaczego**, z przyciskiem — np. „poziom umiarkowany: 609 komórek — pokaż”, „OSP: 4 477 jednostek — od przybliżenia 8 — przybliż”, „33 obiekty za małe przy tym przybliżeniu”;
+* źródło i wiek danych.
+
+Warstwa z nieaktualnego źródła jest przygaszona z dopiskiem. Dalsze elementy mapy:
+* **Fokus obszaru:** poza wybranym obszarem teren jest przyciemniony; wyłącznik jest w legendzie.
+* **Tryb akcji:** otwarta karta zdarzenia dokłada (bez zapisu) warstwy dobrane do rodzaju zdarzenia:
+  * drogowe i budowlane → szpitale, pogotowie, punkty wody i lądowiska;
+  * chemiczne i CBRNE → obiekty wrażliwe i szpitale;
+  * woda / lód i podtopienia → obrysy wód, wodowskazy, ISOK;
+  * pożar → punkty wody i OSP.
+
+  Legenda pokazuje „Tryb akcji #N”, który można wyłączyć. Zamknięcie karty przywraca poprzedni stan.
+* Kamera z linku: `#/mapa/{obszar}?ll=lat,lon,zoom`.
+
+**Stan źródeł** (`backend/pozoga/sources.py`, `GET /api/sources/status`, okno z karty „Teraz”) pokazuje dla każdego źródła czas ostatnich danych i oczekiwany odstęp. Źródła: IMGW (wodowskazy, ostrzeżenia, synop, telemetria, radar), nowcast i wydanie Delty, ECMWF ENS, FIRMS, GFM, rejestr sił, pojazdy, OSM.
+* **aktualne** — wiek ≤ odstęp;
+* **opóźnione** — wiek ≤ 3 × odstęp;
+* **nieaktualne** — dłużej;
+* **brak** — brak danych.
+
+W demo stan pochodzi z chwili przygotowania danych (raz na dobę) i nie przygasza warstw.
+
+API: `GET /api/attention?area=&scenario=` (pozycje z tierami dla wszystkich profili, `report_up`, liczniki źródeł), `GET /api/sources/status`.
+
 ## Infrastruktura: techniczny podgląd Polski
 
 Widok **Infrastruktura** pokazuje obiekty infrastruktury technicznej i krytycznej z OpenStreetMap (254 tys. obiektów, ~110 tys. km linii) i łączy je z zagrożeniami Delty. `ingest/infra.py` filtruje plik `poland-latest.osm.pbf` (pyosmium, ~5 min), klasyfikuje obiekty, nadaje krytyczność i dla każdego liczy:
@@ -639,7 +715,8 @@ Widok **Infrastruktura** pokazuje obiekty infrastruktury technicznej i krytyczne
 | woda | SUW i ujęcia 1 193, oczyszczalnie 2 001, wieże ciśnień 1 122, przepompownie 1 989, zapory 1 115, jazy 5 735, wały 3 061 km, zbiorniki retencyjne 729, jeziora ≥ 1 km² 567 |
 | drogi | autostrady 4 005 km, ekspresowe 7 295 km, krajowe (trunk) 1 933 km, główne 15 718 km, mosty i wiadukty 11 266, tunele 860, węzły 1 834 |
 | kolej | linie 29 625 km, stacje i przystanki 3 438, mosty i wiadukty 3 905 |
-| lotniska i porty | lotniska 262, porty 90 |
+| lotniska i porty | lotniska 261, porty 89 |
+| górnictwo | kopalnie, odkrywki i żwirownie ≥ 5 ha, szyby i sztolnie 1 855 (krytyczność 3: kopalnie węgla, rud, soli — 58) |
 | ratownictwo i zdrowie | szpitale 1 016, stacje pogotowia 434, policja 2 050 |
 | obiekty wrażliwe | DPS i domy opieki 1 020, szkoły 16 658, przedszkola 10 323 |
 | łączność | maszty i wieże 12 011, węzły telekomunikacyjne i centra danych 100 |
@@ -653,6 +730,24 @@ Długości dróg liczone są po jezdniach, więc droga dwujezdniowa liczy się p
 * elektrownie ≥ 50 MW lub konwencjonalne/wodne, stacje i linie ≥ 220 kV;
 * szpitale, DPS, SUW, zapory, bazy paliw;
 * lotniska z kodem IATA, mosty na autostradach i drogach ekspresowych.
+
+**Obrysy dużych obiektów.** Obiekty zbierane z obszarów OSM (≥ 2 ha) mają obok punktu **obrys** (`infra.shape`, uproszczony ~10 m):
+* jeziora 567, zbiorniki 729;
+* lotniska 155, porty 48;
+* elektrownie 1 422 (w tym farmy PV i wiatrowe), kopalnie 1 486;
+* szpitale, oczyszczalnie i inne.
+
+Zakłady Seveso (193) dostają przybliżony obrys z najmniejszego terenu przemysłowego OSM (`landuse=industrial`, ≤ 3 km²), który zawiera punkt z wykazu GIOŚ. Panel obiektu oznacza go jako „obrys przybliżony”.
+
+Obrys zmienia trzy rzeczy:
+* **Ekspozycja i ISOK:** liczone z całego obszaru, nie ze środka. Komórki siatki pokryte obrysem trafiają do `infra_area_cell` (jezioro 100 km² leży w wielu komórkach). Strefa zalewowa pochodzi z próbek na siatce wewnątrz obrysu (≤ 200), stąd „obrys w strefie Q 1%: N%”.
+* **Zdarzenie w obrębie obiektu:** karta akcji pokazuje „W obrębie: Port Lotniczy Gdańsk (lotnisko, 2,0 km²)” (`/api/infra/within`, `ST_Intersects` z buforem 30 m).
+* **Mapa:** warstwa **„Duże obiekty (obrysy)”** w presecie „Przegląd” obejmuje:
+  * jeziora i zbiorniki ≥ 1 km², lotniska, porty, bazy paliw, zakłady Seveso;
+  * elektrownie konwencjonalne oraz farmy ≥ 1 km²;
+  * kopalnie ≥ 0,5 km².
+
+  Obiekt rysuje się jako wielokąt od przybliżenia, przy którym ma ≥ 6 px średnicy (`z` liczone na serwerze). Poniżej jest punktem tylko wtedy, gdy ma krytyczność 3. Wody poniżej progu pokazuje sam podkład mapy, a legenda podaje, ile obiektów ukryto. Nazwy dużych obiektów są etykietami bez nakładania (deck.gl `CollisionFilterExtension`). Pełne sektory w panelu warstw też rysują obrysy.
 
 **Integracja z Deltą** (`delta/infra_exposure.py`):
 * Dla każdej komendy PSP i zagrożenia ≥ wysokie liczą się tylko obiekty, na które dane zagrożenie realnie działa: wichura → linie i stacje WN, maszty, szpitale; mróz → energetyka, gaz, woda; powódź → wszystko, ale tylko w strefie zalewowej ISOK Q 1%.
@@ -669,13 +764,14 @@ Długości dróg liczone są po jezdniach, więc droga dwujezdniowa liczy się p
 
 Linie są do podglądu scalane (`ST_LineMerge` ciągłych odcinków o tej samej nazwie, krytyczności i napięciu), a kliknięcie otwiera najbliższy odcinek OSM (`/api/infra/nearest`). W demo statycznym szczegóły są dostępne dla obiektów o krytyczności 3 (bez mostów drogowych) i obiektów z rekomendacji.
 
-**Uruchomienie:** `make infra` (także w `make delta`). API: `/api/infra/meta`, `/points?kind=`, `/lines?kind=`, `/object/{id}`, `/nearest?kind=&lat=&lon=`, `/exposure`.
+**Uruchomienie:** `make infra` (także w `make delta`). Ponowny wyciąg z PBF uruchamia się sam, gdy zmieni się lista filtrowanych tagów (plik `infra.osm.tags`). API: `/api/infra/meta`, `/points?kind=` (z progiem obrysu `z`), `/lines?kind=`, `/areas?kind=&min_km2=` (GeoJSON obrysów), `/within?lat=&lon=`, `/object/{id}`, `/nearest?kind=&lat=&lon=`, `/exposure`.
 
 Ograniczenia:
 * To dane społecznościowe, **nie urzędowy wykaz infrastruktury krytycznej** (wykaz RCB jest niejawny).
 * Kompletność zależy od kategorii. Sieć drogowa, kolejowa, linie WN, szpitale i zapory są prawie pełne. Wały, przepompownie, maszty i rurociągi są niepełne: część jest w OSM nieoznaczona albo celowo nieujawniona.
 * Brak sieci SN/nn, wodociągowej i ciepłowniczej.
 * Krytyczność nie uwzględnia zależności między obiektami (np. szpital zasilany z konkretnej stacji).
+* Obrysy pochodzą z OSM i zależą od jego kompletności: część lotnisk i kopalń to w OSM tylko punkt. Obrys zakładu Seveso to teren przemysłowy, a nie granica zakładu z dokumentacji — jest przybliżony.
 
 ## Źródła danych i licencje
 

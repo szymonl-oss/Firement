@@ -29,6 +29,7 @@ export const GROUPS: Group[] = [
     { id: "effis", label: "FWI EFFIS (Copernicus)", source: "EFFIS" },
   ] },
   { id: "infra", label: "Infrastruktura", layers: [
+    { id: "bigareas", label: "Duże obiekty (obrysy)", hint: "jeziora i zbiorniki ≥ 1 km², lotniska, elektrownie, kopalnie, bazy paliw, porty, zakłady Seveso — cały obszar zamiast punktu; mniejsze od progu czytelności jako punkt", source: "OpenStreetMap (© współtwórcy OSM); zakłady Seveso: GIOŚ + teren z OSM" },
     { id: "hotinfra", label: "Zagrożona infrastruktura", hint: "obiekty krytyczne w komórkach z zagrożeniem ≥ wysokie w 72 h; obwódka = poziom", source: "OSM + silnik Delta" },
   ] },
   { id: "forces", label: "Siły i środki", layers: [
@@ -43,10 +44,11 @@ export const BOUNDS: [string, string][] = [["woj", "województwa"], ["kppsp", "k
 /** Presety warstw: jedno kliknięcie zamiast kilkunastu pól. Granice zostają, filtr zagrożenia ustawia preset. */
 export type Preset = { id: string; label: string; layers: string[]; hazard: string; hint: string };
 export const PRESETS: Preset[] = [
-  { id: "przeglad", label: "Przegląd", hazard: "all", layers: ["hz", "recs", "warn", "hotinfra"], hint: "zagrożenia, zadania, ostrzeżenia, zagrożone obiekty" },
+  { id: "przeglad", label: "Przegląd", hazard: "all", layers: ["hz", "recs", "warn", "bigareas", "hotinfra"], hint: "zagrożenia, zadania, ostrzeżenia, duże obiekty, zagrożone obiekty" },
   { id: "powodz", label: "Powódź", hazard: "flood", layers: ["hz", "recs", "warn", "hydro", "radar24", "observed", "isok"], hint: "wodowskazy, opad obserwowany, zalew z satelity, strefy ISOK" },
   { id: "wichura", label: "Wichura i burze", hazard: "wind", layers: ["hz", "recs", "warn", "radar", "hotinfra"], hint: "burze z radaru, ostrzeżenia" },
   { id: "pozary", label: "Pożary", hazard: "wildfire", layers: ["hz", "recs", "risk", "incidents", "hotspots"], hint: "ryzyko z modelu, incydenty, wykrycia satelitarne" },
+  { id: "akcje", label: "Akcje i siły", hazard: "all", layers: ["hz", "recs", "warn", "psp", "osp", "hotinfra", "bigareas"], hint: "akcje na żywo, jednostki PSP i OSP, zagrożenia i zagrożone obiekty — widok dyżurnego komendy" },
   { id: "sily", label: "Siły", hazard: "all", layers: ["hz", "recs", "psp", "osp", "water_pts"], hint: "jednostki PSP i OSP, punkty wody" },
 ];
 
@@ -59,10 +61,11 @@ export function presetOf(on: Set<string>, hazard: string): string | null {
   return PRESETS.find((p) => p.hazard === hazard && [...p.layers].sort().join(",") === core)?.id ?? null;
 }
 
-const KEY = "pozoga.layers.mapa2";   // nowy klucz: stare zapisane zestawy (sprzed presetów) nie wracają
-export function loadLayers(): Set<string> {
+const KEY = "pozoga.layers.mapa3";   // nowy klucz: zestaw domyślny z obrysami dużych obiektów
+/** Zapamiętany zestaw warstw; bez zapisu — zestaw presetu profilu widoku (profile.ts). */
+export function loadLayers(def: string[] = DEFAULT_LAYERS): Set<string> {
   try { const v = localStorage.getItem(KEY); if (v) return new Set(JSON.parse(v)); } catch { /* */ }
-  return new Set(DEFAULT_LAYERS);
+  return new Set(def);
 }
 export function saveLayers(on: Set<string>) {
   try { localStorage.setItem(KEY, JSON.stringify([...on])); } catch { /* */ }

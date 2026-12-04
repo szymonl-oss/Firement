@@ -3,6 +3,17 @@ import type { Detail } from "./store";
 
 /** Karta operacyjna obiektu przy zdarzeniu (≤ 75 m): to, czego KDR szuka w pierwszych minutach — zagrożenia, woda,
  *  dojazd, wyłączniki, telefony dyżurne. Kartę „do weryfikacji” pokazujemy z zastrzeżeniem; nie steruje dysponowaniem. */
+/** Zdarzenie w obrębie dużego obiektu z OSM (obrys: lotnisko, kopalnia, jezioro, zakład Seveso) — kontekst, nie karta. */
+export function WithinLine({ d }: { d: Detail }) {
+  if (!d.within?.length) return null;
+  return (
+    <p className="small inc-within">W obrębie: {d.within.map((w, i) => (
+      <span key={w.id}>{i ? " · " : ""}<a href={`#/mapa/pl?obj=${encodeURIComponent(w.id)}`}><b>{w.name || w.label}</b></a>
+        <span className="muted"> ({w.label.toLowerCase()}{w.area_km2 != null ? `, ${String(w.area_km2).replace(".", ",")} km²` : ""}{w.ss ? ", obrys przybliżony" : ""})</span></span>))}
+    </p>
+  );
+}
+
 export function ObjectSection({ d }: { d: Detail }) {
   const o = d.object;
   if (!o) return null;

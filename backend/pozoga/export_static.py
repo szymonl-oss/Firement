@@ -423,6 +423,35 @@ def run_infra(out: Path = OUT_DEFAULT) -> None:
     log.info("GOTOWE (infrastruktura): %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
 
 
+def export_teraz(ex: "Exporter") -> None:
+    """Porządek informacji (etap Q): obrysy dużych obiektów (`/api/infra/areas`) i punkty z progiem obrysu `z`
+    dla rodzajów z obrysami; lista „Teraz” dla kraju, województw i komend PSP; stan źródeł."""
+    meta = ex.save("/api/infra/meta")      # rodzaj „kopalnia” i liczby obrysów
+    if meta:
+        for k in meta["kinds"]:
+            if k.get("shapes") and k["geom"] != "line":
+                ex.save(f"/api/infra/areas?kind={k['id']}")
+                ex.save(f"/api/infra/points?kind={k['id']}")      # nadpisuje punkty: dochodzi `z`
+    ex.save("/api/sources/status")
+    from .api import area as A
+    H = A.hierarchy()
+    ids = ["pl"] + sorted(u for u, x in H["units"].items() if x["level"] == "woj") \
+        + sorted(u for u, x in H["units"].items() if x["level"] == "kppsp" and u in H["parent"])
+    for aid in ids:
+        try:
+            ex.save(f"/api/attention?area={aid}")
+        except Exception as e:  # noqa: BLE001
+            log.warning("Teraz %s: %s", aid, e)
+    log.info("Teraz i obrysy: %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+
+def run_teraz(out: Path = OUT_DEFAULT) -> None:
+    """Tylko porządek informacji i obrysy: python -m pozoga.export_static teraz"""
+    for f in list((out / "infra").glob("areas__*.json")) + list(out.glob("attention__*.json")):
+        f.unlink()
+    export_teraz(Exporter(out))
+
+
 def run_delta(out: Path = OUT_DEFAULT) -> None:
     """Tylko część Delta (bez pełnego eksportu): python -m pozoga.export_static delta"""
     for d in (out / "delta", out / "team"):
@@ -530,6 +559,7 @@ def run(out: Path = OUT_DEFAULT) -> None:
     if dmeta:
         export_areas(ex, dmeta)
         export_forecast(ex)
+        export_teraz(ex)
     log.info("GOTOWE: %d plików, %.1f MB w %s", ex.n, ex.bytes / 1e6, out)
 
 
@@ -552,6 +582,8 @@ if __name__ == "__main__":
         except Exception as e:  # noqa: BLE001
             log.warning("eksport Służby: %s", e)
         live_record.run(o)
+    elif args[:1] == ["teraz"]:
+        run_teraz(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["sluzba"]:
         run_sluzba(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:

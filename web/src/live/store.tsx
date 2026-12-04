@@ -46,7 +46,8 @@ export type Report = { incident_id: number; status: "szkic" | "zatwierdzona"; va
 export type ReportSource = { get(id: number): Promise<Report>; save(id: number, fields: Record<string, any>): Promise<Report>;
   approve(id: number): Promise<Report>; csv?(id: number): string };
 export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[]; ewid?: Ewid; wym?: Wym;
-  cas?: { items: Casualty[]; stats: CasStats }; actions?: Actions; object?: IncObject };
+  cas?: { items: Casualty[]; stats: CasStats }; actions?: Actions; object?: IncObject;
+  within?: { id: string; kind: string; label: string; name?: string | null; crit: number; area_km2?: number | null; ss?: string | null }[] };
 /** Karta operacyjna obiektu najbliższa zdarzeniu (do 75 m) — widok Służba → Obiekty. */
 export type IncObject = { id: number; name: string; address: string | null; object_code: string | null; object_label: string | null;
   floors: number | null; height_m: number | null; persons: number | null; zl: string | null; access: string | null; hydrants: string | null;

@@ -57,6 +57,13 @@ def load() -> tuple[pd.DataFrame, pd.DataFrame]:
     try:
         pts = db.query_df("""SELECT id, kind, sector, name, crit, lat, lon, h3, isok FROM infra
                              WHERE crit >= 2 AND kind <> ALL(%s)""", (line_kinds,))
+        try:    # obrysy: obiekt w każdej pokrytej komórce (duplikaty usuwane po zawężeniu do komórek strefy)
+            ac = db.query_df("SELECT id, h3 FROM infra_area_cell")
+        except Exception:  # noqa: BLE001 — baza sprzed obrysów
+            ac = pd.DataFrame()
+        if len(ac):
+            extra = pts.drop(columns="h3").merge(ac, on="id")
+            pts = pd.concat([pts, extra[pts.columns]]).drop_duplicates(["id", "h3"])
         lines = db.query_df("""SELECT c.h3, i.kind, i.sector, sum(c.km) km, sum(c.km_q1) km_q1 FROM infra_line_cell c
                                JOIN infra i USING (id) GROUP BY 1, 2, 3""")
     except Exception:  # noqa: BLE001 — brak tabel infra (przed `make infra`)
@@ -86,6 +93,7 @@ def recommendations(hz: pd.DataFrame, d0: date, names: dict, ex: pd.DataFrame,
             p = p[p.kind.isin(rel)]
         if hazard == "flood":
             p = p[p.isok >= 2]                      # w strefie zalewowej Q 1% (lub Q 10%)
+        p = p.drop_duplicates("id")
         ln = lines[lines.h3.isin(cells) & lines.kind.isin(RELEVANT_LINES[hazard])] if len(lines) else lines
         km = (ln.groupby("kind").km_q1.sum() if hazard == "flood" else ln.groupby("kind").km.sum()) if len(ln) else pd.Series(dtype=float)
         km = km[km >= 0.5].round(1)

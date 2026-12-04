@@ -12,16 +12,17 @@ import { SECTOR_COLOR } from "./Infra";
 import { WarnCard, VulnerableCard, MiniMap } from "./PulpitCards";
 import { useLive } from "./live/store";
 import { ExerciseStart } from "./live/player";
+import { TerazCard } from "./Teraz";
 
 /** Pulpit obszaru — strona startowa na każdym szczeblu (kraj, województwo, komenda PSP, gmina):
  *  co się dzieje, co nadchodzi, co zrobić, co jest zagrożone, jakie są siły; podjednostki do przejścia niżej. */
 
 /** Kolejność kart wg szczebla: wiersz = kolumny, kolumna = karty z góry na dół. */
 const LAYOUT: Record<string, string[][][]> = {
-  pl: [[["map"], ["children"]], [["warn", "nowcast"], ["forces"]], [["infra"], ["fires"]]],
-  woj: [[["map"], ["children"]], [["warn", "nowcast"], ["forces"]], [["infra"], ["fires"]]],
-  kppsp: [[["warn", "nowcast"], ["forces"]], [["infra", "vulnerable"], ["map", "fires"]], [["children"]]],
-  gmi: [[["warn", "nowcast"], ["forces"]], [["vulnerable"], ["map", "fires"]], [["links"]]],
+  pl: [[["map"], ["children"]], [["todo", "warn", "nowcast"], ["forces"]], [["infra"], ["fires"]]],
+  woj: [[["map"], ["children"]], [["todo", "warn", "nowcast"], ["forces"]], [["infra"], ["fires"]]],
+  kppsp: [[["todo", "warn", "nowcast"], ["forces"]], [["infra", "vulnerable"], ["map", "fires"]], [["children"]]],
+  gmi: [[["todo", "warn", "nowcast"], ["forces"]], [["vulnerable"], ["map", "fires"]], [["links"]]],
 };
 
 const HZ_NOUN: Record<string, string> = { wind: "wichury i burze", heat: "upał", cold: "mróz i śnieg", wildfire: "zagrożenie pożarowe" };
@@ -201,7 +202,7 @@ export default function Pulpit() {
 
           <div className="trio">
             <Changes d={d} kids={kids} />
-            {card("todo")}
+            <TerazCard />
             <TeamCard areaId={areaId} live={live} />
           </div>
 

@@ -9,7 +9,7 @@ import { WymSection } from "./Wym";
 import { CasSection } from "./Casualties";
 import { ReportSection } from "./Report";
 import { ActionsSection } from "./Actions";
-import { ObjectSection } from "./ObjectCard";
+import { ObjectSection, WithinLine } from "./ObjectCard";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -63,6 +63,7 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
         <ReportDraft id={id} />
       </div>
       {extra?.(d)}
+      <WithinLine d={d} />
       <ObjectSection d={d} />
       <EwidSection d={d} act={act} busy={busy} closed={closed} />
       <WymSection d={d} act={act} busy={busy} closed={closed} />

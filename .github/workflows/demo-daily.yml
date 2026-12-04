@@ -76,6 +76,8 @@ jobs:
           python -m pozoga.export_static delta
           python -m pozoga.export_static forecast
           python -m pozoga.export_static areas
+          # porządek informacji: lista „Teraz”, stan źródeł, obrysy dużych obiektów
+          python -m pozoga.export_static teraz
           # ćwiczenie na żywo z AI (nagranie przez backend, dostawca offline) — błąd nie wstrzymuje wydania
           python -m pozoga.export_static live || echo "::warning::nagranie ćwiczenia na żywo nie powiodło się"
       - name: Walidacja przed publikacją

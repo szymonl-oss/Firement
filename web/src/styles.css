@@ -1285,3 +1285,46 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .inc-object dt { color: var(--text-secondary); }
 .inc-object dd { margin: 0; white-space: pre-wrap; }
 @media (max-width: 760px) { .sl-unit { grid-template-columns: 1fr; } }
+
+/* Q1: karta „Teraz” — pasma ważności z powodem przy każdej pozycji */
+.now .now-band { font-size: 12.5px; margin: 12px 0 4px; display: flex; align-items: center; gap: 6px; text-transform: none; }
+.now .now-band::before { content: ""; width: 10px; height: 10px; border-radius: 2px; background: var(--lv1); }
+.now .now-band.b1::before { background: var(--lv4); }
+.now .now-band.b2::before { background: var(--lv2); }
+.now-list { list-style: none; margin: 0; padding: 0; }
+.now-item { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+.now-item:first-child { border-top: 0; }
+.now-item.t1 { border-left: 3px solid var(--lv4); padding-left: 6px; }
+.now-ic { flex: 0 0 18px; color: var(--ink-2, inherit); padding-top: 1px; }
+.now-ic .ai-tag { font-size: 9px; padding: 0 3px; }
+.now-body { min-width: 0; flex: 1; }
+.now-title { text-align: left; font-weight: 600; padding: 0; }
+.now-title:disabled { color: inherit; cursor: default; text-decoration: none; }
+.now-why, .now-src { line-height: 1.35; overflow-wrap: anywhere; }
+.now-k { font-weight: 600; }
+.lvl-word.l2 { color: var(--lv2-ink); } .lvl-word.l3 { color: var(--lv3-ink); } .lvl-word.l4 { color: var(--lv4-ink); font-weight: 600; }
+.now-prof { background: var(--lv2-soft); padding: 4px 8px; border-radius: 6px; }
+.now-foot { margin-top: 10px; }
+.modal.sources { width: min(780px, 94vw); padding: 6px 20px 16px; }
+.modal.sources .tbl { width: 100%; border-collapse: collapse; }
+.modal.sources .tbl th, .modal.sources .tbl td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.src-st { padding: 1px 6px; border-radius: 8px; font-weight: 600; }
+.src-st.ok { background: rgba(60,160,90,.15); } .src-st.late { background: var(--lv2-soft); color: var(--lv2-ink); }
+.src-st.stale { background: var(--lv4-soft); color: var(--lv4-ink); } .src-st.none { background: var(--lv0); }
+.bell-badge.t1 { left: -6px; right: auto; background: var(--lv4); color: #fff; }
+.icon-btn { background: none; border: 0; padding: 4px; cursor: pointer; color: inherit; }
+
+/* Q3: legenda „Co widzisz” — stała, zwijana */
+.map-legend { position: absolute; right: 10px; bottom: 34px; z-index: 5; width: min(330px, 60%); background: var(--surface-1); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,.12); max-height: 46%; display: flex; flex-direction: column; }
+.map-legend .legend-head { display: flex; gap: 4px; align-items: baseline; width: 100%; text-align: left; background: none; border: 0; padding: 6px 10px; cursor: pointer; color: inherit; font: inherit; }
+.map-legend .legend-head > span:last-child { margin-left: auto; }
+.map-legend .legend-body { overflow: auto; padding: 0 10px 8px; }
+.map-legend ul { list-style: none; margin: 0; padding: 0; }
+.map-legend li { padding: 4px 0; border-top: 1px solid var(--line); line-height: 1.35; }
+.map-legend li.stale .lg-name { opacity: .6; }
+.map-legend .lg-name { font-weight: 600; }
+.map-legend .lg-hidden { color: var(--lv2-ink); }
+.map-legend .legend-mode { background: var(--lv2-soft); padding: 3px 6px; border-radius: 5px; margin: 0 0 4px; }
+.map-legend .lg-mask { display: block; margin-top: 6px; }
+@media (max-width: 760px) { .map-legend { width: calc(100% - 20px); max-height: 38%; } }

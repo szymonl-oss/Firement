@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { STATIC, get, post } from "./api";
 import { ModeSelect } from "./ui";
+import { ProfileSelect } from "./Teraz";
 import { setTheme, useTheme } from "./theme";
 import { Chevron, Moon, Sun } from "./icons";
 
@@ -106,6 +107,7 @@ export function UserChip({ onJournal }: { onJournal: () => void }) {
             {user && !STATIC && <span className="muted small">Obszar konta: {user.area_id === "pl" ? "cały kraj" : user.area_id}</span>}
           </div>
           <ModeSelect />
+          <ProfileSelect />
           <div className="menu-row">
             <span className="menu-label">Motyw</span>
             <div className="seg" role="group" aria-label="Motyw">

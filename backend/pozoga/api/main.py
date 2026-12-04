@@ -437,11 +437,13 @@ from .live import router as live_router  # noqa: E402
 from .calls import router as calls_router  # noqa: E402
 from .ai import router as ai_router  # noqa: E402
 from .sluzba import router as sluzba_router  # noqa: E402
+from .attention import router as attention_router  # noqa: E402
 
 app.middleware("http")(auth_middleware)
 app.include_router(auth_router)
 app.include_router(ops_router)
 app.include_router(area_router)
+app.include_router(attention_router)
 app.include_router(delta_router)
 app.include_router(infra_router)
 app.include_router(team_router)

@@ -3,6 +3,8 @@ import { STATIC, get, post } from "./api";
 import { useAuth } from "./auth";
 import { cleanName } from "./ui";
 import { Arrow, Check, Comment, Diamond, Swap, Truck } from "./icons";
+import { useTier1Count } from "./Teraz";
+import { useApp } from "./context";
 
 /** Praca zespołowa: strumień zdarzeń (SSE /api/team/stream), skrzynka (dzwonek), toasty na żywo,
  *  wątek zadania (wykonawca + komentarze z @wzmiankami). W demo — przykładowe zdarzenia kont demo, bez strumienia. */
@@ -96,6 +98,8 @@ export function TeamProvider({ children }: { children: React.ReactNode }) {
 /** Dzwonek w nagłówku: liczba nieprzeczytanych, „moje zadania”, ostatnie zdarzenia z obszaru konta. */
 export function Bell({ onOpen }: { onOpen: (e: { area?: string | null; rec?: string | null }) => void }) {
   const { live, connected, inbox, markSeen } = useTeam();
+  const t1 = useTier1Count();
+  const { go } = useApp();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"mine" | "ev">("ev");
   const ref = useRef<HTMLDivElement>(null);
@@ -110,12 +114,15 @@ export function Bell({ onOpen }: { onOpen: (e: { area?: string | null; rec?: str
     : live ? `Zdarzenia zespołu${connected ? " · połączono na żywo" : " · łączenie…"}` : "Zdarzenia (instancja bez kont)";
   return (
     <div className="bell" ref={ref}>
-      <button className={`bell-btn ${connected ? "on" : ""}`} onClick={toggle} title={title} aria-label={`Powiadomienia: ${inbox.unread} nieprzeczytanych`} aria-expanded={open}>
+      <button className={`bell-btn ${connected ? "on" : ""}`} onClick={toggle} title={title} aria-label={`Powiadomienia: ${inbox.unread} nieprzeczytanych; działaj teraz: ${t1}`} aria-expanded={open}>
         <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden><path d="M12 3a6 6 0 0 0-6 6v3.5L4.5 16h15L18 12.5V9a6 6 0 0 0-6-6zm-2 15a2 2 0 0 0 4 0" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></svg>
+        {t1 > 0 && <span className="bell-badge t1" title={`Działaj teraz: ${t1}`}>{t1 > 9 ? "9+" : t1}</span>}
         {inbox.unread > 0 && <span className="bell-badge">{inbox.unread > 99 ? "99+" : inbox.unread}</span>}
       </button>
       {open && (
         <div className="bell-pop card">
+          {t1 > 0 && <p className="small"><b>Działaj teraz: {t1}</b> — lista z powodami na Pulpicie.{" "}
+            <button className="link" onClick={() => { setOpen(false); go("pulpit"); }}>Otwórz Pulpit →</button></p>}
           <div className="seg">
             <button className={tab === "ev" ? "on" : ""} onClick={() => setTab("ev")}>Zdarzenia</button>
             <button className={tab === "mine" ? "on" : ""} onClick={() => setTab("mine")}>Moje zadania ({inbox.mine.length})</button>

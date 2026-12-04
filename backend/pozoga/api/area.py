@@ -177,17 +177,32 @@ def _hazard_cells(scenario: str, d0: date, cells: list[str] | None) -> list[dict
         FROM hazard_cell WHERE scenario = %s AND date >= %s AND level >= 2 {f} GROUP BY 1, 2""", [scenario, d0] + p)
 
 
+# komórki obiektu: obrys (wszystkie pokryte komórki r6) albo komórka punktu
+_CELLS_AREA = """SELECT id, h3 FROM infra_area_cell UNION ALL
+                 SELECT id, h3 FROM infra x WHERE length_km IS NULL AND NOT EXISTS (SELECT 1 FROM infra_area_cell a WHERE a.id = x.id)"""
+_CELLS_POINT = "SELECT id, h3 FROM infra WHERE length_km IS NULL"
+
+
+def _cells_sql() -> str:
+    try:
+        return _cached("infra:area_cell", 600, lambda: _CELLS_AREA if db.query_rows(
+            "SELECT 1 FROM pg_tables WHERE tablename = 'infra_area_cell'") else _CELLS_POINT)
+    except Exception:  # noqa: BLE001
+        return _CELLS_POINT
+
+
 def _infra_hot(scenario: str, d0: date, cells: list[str] | None) -> list[dict]:
     """Obiekty (krytyczność ≥ 2) w komórkach z zagrożeniem ≥ wysokie, na które to zagrożenie działa
     (te same reguły co rekomendacja „ochrona infrastruktury”); jeden wiersz na obiekt — najgroźniejsze zagrożenie."""
     from ..ingest.infra import KINDS
     f, p = ("AND h3 = ANY(%s)", [cells]) if cells is not None else ("", [])
+    _CELLS = _cells_sql()
     try:
         rows = db.query_rows(f"""
             WITH hot AS (SELECT h3, hazard, max(level) lv, min(date) d FROM hazard_cell
                          WHERE scenario = %s AND date >= %s AND level >= 3 {f} GROUP BY 1, 2)
             SELECT i.id, i.kind, i.sector, i.name, i.crit, i.lat, i.lon, i.isok, i.h3, hot.hazard, hot.lv level, hot.d date
-            FROM infra i JOIN hot USING (h3)
+            FROM infra i JOIN ({_CELLS}) ic ON ic.id = i.id JOIN hot ON hot.h3 = ic.h3
             WHERE i.crit >= 2 AND i.length_km IS NULL AND (hot.hazard <> 'flood' OR i.isok >= 2)
             ORDER BY hot.lv DESC, i.crit DESC, i.isok DESC""", [scenario, d0] + p)
     except Exception:  # noqa: BLE001 — brak tabeli infra

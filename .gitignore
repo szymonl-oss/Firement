@@ -24,3 +24,7 @@ web/public/data/objects/
 web/public/data/objects__*.json
 web/public/data/readiness/
 web/public/data/sluzba/
+# porządek informacji (lista „Teraz”, stan źródeł, obrysy) — z potoku demo-daily (export_static teraz)
+web/public/data/attention__*.json
+web/public/data/sources/
+web/public/data/infra/areas__*.json

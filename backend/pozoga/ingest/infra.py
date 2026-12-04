@@ -78,17 +78,23 @@ KINDS: dict[str, tuple[str, str, str, int]] = {
     "przedszkole": ("Przedszkole", "obiekty wrażliwe", "point", 1),
     "maszt_telekom": ("Maszt / wieża telekomunikacyjna", "łączność", "point", 1),
     "wezel_telekom": ("Węzeł telekomunikacyjny / centrum danych", "łączność", "point", 2),
+    "kopalnia": ("Kopalnia / odkrywka / szyb", "górnictwo", "point", 2),
     # spoza OSM: wykazy GIOŚ (ingest/seveso.py)
     "seveso_zdr": ("Zakład dużego ryzyka (ZDR, Seveso)", "zakłady Seveso", "point", 3),
     "seveso_zzr": ("Zakład zwiększonego ryzyka (ZZR, Seveso)", "zakłady Seveso", "point", 2),
 }
 SECTORS = ["energetyka", "paliwa i gaz", "woda", "drogi", "kolej", "lotniska i porty", "ratownictwo i zdrowie",
-           "obiekty wrażliwe", "łączność", "zakłady Seveso"]
-MIN_AREA = {"zbiornik": 0.05, "jezioro": 1.0}      # km²
+           "obiekty wrażliwe", "łączność", "górnictwo", "zakłady Seveso"]
+MIN_AREA = {"zbiornik": 0.05, "jezioro": 1.0, "kopalnia": 0.05}      # km²
+# obrys obszaru zostaje (kolumna `shape`) dla obiektów od tej powierzchni; mniejsze — tylko punkt
+SHAPE_MIN_KM2 = 0.02
+SHAPE_SIMPLIFY = 0.0001             # ~10 m
+INDUSTRIAL_MAX_KM2 = 3.0            # tereny przemysłowe z OSM do obrysów zakładów Seveso (najmniejszy zawierający)
 ATTRS = ("operator", "voltage", "plant:source", "plant:output:electricity", "generator:output:electricity", "capacity",
          "beds", "emergency", "electrified", "usage", "substance", "iata", "icao", "height", "maxspeed", "lanes",
          "highway", "railway", "bridge", "tunnel", "layer", "water", "dam:height", "website", "healthcare:speciality",
-         "substation", "frequency", "cables", "circuits", "railway:traffic_mode", "gauge", "service")
+         "substation", "frequency", "cables", "circuits", "railway:traffic_mode", "gauge", "service", "resource",
+         "aerodrome:type", "aeroway")
 
 # filtr wyciągu: (klucz, wartość) — wartości OR
 FILTER_TAGS = [
@@ -103,6 +109,8 @@ FILTER_TAGS = [
     *[("railway", v) for v in ("rail", "station", "halt")], ("aeroway", "aerodrome"),
     ("emergency", "ambulance_station"), *[("social_facility", v) for v in ("nursing_home", "assisted_living")],
     ("telecom", "exchange"), ("telecom", "data_center"), ("building", "data_center"),
+    ("landuse", "quarry"), ("industrial", "mine"), ("man_made", "mineshaft"), ("man_made", "adit"),
+    ("landuse", "industrial"),
 ]
 _NUM = re.compile(r"\d+(?:\.\d+)?")
 
@@ -203,6 +211,12 @@ def classify(t: dict, g: str) -> list[str]:
             out.append("maszt_telekom")
         if get("telecom") in ("exchange", "data_center") or get("building") == "data_center":
             out.append("wezel_telekom")
+    # górnictwo: odkrywki i kopalnie (obszary), szyby i sztolnie (punkty); bez nieczynnych
+    if not (get("disused") == "yes" or get("abandoned") == "yes" or get("historic")):
+        if g == "area" and (get("landuse") == "quarry" or get("industrial") == "mine"):
+            out.append("kopalnia")
+        elif g == "node" and (mm in ("mineshaft", "adit") or get("industrial") == "mine"):
+            out.append("kopalnia")
     return list(dict.fromkeys(out))
 
 
@@ -224,6 +238,8 @@ def crit(kind: str, t: dict) -> int:
     if kind == "lotnisko" and (t.get("iata") or t.get("aerodrome:type") == "international"):
         c = 3
     if kind == "most_drogowy" and t.get("highway") in ("motorway", "trunk"):
+        c = 3
+    if kind == "kopalnia" and (t.get("industrial") == "mine" or t.get("resource") in ("coal", "lignite", "copper", "salt")):
         c = 3
     return c
 
@@ -252,7 +268,9 @@ def sample_line(coords: np.ndarray, step_km: float = SAMPLE_KM) -> np.ndarray:
 
 # ------------------------------------------------------------------ etap 1: wyciąg
 def extract(src: Path = PBF, dst: Path = EXTRACT) -> Path:
-    if dst.exists() and dst.stat().st_mtime > src.stat().st_mtime:
+    tags = dst.with_suffix(".tags")
+    sig = json.dumps(FILTER_TAGS)
+    if dst.exists() and dst.stat().st_mtime > src.stat().st_mtime and tags.exists() and tags.read_text() == sig:
         return dst
     log.info("Wyciąg infrastruktury z %s …", src.name)
     flt = osmium.filter.TagFilter(*FILTER_TAGS)
@@ -261,6 +279,7 @@ def extract(src: Path = PBF, dst: Path = EXTRACT) -> Path:
         for o in osmium.FileProcessor(str(src)).with_filter(flt):
             w.add(o)
             n += 1
+    tags.write_text(sig)
     log.info("Wyciąg: %d obiektów, %.0f MB", n, dst.stat().st_size / 1e6)
     return dst
 
@@ -271,8 +290,10 @@ def _attrs(t: dict) -> dict:
 
 
 def read(path: Path = EXTRACT) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
-    """Zwraca (obiekty, geometrie linii {id: (n,2) lon/lat})."""
+    """Zwraca (obiekty, geometrie linii {id: (n,2) lon/lat}). Obiekty z obszarów ≥ SHAPE_MIN_KM2 mają `shape`
+    (shapely, uproszczony); tereny przemysłowe do obrysów Seveso — w `read.industrial` (lista (id, shapely))."""
     rows, lines = [], {}
+    industrial: list[tuple[str, object]] = []
     wkbf = osmium.geom.WKBFactory()
     for o in osmium.FileProcessor(str(path)).with_locations().with_areas():
         if o.is_relation():
@@ -310,6 +331,15 @@ def read(path: Path = EXTRACT) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
                                  "length_km": length, "t": t})
         elif o.is_area():
             kinds = [k for k in classify(t, "area") if KINDS[k][2] == "point"]
+            if not kinds and t.get("landuse") == "industrial":
+                try:
+                    g = wkb.loads(wkbf.create_multipolygon(o), hex=True)
+                except Exception:  # noqa: BLE001
+                    continue
+                if g.area * 111.32 ** 2 * math.cos(math.radians(g.centroid.y)) <= INDUSTRIAL_MAX_KM2:
+                    industrial.append((f"{'w' if o.from_way() else 'r'}{o.orig_id()}",
+                                       g.simplify(SHAPE_SIMPLIFY, preserve_topology=True)))
+                continue
             if not kinds:
                 continue
             try:
@@ -319,18 +349,34 @@ def read(path: Path = EXTRACT) -> tuple[pd.DataFrame, dict[str, np.ndarray]]:
             p = g.representative_point()
             area = g.area * 111.32 ** 2 * math.cos(math.radians(p.y))
             oid = f"{'w' if o.from_way() else 'r'}{o.orig_id()}"
+            shape = g.simplify(SHAPE_SIMPLIFY, preserve_topology=True) if area >= SHAPE_MIN_KM2 else None
             for k in kinds:
                 if area < MIN_AREA.get(k, 0):
                     continue
                 rows.append({"id": f"{oid}:{k}", "osm": f"{'way' if o.from_way() else 'relation'}/{o.orig_id()}",
-                             "kind": k, "lat": p.y, "lon": p.x, "area_km2": area, "t": t})
+                             "kind": k, "lat": p.y, "lon": p.x, "area_km2": area, "t": t, "shape": shape})
     df = pd.DataFrame(rows)
-    log.info("Odczytano %d obiektów, %d linii", len(df), len(lines))
+    read.industrial = industrial
+    log.info("Odczytano %d obiektów (%d z obrysem), %d linii, %d terenów przemysłowych", len(df),
+             int(df["shape"].notna().sum()) if "shape" in df else 0, len(lines), len(industrial))
     return df, lines
 
 
 def dedupe(df: pd.DataFrame) -> pd.DataFrame:
-    """Ten sam obiekt jako węzeł i obszar (np. szpital): zostaje obszar, jeśli węzeł leży ≤ 150 m od niego."""
+    """Ten sam obiekt jako węzeł i obszar (np. szpital): zostaje obszar, jeśli węzeł leży ≤ 150 m od niego
+    albo wewnątrz jego obrysu (szyby na terenie kopalni, wieża kontroli na lotnisku)."""
+    from shapely import STRtree, points as _points
+    if "shape" in df:
+        drop_in = []
+        for k, g in df[df.kind.map(lambda k: KINDS[k][2] == "point")].groupby("kind"):
+            shp = g[g["shape"].notna()]
+            nodes = g[g.osm.str.startswith("node/")]
+            if shp.empty or nodes.empty:
+                continue
+            tree = STRtree(list(shp["shape"]))
+            pi, _ = tree.query(_points(nodes.lon.to_numpy(), nodes.lat.to_numpy()), predicate="within")
+            drop_in += list(nodes.index[np.unique(pi)])
+        df = df.drop(index=drop_in)
     pts = df[df.kind.map(lambda k: KINDS[k][2] == "point")]
     drop = []
     for k, g in pts.groupby("kind"):
@@ -358,7 +404,55 @@ CREATE INDEX IF NOT EXISTS infra_h3 ON infra (h3);
 CREATE INDEX IF NOT EXISTS infra_geom ON infra USING gist (geom);
 CREATE TABLE IF NOT EXISTS infra_line_cell (id text, h3 text, km real, km_q1 real, PRIMARY KEY (id, h3));
 CREATE INDEX IF NOT EXISTS infra_line_cell_h3 ON infra_line_cell (h3);
+ALTER TABLE infra ADD COLUMN IF NOT EXISTS shape geometry(MultiPolygon, 4326);
+ALTER TABLE infra ADD COLUMN IF NOT EXISTS q1_frac real;
+CREATE INDEX IF NOT EXISTS infra_shape ON infra USING gist (shape);
+-- komórki r6 pokryte obrysem (ekspozycja dużych obiektów: jezioro, lotnisko, kopalnia leżą w wielu komórkach)
+CREATE TABLE IF NOT EXISTS infra_area_cell (id text, h3 text, PRIMARY KEY (id, h3));
+CREATE INDEX IF NOT EXISTS infra_area_cell_h3 ON infra_area_cell (h3);
+-- tereny przemysłowe z OSM (≤ 3 km²) — obrysy zakładów Seveso
+CREATE TABLE IF NOT EXISTS osm_industrial (id text PRIMARY KEY, geom geometry(MultiPolygon, 4326));
+CREATE INDEX IF NOT EXISTS osm_industrial_geom ON osm_industrial USING gist (geom);
 """
+
+
+ISOK_SAMPLES = 200
+
+
+def shape_samples(g, n: int = ISOK_SAMPLES) -> np.ndarray:
+    """Punkty (lon, lat) na regularnej siatce wewnątrz obrysu, najwyżej ~n; co najmniej punkt reprezentatywny."""
+    from shapely import contains_xy
+    x0, y0, x1, y1 = g.bounds
+    k = max(2, int(math.sqrt(n * (x1 - x0) * (y1 - y0) / max(g.area, 1e-12))))
+    xs, ys = np.meshgrid(np.linspace(x0, x1, k + 2)[1:-1], np.linspace(y0, y1, k + 2)[1:-1])
+    xs, ys = xs.ravel(), ys.ravel()
+    m = contains_xy(g, xs, ys)
+    pts = np.column_stack([xs[m], ys[m]])[:n]
+    if not len(pts):
+        p = g.representative_point()
+        pts = np.array([[p.x, p.y]])
+    return pts
+
+
+def shape_cells(g, res: int = H3_GRID) -> list[str]:
+    """Komórki H3 pokryte obrysem (środek komórki w obrysie) + komórka punktu reprezentatywnego."""
+    p = g.representative_point()
+    out = {h3.latlng_to_cell(p.y, p.x, res)}
+    try:
+        out |= set(h3.geo_to_cells(g.__geo_interface__, res))
+    except Exception:  # noqa: BLE001 — nietypowe wielokąty
+        pass
+    return sorted(out)
+
+
+def _mwkt(g) -> str | None:
+    from shapely import wkt as _w
+    from shapely.geometry import MultiPolygon, Polygon
+    if g is None or (isinstance(g, float) and math.isnan(g)) or g.is_empty:
+        return None
+    if isinstance(g, Polygon):
+        g = MultiPolygon([g])
+    return _w.dumps(g, rounding_precision=5)
 
 
 def _isok_classes(lat: np.ndarray, lon: np.ndarray) -> np.ndarray:
@@ -425,12 +519,39 @@ def update() -> dict:
         return f"POINT({r.lon:.6f} {r.lat:.6f})"
     df["wkt"] = [wkt(r) for r in df.itertuples()]
 
-    db.execute("TRUNCATE infra; TRUNCATE infra_line_cell")
+    # obrysy: ISOK z próbek wewnątrz (klasa max, udział w Q 1%), komórki r6 pokryte obrysem
+    shapes = df[df["shape"].notna()] if "shape" in df else df.iloc[:0]
+    df["shape_wkt"] = [_mwkt(g) for g in df["shape"]] if "shape" in df else None
+    df["q1_frac"] = np.nan
+    if len(shapes):
+        sid, smp = [], []
+        for r in shapes.itertuples():
+            s_ = shape_samples(r.shape)
+            sid += [r.id] * len(s_)
+            smp.append(s_)
+        sp = np.vstack(smp)
+        ps = pd.DataFrame({"id": sid, "cls": _isok_classes(sp[:, 1], sp[:, 0])})
+        ag = ps.groupby("id").agg(mx=("cls", "max"), q1=("cls", lambda c: float((c >= 2).mean())))
+        df = df.set_index("id")
+        df.loc[ag.index, "isok"] = np.maximum(df.loc[ag.index, "isok"].to_numpy(), ag.mx.to_numpy())
+        df.loc[ag.index, "q1_frac"] = ag.q1.round(3).to_numpy()
+        df = df.reset_index()
+        acell = pd.DataFrame([(r.id, c) for r in shapes.itertuples() for c in shape_cells(r.shape)], columns=["id", "h3"])
+    else:
+        acell = pd.DataFrame(columns=["id", "h3"])
+
+    db.execute("TRUNCATE infra; TRUNCATE infra_line_cell; TRUNCATE infra_area_cell; TRUNCATE osm_industrial")
     cols = ["id", "osm", "kind", "sector", "name", "ref", "attrs", "crit", "lat", "lon", "h3", "length_km", "area_km2",
-            "isok", "km_q1", "km_q10"]
-    db.upsert_df(df[cols + ["wkt"]], "infra", key=["id"], columns=cols + ["wkt"],
-                 geom_sql={"geom": "ST_GeomFromText(wkt, 4326)"})
+            "isok", "km_q1", "km_q10", "q1_frac"]
+    db.upsert_df(df[cols + ["wkt", "shape_wkt"]], "infra", key=["id"], columns=cols + ["wkt", "shape_wkt"],
+                 geom_sql={"geom": "ST_GeomFromText(wkt, 4326)", "shape": "ST_Multi(ST_GeomFromText(shape_wkt, 4326))"})
     db.copy_df(cells, "infra_line_cell", ["id", "h3", "km", "km_q1"])
+    db.copy_df(acell.drop_duplicates(), "infra_area_cell", ["id", "h3"])
+    ind = getattr(read, "industrial", [])
+    if ind:
+        idf = pd.DataFrame({"id": [i for i, _ in ind], "wkt": [_mwkt(g) for _, g in ind]}).drop_duplicates("id")
+        db.upsert_df(idf, "osm_industrial", key=["id"], columns=["id", "wkt"],
+                     geom_sql={"geom": "ST_Multi(ST_GeomFromText(wkt, 4326))"})
     # dojazd najbliższej jednostki PSP (r6, Dijkstra z delta.coverage)
     db.execute("""UPDATE infra i SET t_psp = r.m FROM (
                     SELECT sr.h3, min(sr.minutes) m FROM station_reach sr JOIN fire_station f ON f.id = sr.station_id
@@ -440,11 +561,33 @@ def update() -> dict:
         seveso.load()
     except Exception as e:  # noqa: BLE001 — wykaz GIOŚ / geokoder niedostępny: reszta infrastruktury bez zmian
         log.warning("Seveso pominięte: %s", e)
+    seveso_shapes()
     db.execute("ANALYZE infra")
     res = db.query_rows("""SELECT kind, count(*) n, round(sum(length_km)::numeric) km,
                                   count(*) FILTER (WHERE isok >= 2) q1 FROM infra GROUP BY 1 ORDER BY 1""")
     log.info("Infrastruktura: %s", res)
     return {r["kind"]: (r["n"], r["km"], r["q1"]) for r in res}
+
+
+def seveso_shapes() -> int:
+    """Zakład Seveso (punkt z wykazu GIOŚ) dostaje obrys najmniejszego terenu przemysłowego z OSM, w którym leży
+    (≤ 3 km²) — przybliżony, oznaczony w atrybutach; komórki obrysu jak dla innych obszarów."""
+    try:
+        rows = db.query_rows("""
+            UPDATE infra i SET shape = x.geom, area_km2 = round((ST_Area(x.geom::geography) / 1e6)::numeric, 3),
+                   attrs = coalesce(i.attrs, '{}'::jsonb) || '{"shape_source": "teren przemysłowy z OSM (przybliżony)"}'
+            FROM (SELECT DISTINCT ON (s.id) s.id, o.geom FROM infra s JOIN osm_industrial o ON ST_Contains(o.geom, s.geom)
+                  WHERE s.kind LIKE 'seveso%' ORDER BY s.id, ST_Area(o.geom)) x
+            WHERE i.id = x.id RETURNING i.id, ST_AsBinary(x.geom) g""")
+    except Exception as e:  # noqa: BLE001
+        log.warning("obrysy Seveso: %s", e)
+        return 0
+    if rows:
+        cells = [(r["id"], c) for r in rows for c in shape_cells(wkb.loads(bytes(r["g"])))]
+        db.execute("DELETE FROM infra_area_cell WHERE id LIKE %s", ("%seveso%",))
+        db.copy_df(pd.DataFrame(cells, columns=["id", "h3"]).drop_duplicates(), "infra_area_cell", ["id", "h3"])
+    log.info("Seveso: %d zakładów z obrysem terenu z OSM", len(rows))
+    return len(rows)
 
 
 if __name__ == "__main__":

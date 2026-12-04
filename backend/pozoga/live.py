@@ -264,6 +264,13 @@ def detail(iid: int) -> dict:
                                                 "phones", "notes", "status", "distance_m")}
     except Exception as e:  # noqa: BLE001
         log_.warning("karta obiektu #%s: %s", iid, e)
+    try:    # w obrębie dużego obiektu z OSM (lotnisko, kopalnia, jezioro, zakład Seveso)
+        from .api.infra import in_shapes
+        w = in_shapes(inc["lat"], inc["lon"])
+        if w:
+            out["within"] = w
+    except Exception as e:  # noqa: BLE001
+        log_.warning("obrysy #%s: %s", iid, e)
     try:
         from . import actions
         out["actions"] = actions.block(inc)

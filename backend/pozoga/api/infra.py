@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 from fastapi import APIRouter, HTTPException
 
@@ -30,8 +31,10 @@ def meta():
         rows = {r["kind"]: r for r in db.query_rows("""
             SELECT kind, count(*) n, round(sum(length_km)::numeric) km, count(*) FILTER (WHERE crit >= 3) n3,
                    count(*) FILTER (WHERE isok >= 2 AND length_km IS NULL) n_q1,
-                   round(sum(km_q1)::numeric) km_q1, count(*) FILTER (WHERE isok = 3 AND length_km IS NULL) n_q10
-            FROM infra GROUP BY kind""")}
+                   round(sum(km_q1)::numeric) km_q1, count(*) FILTER (WHERE isok = 3 AND length_km IS NULL) n_q10,
+                   {shp} shapes
+            FROM infra GROUP BY kind""".replace("{shp}", f"count(*) FILTER (WHERE shape IS NOT NULL AND area_km2 >= {AREA_MIN_KM2})"
+                                                 if _has_shape() else "0"))}
         hz = {r["kind"]: r for r in db.query_rows("""
             WITH hot AS (SELECT h3, max(level) lv FROM hazard_cell WHERE scenario = '' AND level >= 3
                          AND date >= (SELECT min(date) FROM hazard_cell WHERE scenario = '' AND date >= current_date - 1)
@@ -45,7 +48,7 @@ def meta():
         for k, (label, sector, geom, crit) in KINDS.items():
             r, h = rows.get(k, {}), hz.get(k, {})
             kinds.append({"id": k, "label": label, "sector": sector, "geom": geom, "crit": crit, "count": r.get("n", 0),
-                          "km": r.get("km"), "crit3": r.get("n3", 0),
+                          "km": r.get("km"), "crit3": r.get("n3", 0), "shapes": r.get("shapes", 0),
                           "in_q1": (r.get("km_q1") if geom == "line" else r.get("n_q1", 0)) or 0,
                           "in_q10": r.get("n_q10", 0) if geom == "point" else None,
                           "in_hazard": (h.get("km_hot") if geom == "line" else h.get("n_hot", 0)) or 0})
@@ -57,13 +60,78 @@ def meta():
         raise HTTPException(503, "Brak danych infrastruktury — uruchom `make infra`") from e
 
 
+# obrys rysowany, gdy ma ≥ SHAPE_PX px średnicy (kafle 512 px jak w MapLibre: m/px = 78271,5·cos φ / 2^z)
+SHAPE_PX = 6
+AREA_MIN_KM2 = 0.05         # obrysy mniejsze niż 5 ha — tylko punkt (czytelność i rozmiar demo)
+AREA_SIMPLIFY = 0.0002      # ~15 m
+
+
+def shape_zoom(area_km2: float | None, lat: float) -> float | None:
+    """Przybliżenie, od którego obrys o tej powierzchni ma ≥ SHAPE_PX px średnicy."""
+    if not area_km2 or area_km2 <= 0:
+        return None
+    return round(math.log2(78271.5 * math.cos(math.radians(lat)) * SHAPE_PX / math.sqrt(area_km2 * 1e6)), 1)
+
+
+def _has_shape() -> bool:
+    try:
+        return _cached("infra:has_shape", 600, lambda: bool(db.query_rows(
+            "SELECT 1 FROM information_schema.columns WHERE table_name = 'infra' AND column_name = 'shape'")))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 @router.get("/points")
 def points(kind: str):
-    """Obiekty punktowe rodzaju: [id, lon, lat, nazwa, krytyczność, klasa ISOK]."""
+    """Obiekty punktowe rodzaju: [id, lon, lat, nazwa, krytyczność, klasa ISOK, z] — z: przybliżenie, od którego
+    obiekt rysuje się obrysem (/areas), albo null (zawsze punkt)."""
     _kind(kind)
-    rows = db.query_rows("""SELECT id, round(lon::numeric, 5) lon, round(lat::numeric, 5) lat, name, crit, isok
+    sh = f"shape IS NOT NULL AND area_km2 >= {AREA_MIN_KM2}" if _has_shape() else "false"
+    rows = db.query_rows(f"""SELECT id, round(lon::numeric, 5) lon, round(lat::numeric, 5) lat, name, crit, isok,
+                                   CASE WHEN {sh} THEN area_km2 END a
                             FROM infra WHERE kind = %s ORDER BY crit DESC, id""", (kind,))
-    return {"kind": kind, "rows": [[r["id"], float(r["lon"]), float(r["lat"]), r["name"], r["crit"], r["isok"]] for r in rows]}
+    return {"kind": kind, "rows": [[r["id"], float(r["lon"]), float(r["lat"]), r["name"], r["crit"], r["isok"],
+                                    shape_zoom(r["a"], float(r["lat"]))] for r in rows]}
+
+
+@router.get("/areas")
+def areas(kind: str, min_km2: float = AREA_MIN_KM2):
+    """Obrysy obiektów rodzaju (GeoJSON, uproszczenie ~15 m): id, n (nazwa), c (krytyczność), a (km²), i (ISOK),
+    q (udział obrysu w strefie Q 1%), z (przybliżenie, od którego rysować obrys), s (źródło energii / surowiec)."""
+    _kind(kind)
+    if not _has_shape():
+        return {"type": "FeatureCollection", "features": []}
+    rows = db.query_rows(f"""
+        SELECT id, name, crit, area_km2, isok, q1_frac, lat, attrs->>'plant:source' src, attrs->>'resource' res,
+               attrs->>'shape_source' ss, ST_AsGeoJSON(ST_SimplifyPreserveTopology(shape, {AREA_SIMPLIFY}), 4) g
+        FROM infra WHERE kind = %s AND shape IS NOT NULL AND area_km2 >= %s ORDER BY area_km2 DESC""", (kind, min_km2))
+    feats = []
+    for r in rows:
+        p = {"id": r["id"], "c": r["crit"], "a": round(float(r["area_km2"]), 2), "z": shape_zoom(r["area_km2"], float(r["lat"]))}
+        for k, v in (("n", r["name"]), ("i", r["isok"]), ("q", r["q1_frac"]), ("s", r["src"] or r["res"]), ("o", r["ss"] and 1)):
+            if v:
+                p[k] = v
+        feats.append({"type": "Feature", "geometry": json.loads(r["g"]), "properties": p})
+    return {"type": "FeatureCollection", "features": feats}
+
+
+@router.get("/within")
+def within(lat: float, lon: float):
+    """Duże obiekty, w których obrębie leży punkt (zdarzenie na lotnisku, w kopalni, na jeziorze, w zakładzie)."""
+    return in_shapes(lat, lon)
+
+
+def in_shapes(lat: float, lon: float, buffer_m: float = 30) -> list[dict]:
+    if not _has_shape():
+        return []
+    rows = db.query_rows("""
+        SELECT id, kind, name, crit, round(area_km2::numeric, 2) area_km2, attrs->>'shape_source' ss FROM infra
+        WHERE shape IS NOT NULL AND ST_DWithin(shape, ST_SetSRID(ST_MakePoint(%s, %s), 4326), %s)
+        ORDER BY area_km2 LIMIT 5""", (lon, lat, buffer_m / 111_000))
+    for r in rows:
+        r["label"] = KINDS[r["kind"]][0]
+        r["area_km2"] = float(r["area_km2"]) if r["area_km2"] is not None else None
+    return rows
 
 
 @router.get("/lines")
@@ -114,6 +182,12 @@ def _object(oid: str) -> dict | None:
     # zagrożenia Delta (stan rzeczywisty, 72 h): w komórce obiektu albo — dla linii — w komórkach, przez które biegnie
     cells = [o["h3"]] if o["length_km"] is None else [x["h3"] for x in db.query_rows(
         "SELECT h3 FROM infra_line_cell WHERE id = %s", (oid,))]
+    if o["length_km"] is None and _has_shape():         # obrys: wszystkie pokryte komórki
+        ac = [x["h3"] for x in db.query_rows("SELECT h3 FROM infra_area_cell WHERE id = %s", (oid,))]
+        cells = ac or cells
+        x = db.query_rows("SELECT q1_frac, shape IS NOT NULL s, attrs->>'shape_source' ss FROM infra WHERE id = %s", (oid,))
+        if x and x[0]["s"]:
+            o["shape"] = {"q1_frac": x[0]["q1_frac"], "source": x[0]["ss"] or "obrys z OSM"}
     o["hazards"] = db.query_rows("""
         SELECT hazard, max(level) level, min(date) FILTER (WHERE level >= 2) first,
                (array_agg(reasons[1] ORDER BY level DESC))[1] reason, count(DISTINCT h3) cells

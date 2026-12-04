@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { MapboxOverlay } from "@deck.gl/mapbox";
-import { areaOutlineLayer, fitArea } from "../ui";
+import { areaMaskLayer, areaOutlineLayer, fitArea, useFocusMask } from "../ui";
 import type { AreaInfo } from "../context";
 import type { Focus } from "./types";
 import { BASEMAP, getTheme, useTheme } from "../theme";
@@ -30,6 +30,7 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const overlay = useRef<MapboxOverlay | null>(null);
+  const mask = useFocusMask();
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -63,7 +64,8 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
       },
     };
     map.current = m; overlay.current = ov;
-    if (area.id !== "pl") fitArea(m, area, compact ? 10 : 40);
+    if (focusRef.current) m.jumpTo({ center: [focusRef.current.lon, focusRef.current.lat], zoom: focusRef.current.zoom ?? 9 });   // link z kamerą (?ll=) przed utworzeniem mapy
+    else if (area.id !== "pl") fitArea(m, area, compact ? 10 : 40);
     return () => { m.remove(); map.current = null; };
   }, []);
 
@@ -95,6 +97,8 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
       m.addLayer({ id: "gfm", type: "raster", source: "gfm", minzoom: 9, paint: { "raster-opacity": 0.9, "raster-hue-rotate": 211 } }, firstSymbol);
     }
   }, [gfmRange, ready]);
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
   useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 9, speed: 1.6 }); }, [focus]);
   const first = useRef(true);
   useEffect(() => {
@@ -104,8 +108,9 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
   }, [area.id]);
   useEffect(() => {
     const ol = areaOutlineLayer(area);
-    overlay.current?.setProps({ layers: ol ? [...layers, ol] : layers });
-  }, [layers, area]);
+    const mk = compact ? null : areaMaskLayer(area, mask);
+    overlay.current?.setProps({ layers: [...(mk ? [mk] : []), ...layers, ...(ol ? [ol] : [])] });
+  }, [layers, area, mask]);
 
   return (
     <div className={`map-wrap${compact ? " compact" : ""}`}>

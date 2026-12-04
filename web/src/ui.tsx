@@ -150,6 +150,33 @@ export function areaOutlineLayer(area: { id: string; outline?: any }) {
     getLineColor: [...INK[getTheme()], 200], lineWidthMinPixels: 2, getDashArray: [4, 3], pickable: false });
 }
 
+/** Fokus obszaru: przyciemnienie wszystkiego poza wybranym obszarem (wyłącznik w legendzie mapy). */
+const FKEY = "pozoga.focusMask";
+const fsubs = new Set<() => void>();
+let focusMask = (() => { try { return localStorage.getItem(FKEY) !== "0"; } catch { return true; } })();
+export function setFocusMask(v: boolean) {
+  focusMask = v; try { localStorage.setItem(FKEY, v ? "1" : "0"); } catch { /* */ }
+  fsubs.forEach((f) => f());
+}
+export const useFocusMask = () => React.useSyncExternalStore((f) => { fsubs.add(f); return () => fsubs.delete(f); }, () => focusMask);
+export function areaMaskLayer(area: { id: string; outline?: any }, on: boolean) {
+  if (!on || area.id === "pl" || !area.outline) return null;
+  const geoms: any[] = [];
+  const walk = (g: any) => {
+    if (!g) return;
+    if (g.type === "FeatureCollection") g.features.forEach((f: any) => walk(f.geometry));
+    else if (g.type === "Feature") walk(g.geometry);
+    else if (g.type === "Polygon") geoms.push(g.coordinates[0]);
+    else if (g.type === "MultiPolygon") g.coordinates.forEach((p: any) => geoms.push(p[0]));
+  };
+  walk(area.outline);
+  if (!geoms.length) return null;
+  const world = [[-179, -85], [179, -85], [179, 85], [-179, 85], [-179, -85]];
+  const dark = getTheme() === "dark";
+  return new GeoJsonLayer({ id: "area-mask", data: { type: "Feature", geometry: { type: "Polygon", coordinates: [world, ...geoms] }, properties: {} } as any,
+    filled: true, stroked: false, getFillColor: dark ? [8, 10, 13, 120] : [30, 34, 40, 64], pickable: false });
+}
+
 /** Kamera na obszar (kraj = widok domyślny). */
 export function fitArea(map: any, area: { id: string; bbox: number[] }, padding = 40) {
   if (!map || !area?.bbox) return;

@@ -11,12 +11,15 @@ import Meldunek from "../Meldunek";
 import SituationMap, { type MapApi } from "./SituationMap";
 import LayerPanel from "./LayerPanel";
 import Inspector from "./Inspector";
-import { loadLayers, saveLayers, DEFAULT_LAYERS, PRESETS, presetOf, useMinLevel, setMinLevel } from "./catalog";
+import { useProfile, PROFILES } from "../profile";
+import { loadLayers, saveLayers, PRESETS, presetOf, useMinLevel, setMinLevel } from "./catalog";
 import { HZ_SHORT } from "../ui";
 import { useHazardData, buildHazards, buildRecs } from "./layers/hazards";
 import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
 import { useForceData, buildForces } from "./layers/forces";
-import { useInfraData, useInfraLayers, buildHotInfra } from "./layers/infra";
+import { useInfraData, useInfraLayers, buildHotInfra, useBigAreas, buildBigAreas, splitBig } from "./layers/infra";
+import { MapLegend, useSourceStatus, isStale, type LegendRow } from "./Legend";
+import { LEVEL_NAMES } from "../ui";
 import { useRadar, buildRadar } from "./layers/radar";
 import { useObserved, buildObserved } from "./layers/observed";
 import { useRadarAccum, buildRadarAccum, hhmm, calText } from "./layers/radar24";
@@ -29,13 +32,31 @@ export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 
 /** Jedna scalona mapa sytuacyjna: zagrożenia, pożary i infrastruktura naraz. Warstwy zapamiętane w przeglądarce;
  *  prawy panel zbiera listy (zadania, ostrzeżenia, pożary, zagrożone obiekty, siły, briefing, dziennik). */
+/** Tryb akcji: warstwy dobrane do rodzaju zdarzenia (drogowe → szpitale i lądowiska, chemiczne → obiekty wrażliwe,
+ *  woda / lód i powódź → obrysy wód i punkty wody, pożar → punkty wody i OSP). */
+const ACTION_LAYERS: Record<string, string[]> = {
+  mz_drogowe: ["infra:szpital", "infra:pogotowie", "water_pts"],
+  budowlane: ["infra:szpital", "infra:pogotowie", "water_pts"],
+  chemiczne: ["hotinfra", "infra:szkola", "infra:przedszkole", "infra:dps", "infra:szpital", "bigareas"],
+  cbrne: ["infra:szkola", "infra:przedszkole", "infra:dps", "infra:szpital"],
+  co_gaz: ["infra:szkola", "infra:przedszkole", "infra:dps"],
+  woda_lod: ["bigareas", "water_pts", "hydro"],
+  podtopienie: ["bigareas", "hydro", "isok"],
+  pozar_budynku: ["water_pts", "osp"],
+  pozar_lasu: ["water_pts", "osp", "hotspots"],
+  poszukiwania: ["osp", "bigareas"],
+};
+
 export default function MapWorkspace({ ext }: { ext: External }) {
   const { area, areaId, scenario, mode, deltaMeta, params, extra, time, setTime, go, fireReplay, rday } = useApp();
-  const [on, setOnRaw] = useState<Set<string>>(loadLayers);
+  const live = useLive();
+  const prof = useProfile();
+  const profLayers = (PRESETS.find((p) => p.id === PROFILES[prof.id].preset) ?? PRESETS[0]).layers;
+  const [onSaved, setOnRaw] = useState<Set<string>>(() => loadLayers(profLayers));
   const setOn = (f: (s: Set<string>) => Set<string>) => setOnRaw((s) => { const n = f(s); saveLayers(n); return n; });
   const toggle = (ids: string[], v: boolean) => setOn((s) => { const n = new Set(s); ids.forEach((i) => (v ? n.add(i) : n.delete(i))); return n; });
   const setBounds = (b: string) => setOn((s) => { const n = new Set([...s].filter((x) => !x.startsWith("bounds:"))); if (b !== "none") n.add(`bounds:${b}`); return n; });
-  const reset = () => { setOn(() => new Set(DEFAULT_LAYERS)); setHazard("all"); };
+  const reset = () => { setOn(() => new Set(profLayers)); setHazard("all"); };   // „domyślne” = preset profilu widoku
   const applyPreset = (id: string) => {
     const p = PRESETS.find((x) => x.id === id)!;
     setOn((s) => new Set([...p.layers, ...[...s].filter((x) => x.startsWith("bounds:"))]));
@@ -45,6 +66,12 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const addInfra = (k: string) => setOn((s) => (s.has(`infra:${k}`) ? s : new Set([...s, `infra:${k}`])));
 
   const [sel, setSel] = useState<Selection>(null);
+  // tryb akcji: otwarta karta zdarzenia dokłada (bez zapisu) warstwy istotne dla rodzaju zdarzenia; zamknięcie przywraca
+  const [actionOff, setActionOff] = useState(false);
+  const actInc = sel?.type === "op" ? live.incidents.find((i) => String(i.id) === sel.id) : undefined;
+  const actExtra = actInc && !actionOff ? (ACTION_LAYERS[actInc.kind] ?? []).filter((l) => !onSaved.has(l)) : [];
+  const on = useMemo(() => (actExtra.length ? new Set([...onSaved, ...actExtra]) : onSaved), [onSaved, actExtra.join(",")]);
+  useEffect(() => setActionOff(false), [actInc?.id]);
   const [focus, setFocus] = useState<Focus>(null);
   const [zoom, setZoom] = useState(5.6);
   const [hazard, setHazard] = useState(params.get("hz") || "all");
@@ -63,7 +90,6 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
   const mapApi = useRef<MapApi | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
-  const live = useLive();
   const picking = useRef(false);
   const [pickingPoint, setPickingPoint] = useState<string | false>(false);
   useEffect(() => {   // wskazanie punktu na mapie (nowe zgłoszenie): jedno kliknięcie, kursor celownika
@@ -228,6 +254,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     if (k) addInfra(k);
     setSel({ type: "infra", id: objParam, kind: k }); setRightOpen(true);
   }, [objParam]);
+  const llParam = params.get("ll");
+  useEffect(() => {   // link: ?ll={lat},{lon},{zoom} — kamera (np. pozycja z listy „Teraz”)
+    const m = llParam?.split(",").map(Number);
+    if (m && m.length >= 2 && m.every(Number.isFinite)) setFocus({ lat: m[0], lon: m[1], zoom: m[2] ?? 11 });
+  }, [llParam, area.id]);   // po zmianie obszaru kamera obszaru nie może nadpisać kamery z linku
   const opParam = params.get("op");
   useEffect(() => {   // link: #/mapa/{obszar}?op={id} — zdarzenie z dziennika akcji (Służba → zestawienie dobowe)
     if (!opParam || !/^\d+$/.test(opParam)) return;
@@ -276,8 +307,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const selId = sel?.id;
 
   const underL = useMemo(() => buildFiresUnder(fires, { on, boundsLevel, tip, pick }), [fires.bounds, fires.risk, on, boundsLevel]);
-  const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: false, zoom, recs: shownRecs, selRec, tip, pick, minLevel }),
-    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, zoom >= 12, zoom >= 8, zoom >= 7, selRec, minLevel]);
+  const src = useSourceStatus();
+  const hzStale = isStale(src.hz);
+  const hzL = useMemo(() => buildHazards(hz, { on, hazard, dim: hzStale, zoom, recs: shownRecs, selRec, tip, pick, minLevel }),
+    [hz.cells, hz.warn, hz.hydro, hz.zones, on, hazard, zoom >= 12, zoom >= 8, zoom >= 7, selRec, minLevel, hzStale]);
   // umiarkowane ukryte progiem ≥ wysokie: ile komórek i których zjawisk — jedna linijka zamiast zamalowanej mapy
   const hiddenModerate = useMemo(() => {
     if (minLevel < 3 || !time.delta) return null;
@@ -304,6 +337,40 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     [fires.incidents, fires.hotspots, fires.staticSrc, fires.weather, fires.hull, on, sel, spread, burned]);
   const forceL = useMemo(() => buildForces(forces, { on, zoom, selId: sel?.type === "unit" ? selId : undefined, tip, pick }),
     [forces.units, forces.points, forces.stations, on, zoom >= 8, zoom < 7, zoom < 9, sel]);
+  const bigFeats = useBigAreas(on.has("bigareas"));
+  const bigStale = isStale(src.bigareas);
+  const bigL = useMemo(() => buildBigAreas({ on, feats: bigFeats, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick, dim: bigStale }),
+    [on, bigFeats, kinds, Math.floor(zoom * 2), zoom >= 6.5, selId, sel?.type, bigStale]);
+  // legenda „Co widzisz”: pokazane / ukryte przez filtr / dlaczego — te same filtry, które rysują warstwy
+  const legendRows = useMemo((): LegendRow[] => {
+    const rows: LegendRow[] = [];
+    if (on.has("hz")) {
+      const n = hz.cells.filter((c: any) => (hazard === "all" ? c.mx : (c.lv?.[hazard] ?? 0)) >= minLevel).length;
+      rows.push({ id: "hz", shown: `${fmt(n)} ${plural(n, "komórka", "komórki", "komórek")} ≥ ${LEVEL_NAMES[minLevel]}${hazard !== "all" ? ` (${HZ_SHORT[hazard] || hazard})` : ""}`,
+        hidden: hiddenModerate ? { text: `poziom umiarkowany${hiddenModerate.hz.length ? ` (${hiddenModerate.hz.join(", ")})` : ""}: ${hiddenModerate.parts}`,
+          action: { label: "pokaż", fn: () => setMinLevel(2) } }
+          : minLevel === 2 ? undefined : { text: "poziom niski — zawsze (nie wymaga decyzji)" } });
+    }
+    if (on.has("recs")) {
+      const vis = shownRecs.filter((r) => (r.level ?? 3) >= minLevel).length, other = recs.length - shownRecs.length;
+      rows.push({ id: "recs", shown: `${vis} ${plural(vis, "zadanie", "zadania", "zadań")}`,
+        hidden: other ? { text: `${other} innych zjawisk (filtr zjawiska)`, action: { label: "wszystkie", fn: () => setHazard("all") } } : undefined });
+    }
+    if (on.has("warn")) { const n = (hz.warn?.areas?.features || []).length; rows.push({ id: "warn", shown: `${n} ${plural(n, "powiat", "powiaty", "powiatów")}` }); }
+    if (on.has("bigareas") && bigFeats.length) {
+      const b = splitBig(bigFeats, on, zoom);
+      rows.push({ id: "bigareas", shown: `${b.big.length} obrysów, ${b.small.length} jako punkt`,
+        hidden: b.hidden || b.other ? { text: [b.hidden ? `${b.hidden} za małych przy tym przybliżeniu (przybliż; wody pokazuje podkład)` : "",
+          b.other ? `${b.other} rysuje włączony pełny sektor` : ""].filter(Boolean).join("; ") } : undefined });
+    }
+    if (on.has("hotinfra")) rows.push({ id: "hotinfra", shown: `${hot.length} obiektów` });
+    if (on.has("psp")) { const n = forces.units.filter((u: any) => u[2] === "PSP").length; rows.push({ id: "psp", shown: `${n} jednostek` }); }
+    if (on.has("osp")) {
+      const n = forces.units.filter((u: any) => u[2] !== "PSP" && u[3]).length;
+      rows.push({ id: "osp", shown: zoom >= 8 ? `${fmt(n)} jednostek` : "0", hidden: zoom < 8 ? { text: `${fmt(n)} jednostek — od przybliżenia 8`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(8) } } : undefined });
+    }
+    return rows;
+  }, [on, hz.cells, hz.warn, hazard, minLevel, hiddenModerate, shownRecs, recs, bigFeats, Math.floor(zoom * 2), hot, forces.units]);
   const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
     [on, hot, kinds, zoom < 6.5, zoom >= 10, sel]);
   const zoomTo = useCallback((lat: number, lon: number, z: number) => setFocus({ lat, lon, zoom: z }), []);
@@ -332,9 +399,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const covL = useMemo(() => buildCoverage(live.cov, (live.cov || []).flatMap((c) => c.moves || []).map((m) => ({
     from: [m.from_lon, m.from_lat] as [number, number], to: [m.to_lon, m.to_lat] as [number, number],
     label: `Przesunięcie: ${m.unit_name} → ${m.to_name || ""}` })), { tip }), [live.cov]);
-  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
+  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
     ...tacL, ...callsL, ...liveL, ...drawL],
-    [underL, rainL, obsL, hzL, covL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL]);
+    [underL, rainL, obsL, hzL, covL, bigL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
@@ -384,9 +451,6 @@ export default function MapWorkspace({ ext }: { ext: External }) {
               onClick={() => finishDraw(true)}>Zakończ (Enter)</button>}
             {draw.pts.length > 0 && draw.type !== "Point" && <button className="btn small" onClick={() => { const c = drawRef.current!; c.pts = c.pts.slice(0, -1); setDraw({ ...c }); }}>Cofnij</button>}
             <button className="btn small" onClick={() => finishDraw(false)}>Anuluj (Esc)</button></div>}
-          {hiddenModerate && <div className="map-note map-banner small">
-            <span>Poziom umiarkowany{hiddenModerate.hz.length ? ` (${hiddenModerate.hz.join(", ")})` : ""}: {hiddenModerate.parts} — ukryte, by było widać wysokie.</span>
-            <button className="link" onClick={() => setMinLevel(2)}>Pokaż</button></div>}
           {on.has("radar") && !mode && radar?.ts && time.kind !== "hist" && <div className="map-note small" title={radar.stale ? "Skan starszy niż 30 min (opóźnienie danych IMGW) — nie zasila prognozy na najbliższe godziny." : undefined}>
             Radar {hhmm(radar.ts)}: {radar.cells.length
               ? `${radar.cells.length} ${radar.cells.length === 1 ? "komórka burzowa" : "komórek burzowych"}`
@@ -406,6 +470,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
             ? <>Dzień historyczny — zagrożenia z archiwum: wydanie {hz.archive.id.replace("T", " ")} (prognoza na ten dzień).</>
             : <>Dzień historyczny — w archiwum wydań brak wydania z tego dnia (archiwum prowadzone od XII 2026); widać pożary i ryzyko.</>}</div>}
           <TimeBar ncMeta={mode ? null : ncMeta} />
+          <MapLegend on={on} rows={legendRows} src={src} areaOutline={area.id !== "pl"}
+            modeNote={m.kind === "exercise" ? `Ćwiczenie: ${m.name} — dane syntetyczne` : m.kind === "replay" ? `Odtworzenie: ${m.name} — dane archiwalne` : null}
+            action={actInc && (ACTION_LAYERS[actInc.kind]?.length ?? 0) > 0 ? { label: `Tryb akcji #${actInc.id} (${actInc.kind_label}): dołożone warstwy dobrane do rodzaju zdarzenia${actionOff ? " — wyłączony" : ""}`,
+              extra: actExtra, off: actionOff, toggle: () => setActionOff((v) => !v) } : null} />
         </SituationMap>
         {rightOpen && <Inspector panel={panel} setPanel={setPanel} sel={sel} setSel={pick} setFocus={setFocus} onClose={closeSel}
           recs={recs} reloadRecs={reloadRecs} hazard={hazard} whole={whole} setWhole={setWhole}
