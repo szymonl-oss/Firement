@@ -89,8 +89,10 @@ export function buildCalls(calls: Call[], proposals: Proposal[], o: { on: boolea
 }
 
 const TAC_RGB: Record<string, [number, number, number]> = { strefa: [200, 32, 47], sektor: [31, 79, 191], linia: [140, 20, 30],
-  ewakuacja: [22, 130, 60], pps: [31, 79, 191], sd: [26, 30, 35], woda: [0, 150, 199] };
-const TAC_TXT: Record<string, string> = { pps: "PPS", sd: "SD", woda: "W" };
+  ewakuacja: [22, 130, 60], pps: [31, 79, 191], sd: [26, 30, 35], woda: [0, 150, 199], lkp: [124, 58, 237], sektor_p: [90, 98, 110] };
+const TAC_TXT: Record<string, string> = { pps: "PPS", sd: "SD", woda: "W", lkp: "LKP" };
+const SECTOR_RGB: Record<string, [number, number, number]> = { nieprzeszukany: [90, 98, 110], "w trakcie": [217, 119, 6], przeszukany: [22, 130, 60] };
+const HZ_RGB: Record<string, [number, number, number]> = { hz_zone: [200, 32, 47], hz_evac: [234, 88, 12] };
 
 /** Warstwa mapy taktycznej otwartego zdarzenia: rozprzestrzenianie 1/3/6 h, strefy i sektory, linie, PPS/SD/woda,
  *  punkty wody z OSM i zakłady Seveso w pobliżu. */
@@ -98,7 +100,10 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
   if (!t) return [];
   const spread = [...t.spread].reverse();
   const feats = t.features;
-  const polys = feats.filter((f) => f.geom.type === "Polygon");
+  const secs = feats.filter((f) => f.kind === "sektor_p");
+  const polys = feats.filter((f) => f.geom.type === "Polygon" && f.kind !== "sektor_p");
+  const zones = [...(t.hazmat?.zones ?? [])].reverse();
+  const secRgb = (f: TacFeature) => SECTOR_RGB[f.props?.status || "nieprzeszukany"] ?? SECTOR_RGB.nieprzeszukany;
   const lines = feats.filter((f) => f.geom.type === "LineString");
   const pts = feats.filter((f) => f.geom.type === "Point");
   const labelOf = (f: TacFeature) => (f.kind === "sektor" || f.kind === "strefa" ? f.label || "" : TAC_TXT[f.kind] || "");
@@ -114,6 +119,25 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
       getLineColor: [200, 90, 10, 230], pickable: true,
       onHover: (x: any) => o.tip(x.object ? `<b>Rozprzestrzenianie ${x.object.properties.hours} h</b> (poglądowo)<br/>` +
         `${x.object.properties.exposure.ha} ha · ok. ${x.object.properties.exposure.population} os. · ${x.object.properties.exposure.buildings} bud.` : null, x),
+    }),
+    new PolygonLayer({
+      id: "tac-hazmat", data: zones, getPolygon: (z: any) => z.geom.coordinates, stroked: true, filled: true, lineWidthUnits: "pixels",
+      getLineWidth: 2, getFillColor: (z: any) => [...HZ_RGB[z.kind], z.kind === "hz_zone" ? 60 : 30] as any,
+      getLineColor: (z: any) => [...HZ_RGB[z.kind], 255] as any, pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.label}</b>${t.hazmat?.un ? ` · UN ${t.hazmat.un}` : ""}<br/>` +
+        `ok. ${x.object.analysis.population} os. · ${x.object.analysis.buildings} bud.` : null, x),
+    }),
+    new PolygonLayer({
+      id: "tac-sectors", data: secs, getPolygon: (f: TacFeature) => f.geom.coordinates, stroked: true, filled: true, lineWidthUnits: "pixels",
+      getLineWidth: 1.5, getFillColor: (f: TacFeature) => [...secRgb(f), f.props?.status === "przeszukany" ? 70 : 28] as any,
+      getLineColor: (f: TacFeature) => [...secRgb(f), 230] as any, pickable: true, updateTriggers: { getFillColor: secs.map((f) => f.props?.status).join() },
+      onHover: (x: any) => o.tip(x.object ? `<b>Sektor ${x.object.label}</b><br/>${x.object.props?.status ?? ""} · ${x.object.props?.pct ?? 0}%` +
+        (x.object.props?.team ? `<br/>${x.object.props.team}` : "") : null, x),
+    }),
+    new TextLayer({
+      id: "tac-sector-labels", data: secs, getPosition: (f: TacFeature) => center(f), getText: (f: TacFeature) => f.label || "", getSize: 11,
+      getColor: (f: TacFeature) => [...secRgb(f), 255] as any, fontWeight: 700, outlineWidth: 3, outlineColor: [255, 255, 255, 230],
+      fontSettings: { sdf: true }, characterSet: "auto", updateTriggers: { getColor: secs.map((f) => f.props?.status).join() },
     }),
     new PolygonLayer({
       id: "tac-polys", data: polys, getPolygon: (f: TacFeature) => f.geom.coordinates, stroked: true, filled: true, lineWidthUnits: "pixels",

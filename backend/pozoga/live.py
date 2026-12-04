@@ -249,6 +249,11 @@ def detail(iid: int) -> dict:
     except Exception as e:  # noqa: BLE001
         log_.warning("poszkodowani #%s: %s", iid, e)
     try:
+        from . import actions
+        out["actions"] = actions.block(inc)
+    except Exception as e:  # noqa: BLE001
+        log_.warning("lista działań #%s: %s", iid, e)
+    try:
         from . import dispatch_rules
         out["wym"] = dispatch_rules.evaluate(inc, disp, ewid)
     except Exception as e:  # noqa: BLE001 — wymagania to podpowiedź, nie mogą zablokować karty
@@ -486,3 +491,4 @@ def nearest_units(lat: float, lon: float, limit: int = 8, only_ready: bool = Tru
 
 from . import casualties as _casualties  # noqa: E402,F401 — poszkodowani zasilają ewidencję (PSP_AUTO)
 from . import ewidencja as _ewidencja  # noqa: E402,F401 — przypomnienie o IzZ przy zamknięciu
+from . import hazmat as _hazmat  # noqa: E402,F401 — substancja → okoliczność „subst”, propozycja ewakuacji strefy

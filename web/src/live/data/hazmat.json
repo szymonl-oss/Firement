@@ -1,0 +1,108 @@
+{
+ "zrodlo": "ADR 5.3.2.3 (numer rozpoznawczy zagrożenia), ADR 2.1 (klasy); nr UN: Zasady ewidencjonowania zdarzeń w SWD PSP (2024) i najczęstsze tablice pomarańczowe",
+ "cyfry": {
+  "2": "emisja gazu spowodowana ciśnieniem lub reakcją chemiczną",
+  "3": "zapalność materiałów ciekłych (par) i gazów albo materiał ciekły samonagrzewający się",
+  "4": "zapalność materiałów stałych albo materiał stały samonagrzewający się",
+  "5": "działanie utleniające (podtrzymujące palenie)",
+  "6": "działanie trujące albo zagrożenie infekcją",
+  "7": "promieniotwórczość",
+  "8": "działanie żrące",
+  "9": "zagrożenie samorzutną, gwałtowną reakcją"
+ },
+ "pierwsza9": "materiał stwarzający różne zagrożenia (klasa 9, m.in. zagrażający środowisku)",
+ "szczegolne": {
+  "22": "gaz skroplony schłodzony, duszący",
+  "333": "ciecz piroforyczna (samozapalna)",
+  "44": "materiał stały zapalny w stanie stopionym, w podwyższonej temperaturze",
+  "99": "różne materiały niebezpieczne przewożone w podwyższonej temperaturze"
+ },
+ "klasy": {
+  "1": "materiały i przedmioty wybuchowe",
+  "2": "gazy",
+  "3": "materiały ciekłe zapalne",
+  "4.1": "materiały stałe zapalne",
+  "4.2": "materiały samozapalne",
+  "4.3": "materiały wytwarzające w zetknięciu z wodą gazy zapalne",
+  "5.1": "materiały utleniające",
+  "5.2": "nadtlenki organiczne",
+  "6.1": "materiały trujące",
+  "6.2": "materiały zakaźne",
+  "7": "materiały promieniotwórcze",
+  "8": "materiały żrące",
+  "9": "różne materiały i przedmioty niebezpieczne"
+ },
+ "un": {
+  "1016": {
+   "name": "tlenek węgla (CO)",
+   "kemler": null,
+   "adr_class": "2",
+   "source": "Zasady ewidencjonowania SWD PSP"
+  },
+  "1971": {
+   "name": "gaz ziemny",
+   "kemler": null,
+   "adr_class": "2",
+   "source": "Zasady ewidencjonowania SWD PSP"
+  },
+  "0000": {
+   "name": "niezidentyfikowana przesyłka (do wyników analizy próbek)",
+   "kemler": null,
+   "adr_class": null,
+   "source": "Zasady ewidencjonowania SWD PSP"
+  },
+  "1202": {
+   "name": "olej napędowy / lekki olej opałowy",
+   "kemler": "30",
+   "adr_class": "3",
+   "source": "tablica pomarańczowa, ADR"
+  },
+  "1203": {
+   "name": "benzyna",
+   "kemler": "33",
+   "adr_class": "3",
+   "source": "tablica pomarańczowa, ADR"
+  },
+  "1965": {
+   "name": "mieszanina gazów węglowodorowych skroplonych (LPG)",
+   "kemler": "23",
+   "adr_class": "2",
+   "source": "tablica pomarańczowa, ADR"
+  },
+  "1005": {
+   "name": "amoniak bezwodny",
+   "kemler": "268",
+   "adr_class": "2",
+   "source": "tablica pomarańczowa, ADR"
+  },
+  "1017": {
+   "name": "chlor",
+   "kemler": "265",
+   "adr_class": "2",
+   "source": "tablica pomarańczowa, ADR"
+  }
+ },
+ "limity": {
+  "zone_m": [
+   10,
+   20000
+  ],
+  "evac_m": [
+   10,
+   50000
+  ],
+  "sector_deg": [
+   20,
+   360
+  ]
+ },
+ "sektor_domyslny": 90,
+ "ewakuacja": [
+  "dps",
+  "pogotowie",
+  "przedszkole",
+  "szkola",
+  "szpital"
+ ],
+ "uwaga": "Promienie stref podaje KDR (rozpoznanie, pomiary, dokumentacja przewozowa) — system nie przyjmuje odległości normatywnych. Sektor ewakuacji zgodny z wiatrem z warunków mapy taktycznej."
+}

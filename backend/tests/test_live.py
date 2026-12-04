@@ -31,7 +31,9 @@ def ldb(monkeypatch):
     monkeypatch.setattr(live, "_DONE", False)
     from pozoga.ai import store
     monkeypatch.setattr(store, "_DONE", False)          # propozycje AI w schemacie testu (nie w public)
-    from pozoga import casualties, ewidencja
+    from pozoga import actions, casualties, ewidencja, tactical
+    monkeypatch.setattr(tactical, "_DONE", False)            # kolumna op_incident.tactical w schemacie testu
+    monkeypatch.setattr(actions, "_DONE", False)
     monkeypatch.setattr(casualties, "_DONE", False)
     monkeypatch.setattr(ewidencja, "_DONE", False)
     monkeypatch.setenv("POZOGA_AUTH", "1")

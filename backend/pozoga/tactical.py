@@ -30,6 +30,8 @@ FEATURES = {   # rodzaj → (geometria, etykieta)
     "pps": ("Point", "punkt przyjęcia sił (PPS)"),
     "sd": ("Point", "stanowisko dowodzenia"),
     "woda": ("Point", "punkt czerpania wody"),
+    "lkp": ("Point", "ostatnie miejsce widzenia (LKP)"),
+    "sektor_p": ("Polygon", "sektor poszukiwań"),
 }
 SPREAD_KINDS = {"pozar_lasu"}
 HOURS = (1, 3, 6)
@@ -185,6 +187,8 @@ def add_feature(iid: int, user: dict | None, kind: str, geom: dict, label: str |
     if inc["status"] == "zakończone":
         raise ValueError("Zdarzenie jest zakończone")
     geom = _check_geom(kind, geom)
+    if kind == "sektor_p":
+        props = {"status": "nieprzeszukany", "team": None, "pct": 0, **(props or {})}
     r = db.query_rows("""INSERT INTO op_feature (incident_id, kind, label, geom, props, created_by)
                          VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s) RETURNING id""",
                       (iid, kind, (label or "").strip()[:80] or None, json.dumps(geom),
@@ -298,10 +302,12 @@ def tactical(iid: int) -> dict:
         if f["kind"] in ("strefa", "sektor"):
             f["analysis"] = exposure(f["geom"], with_roads=f["kind"] == "strefa", evac=evac)
     sp = spread(inc, cond, evac) if inc["kind"] in SPREAD_KINDS else []
+    from . import hazmat, search
     out = {"incident_id": iid, "kind": inc["kind"], "conditions": cond, "features": feats, "spread": sp,
            "water": water(inc["lat"], inc["lon"]), "seveso": seveso_near(inc["lat"], inc["lon"]),
-           "hours": list(HOURS), "spread_note": "Poglądowo: model eliptyczny, jednorodne paliwo, stały wiatr, bez działań gaśniczych."}
-    out["warnings"] = warnings(inc, out)
+           "hours": list(HOURS), "spread_note": "Poglądowo: model eliptyczny, jednorodne paliwo, stały wiatr, bez działań gaśniczych.",
+           "hazmat": hazmat.block(inc, cond, exposure), "search": search.summary(feats)}
+    out["warnings"] = warnings(inc, out) + hazmat.warnings(out["hazmat"])
     return out
 
 
@@ -343,8 +349,9 @@ def check(inc: dict) -> list[dict]:
     """Ostrzeżenia mapy taktycznej → propozycje wpisu do osi czasu (raz na zmianę warunków / rysunku)."""
     from .ai import proposals
     if inc["kind"] not in SPREAD_KINDS and inc["kind"] not in ("pozar_budynku", "chemiczne"):
-        if not db.query_rows("SELECT 1 FROM op_feature WHERE incident_id = %s AND removed_at IS NULL AND kind = 'strefa'",
-                             (inc["id"],)):
+        if not db.query_rows("""SELECT 1 FROM op_feature WHERE incident_id = %s AND removed_at IS NULL AND kind = 'strefa'
+                                UNION ALL SELECT 1 FROM op_incident WHERE id = %s AND tactical ? 'hazmat'""",
+                             (inc["id"], inc["id"])):
             return []
     try:
         t = tactical(inc["id"])
@@ -355,10 +362,13 @@ def check(inc: dict) -> list[dict]:
     c = t["conditions"]
     sig = hashlib.sha1(json.dumps([c["wind_kmh"], c["wind_from"], c["isi"], c["landcover"]]).encode()).hexdigest()[:8]
     for w in t["warnings"]:
+        if w["code"].startswith("hz_obj"):      # obiekty w strefach hazmat → propozycja polecenia ewakuacji (hazmat.observe)
+            continue
         dedup = f"tac:{inc['id']}:{w['code']}:{sig if w['code'].startswith('spread') else ''}"
         p = proposals.create("wpis", {"text": "Ostrzeżenie: " + w["text"], "log_kind": "uwaga"},
                              "Mapa taktyczna: " + ("rozprzestrzenianie (model eliptyczny) przecina zabudowę / obiekty / drogi."
-                                                   if w["code"].startswith("spread") else "zakład Seveso w strefie lub w pobliżu."),
+                                                   if w["code"].startswith("spread") else "substancja niebezpieczna (strefy od KDR)."
+                                                   if w["code"].startswith("hz_") else "zakład Seveso w strefie lub w pobliżu."),
                              incident_id=inc["id"], source="mapa taktyczna", evidence={"code": w["code"], "conditions": c},
                              dedup=dedup, ttl_min=60)
         if p:

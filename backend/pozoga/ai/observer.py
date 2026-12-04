@@ -124,6 +124,8 @@ def run() -> dict:
             made += dispatch_rules.observe(live._row(inc))
             from .. import casualties
             made += casualties.observe(live._row(inc))
+            from .. import hazmat
+            made += hazmat.observe(live._row(inc))
         except Exception as e:  # noqa: BLE001 — jedno zdarzenie nie może zatrzymać obserwatora
             log.exception("obserwator #%s: %s", inc["id"], e)
     queue = 0

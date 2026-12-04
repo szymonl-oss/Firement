@@ -46,7 +46,11 @@ export type Report = { incident_id: number; status: "szkic" | "zatwierdzona"; va
 export type ReportSource = { get(id: number): Promise<Report>; save(id: number, fields: Record<string, any>): Promise<Report>;
   approve(id: number): Promise<Report>; csv?(id: number): string };
 export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[]; ewid?: Ewid; wym?: Wym;
-  cas?: { items: Casualty[]; stats: CasStats } };
+  cas?: { items: Casualty[]; stats: CasStats }; actions?: Actions };
+/** Lista działań (pkt 16) i podpowiedzi specjalistyczne (live/Actions.tsx). */
+export type Actions = { done: { code: string; at: string; author?: string | null }[]; suggested: string[];
+  special: { p18: string[]; groups: string[]; hint: string;
+    pumps?: { PNP: number; AGR: number; note: string; units: { id: string; name: string; minutes: number | null; PNP: number; AGR: number }[] } } | null };
 export type EwidIn = { category?: string; subtype?: string | null; mz_types?: string[]; af_type?: string | null; flags?: string[];
   params?: Record<string, any> };
 export type NearUnit = { id: string; name: string; kind: string; status: string; minutes: number | null; lat: number; lon: number;
@@ -80,7 +84,14 @@ export type Exposure = { ha: number; population: number; buildings: number; buil
   seveso: { id: string; kind: string; name: string | null }[]; roads: { kind: string; label: string; name: string | null }[];
   evac: { id: number; label: string }[] };
 export type TacFeature = { id: number; kind: string; kind_label: string; label: string | null; geom: Geom; at: string; author?: string | null;
-  analysis?: Exposure };
+  analysis?: Exposure; props?: { status?: string; team?: string | null; pct?: number } | null };
+export type HzZone = { kind: "hz_zone" | "hz_evac"; label: string; geom: Geom; toward?: number; analysis: Exposure };
+export type Hazmat = { un: string | null; name: string | null; kemler: string | null; adr_class: string | null; zone_m: number | null;
+  evac_m: number | null; sector_deg: number; note: string | null; at: string; by?: string | null; evac_ordered: string[];
+  kemler_info: { code: string; valid: boolean; water: boolean; text: string } | null; adr_label: string | null; zones: HzZone[]; note_rules: string };
+export type HazmatIn = { un?: string; kemler?: string; adr_class?: string; name?: string; zone_m?: number; evac_m?: number; sector_deg?: number; note?: string };
+export type SearchSum = { n: number; by_status: Record<string, number>; pct: number; km2: number; unassigned: string[] };
+export type SearchIn = { radius_m: number; mode: "pierscienie" | "siatka"; rings?: number; cell_m?: number; replace?: boolean };
 export type Conditions = { source: string; date: string | null; wind_kmh: number; wind_from: number; isi: number; fwi: number | null;
   landcover: string; forest: number; override: any };
 export type Tactical = { incident_id: number; kind: string; conditions: Conditions; features: TacFeature[];
@@ -88,12 +99,16 @@ export type Tactical = { incident_id: number; kind: string; conditions: Conditio
     area_ha: number; exposure: Exposure } }[];
   water: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number }[];
   seveso: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number; label: string }[];
-  warnings: { code: string; level: string; text: string; hours?: number }[]; spread_note: string; local?: boolean };
+  warnings: { code: string; level: string; text: string; hours?: number }[]; spread_note: string; local?: boolean;
+  hazmat?: Hazmat | null; search?: SearchSum | null };
 export interface TacticalSource {
   get(iid: number): Promise<Tactical>;
   addFeature(iid: number, b: { kind: string; geom: Geom; label?: string }): Promise<Tactical>;
   removeFeature(iid: number, fid: number): Promise<Tactical>;
   conditions?(iid: number, b: { wind_kmh?: number; wind_from?: number; isi?: number; landcover?: string; note?: string }): Promise<Tactical>;
+  hazmat?(iid: number, b: HazmatIn): Promise<Tactical>;
+  search?(iid: number, b: SearchIn): Promise<Tactical>;
+  sector?(iid: number, fid: number, b: { status?: string; team?: string; pct?: number }): Promise<Tactical>;
 }
 export const apiTactical: TacticalSource = {
   get: (iid) => get(`/api/live/incidents/${iid}/tactical`),
@@ -104,6 +119,9 @@ export const apiTactical: TacticalSource = {
     return r.json();
   },
   conditions: (iid, b) => post(`/api/live/incidents/${iid}/conditions`, b),
+  hazmat: (iid, b) => post(`/api/live/incidents/${iid}/hazmat`, b),
+  search: (iid, b) => post(`/api/live/incidents/${iid}/search`, b),
+  sector: (iid, fid, b) => post(`/api/live/incidents/${iid}/sectors/${fid}`, b),
 };
 
 /** Siły w akcji (live/Forces.tsx). */
@@ -199,6 +217,7 @@ export interface LiveSource {
   proposeWg?(id: number): Promise<unknown>;
   /** poszkodowani: karty P1… (START, MDR, ZRM) */
   casualty?(id: number, b: CasualtyIn, cid?: number): Promise<Detail>;
+  action?(id: number, code: string, on: boolean): Promise<Detail>;
   /** Informacja ze zdarzenia (IzZ) */
   report?: ReportSource;
   /** kolejka zgłoszeń masowych (brak = źródło jej nie obsługuje) */
@@ -232,6 +251,7 @@ export const apiSource: LiveSource = {
   ewid: (id, b) => post(`/api/live/incidents/${id}/ewid`, b),
   proposeWg: (id) => post(`/api/live/incidents/${id}/requirements/propose`, {}),
   casualty: (id, b, cid) => post(`/api/live/incidents/${id}/casualties${cid ? `/${cid}` : ""}`, b),
+  action: (id, code, on) => post(`/api/live/incidents/${id}/actions`, { code, on }),
   report: {
     get: (id) => get(`/api/live/incidents/${id}/report`),
     save: (id, fields) => post(`/api/live/incidents/${id}/report`, { fields }),

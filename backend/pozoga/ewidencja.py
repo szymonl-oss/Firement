@@ -130,6 +130,12 @@ def auto(iid: int) -> tuple[dict, dict]:
         put("p22", s["p22"])
         put("p23", s["p23"])
         put("p24", s["p24"])
+    from . import actions, hazmat
+    put("p16_dzialania", sorted((a["code"] for a in actions.done(iid)), key=int), "z listy działań")
+    sp = actions.SPECIAL.get(d["kind"])
+    put("p18_miejsce", sp and sp[0], "z rodzaju zdarzenia")
+    hz = hazmat.get(iid) or {}
+    put("p20_un", hz.get("un"), "z rozpoznania (hazmat)")
     put("p25_m2", p.get("area_m2"))
     put("p25_ha", p.get("area_ha"))
     put("p19_prady_wody", p.get("streams"))

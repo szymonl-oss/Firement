@@ -8,6 +8,7 @@ import { EwidSection, SizeChip } from "./Ewid";
 import { WymSection } from "./Wym";
 import { CasSection } from "./Casualties";
 import { ReportSection } from "./Report";
+import { ActionsSection } from "./Actions";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -64,6 +65,7 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       <EwidSection d={d} act={act} busy={busy} closed={closed} />
       <WymSection d={d} act={act} busy={busy} closed={closed} />
       <CasSection d={d} act={act} busy={busy} closed={closed} />
+      <ActionsSection d={d} act={act} busy={busy} closed={closed} />
 
       <h3>Zastępy ({d.dispatches.filter((x) => x.status !== "zakończony").length} w akcji)</h3>
       {!d.dispatches.length && <p className="small muted">Nikt nie jest zadysponowany.</p>}

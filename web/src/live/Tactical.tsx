@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useLive, type Exposure, type Geom, type Tactical } from "./store";
+import { HazmatPanel, SearchPanel } from "./Hazmat";
 
 /** Mapa taktyczna w karcie zdarzenia: warunki (prognoza albo meldunek z miejsca), ostrzeżenia, rozprzestrzenianie
  *  1/3/6 h z ekspozycją, narzędzia rysowania (strefy, sektory, linie, PPS, SD, woda), analiza stref, punkty wody, Seveso.
@@ -13,6 +14,7 @@ const TOOLS: { kind: string; type: Geom["type"]; label: string; hint: string }[]
   { kind: "pps", type: "Point", label: "PPS", hint: "Kliknij miejsce punktu przyjęcia sił" },
   { kind: "sd", type: "Point", label: "Stanowisko dowodzenia", hint: "Kliknij miejsce stanowiska dowodzenia" },
   { kind: "woda", type: "Point", label: "Punkt wody", hint: "Kliknij punkt czerpania wody" },
+  { kind: "lkp", type: "Point", label: "LKP", hint: "Kliknij ostatnie miejsce, w którym widziano osobę" },
 ];
 const DIRS: [number, string][] = [[0, "N"], [45, "NE"], [90, "E"], [135, "SE"], [180, "S"], [225, "SW"], [270, "W"], [315, "NW"]];
 const DIR_PL: Record<string, string> = { N: "północy", NE: "płn.-wsch.", E: "wschodu", SE: "płd.-wsch.", S: "południa", SW: "płd.-zach.",
@@ -90,6 +92,8 @@ export function TacticalSection({ id, closed }: { id: number; closed: boolean })
       {t.warnings.length > 0 && (
         <ul className="tac-warn">{t.warnings.map((w) => <li key={w.code} className={`lv-${w.level}`}><span className="ai-tag">AI</span> {w.text}</li>)}</ul>
       )}
+      <HazmatPanel id={id} t={t} write={write} busy={busy} run={run} />
+      <SearchPanel id={id} t={t} write={write} busy={busy} run={run} />
       {t.spread.length > 0 && (
         <>
           <table className="tac-spread small">
@@ -121,9 +125,9 @@ export function TacticalSection({ id, closed }: { id: number; closed: boolean })
         </div>
       )}
       {msg && <p className="small err" role="alert">{msg}</p>}
-      {t.features.length > 0 && (
+      {t.features.some((f) => f.kind !== "sektor_p") && (
         <ul className="tac-feats">
-          {t.features.map((f) => (
+          {t.features.filter((f) => f.kind !== "sektor_p").map((f) => (
             <li key={f.id} className={`tf tk-${f.kind}`}>
               <span className="tf-main"><b>{f.kind_label}{f.label ? ` „${f.label}”` : ""}</b>
                 {f.analysis && <span className="small">{n1(f.analysis.ha)} ha · ok. {f.analysis.population} os. · {f.analysis.buildings} bud.

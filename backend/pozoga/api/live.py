@@ -358,6 +358,99 @@ def conditions_set(iid: int, body: ConditionsIn):
         _err(e)
 
 
+class HazmatIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    un: str | None = Field(None, max_length=4)
+    kemler: str | None = Field(None, max_length=5)
+    adr_class: str | None = Field(None, max_length=4)
+    name: str | None = Field(None, max_length=120)
+    zone_m: float | None = None
+    evac_m: float | None = None
+    sector_deg: float | None = None
+    note: str | None = Field(None, max_length=160)
+
+
+@router.post("/incidents/{iid}/hazmat")
+def hazmat_set(iid: int, body: HazmatIn):
+    """Substancja niebezpieczna (UN, Kemler, klasa ADR) i strefy od KDR; wszystkie puste = usunięcie."""
+    from .. import hazmat
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        hazmat.set_hazmat(iid, u, body.un, body.kemler, body.adr_class, body.name, body.zone_m, body.evac_m, body.sector_deg,
+                          body.note)
+        return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+@router.get("/hazmat/meta")
+def hazmat_meta():
+    from .. import hazmat
+    return {"un": {k: {"name": v[0], "kemler": v[1], "adr_class": v[2], "source": v[3]} for k, v in hazmat.UN_COMMON.items()},
+            "adr_classes": hazmat.ADR_CLASSES, "limits": hazmat.LIMITS, "note": hazmat.NOTE}
+
+
+class SearchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    radius_m: float
+    mode: str = "pierscienie"
+    rings: int = 3
+    cell_m: float | None = None
+    replace: bool = False
+
+
+@router.post("/incidents/{iid}/search")
+def search_generate(iid: int, body: SearchIn):
+    """Sektory poszukiwań wokół LKP (albo miejsca zdarzenia): pierścienie albo siatka."""
+    from .. import search
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        search.generate(iid, u, body.radius_m, body.mode, body.rings, body.cell_m, body.replace)
+        return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+class SectorIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str | None = None
+    team: str | None = Field(None, max_length=60)
+    pct: float | None = None
+
+
+@router.post("/incidents/{iid}/sectors/{fid}")
+def sector_update(iid: int, fid: int, body: SectorIn):
+    from .. import search
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        search.update(iid, fid, u, body.status, body.team, body.pct)
+        return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+class ActionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(max_length=4)
+    on: bool = True
+
+
+@router.post("/incidents/{iid}/actions")
+def action_toggle(iid: int, body: ActionIn):
+    """Lista działań (pkt 16): odhaczenie → wpis w osi czasu i pkt 16 IzZ."""
+    from .. import actions
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        actions.toggle(iid, u, body.code, body.on)
+    except (ValueError, LookupError) as e:
+        _err(e)
+    return live.detail(iid)
+
+
 # ------------------------------------------------------------------ siły w akcji
 @router.get("/forces")
 def forces_board(mode: str = "real"):
