@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import auth, live
+from .. import auth, live, tactical
 from . import area as area_api
 from .auth import require_area
 from .ops import _guard_write
@@ -164,3 +164,61 @@ def nearest(lat: float, lon: float, equipment: str | None = None, kind: str | No
 @router.get("/locate")
 def locate(lat: float, lon: float):
     return live.locate(lat, lon)
+
+
+# ------------------------------------------------------------------ mapa taktyczna
+@router.get("/incidents/{iid}/tactical")
+def tactical_get(iid: int):
+    _inc(iid)
+    try:
+        return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+class FeatureIn(BaseModel):
+    kind: str
+    geom: dict
+    label: str | None = Field(None, max_length=80)
+
+
+@router.post("/incidents/{iid}/features")
+def feature_add(iid: int, body: FeatureIn):
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        tactical.add_feature(iid, u, body.kind, body.geom, body.label)
+        return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+@router.delete("/incidents/{iid}/features/{fid}")
+def feature_remove(iid: int, fid: int):
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        tactical.remove_feature(iid, fid, u)
+        return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+class ConditionsIn(BaseModel):
+    wind_kmh: float | None = None
+    wind_from: float | None = None
+    isi: float | None = None
+    landcover: str | None = None
+    note: str | None = Field(None, max_length=120)
+
+
+@router.post("/incidents/{iid}/conditions")
+def conditions_set(iid: int, body: ConditionsIn):
+    """Warunki z miejsca akcji (nadpisują prognozę); wszystkie puste = powrót do prognozy."""
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        tactical.set_conditions(iid, u, body.wind_kmh, body.wind_from, body.isi, body.landcover, body.note)
+        return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)

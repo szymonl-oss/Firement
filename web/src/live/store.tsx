@@ -49,6 +49,39 @@ export interface CallsSource {
   plan(mode: string): Promise<{ proposals: Proposal[]; unassigned: number }>;
   summary(mode?: string): Promise<CallSummary>;
 }
+/** Mapa taktyczna zdarzenia (live/Tactical.tsx). */
+export type Geom = { type: "Point" | "LineString" | "Polygon"; coordinates: any };
+export type Exposure = { ha: number; population: number; buildings: number; buildings_wui: number;
+  objects: { id: string; kind: string; label: string; name: string | null; lat: number; lon: number }[];
+  seveso: { id: string; kind: string; name: string | null }[]; roads: { kind: string; label: string; name: string | null }[];
+  evac: { id: number; label: string }[] };
+export type TacFeature = { id: number; kind: string; kind_label: string; label: string | null; geom: Geom; at: string; author?: string | null;
+  analysis?: Exposure };
+export type Conditions = { source: string; date: string | null; wind_kmh: number; wind_from: number; isi: number; fwi: number | null;
+  landcover: string; forest: number; override: any };
+export type Tactical = { incident_id: number; kind: string; conditions: Conditions; features: TacFeature[];
+  spread: { type: "Feature"; geometry: Geom; properties: { hours: number; fuel: string; ros_m_min: number; head_m: number; back_m: number;
+    area_ha: number; exposure: Exposure } }[];
+  water: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number }[];
+  seveso: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number; label: string }[];
+  warnings: { code: string; level: string; text: string; hours?: number }[]; spread_note: string; local?: boolean };
+export interface TacticalSource {
+  get(iid: number): Promise<Tactical>;
+  addFeature(iid: number, b: { kind: string; geom: Geom; label?: string }): Promise<Tactical>;
+  removeFeature(iid: number, fid: number): Promise<Tactical>;
+  conditions(iid: number, b: { wind_kmh?: number; wind_from?: number; isi?: number; landcover?: string; note?: string }): Promise<Tactical>;
+}
+export const apiTactical: TacticalSource = {
+  get: (iid) => get(`/api/live/incidents/${iid}/tactical`),
+  addFeature: (iid, b) => post(`/api/live/incidents/${iid}/features`, b),
+  removeFeature: async (iid, fid) => {
+    const r = await fetch(`/api/live/incidents/${iid}/features/${fid}`, { method: "DELETE", credentials: "same-origin", headers: csrfHeaders() });
+    if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).detail || m; } catch { /* */ } throw new Error(m); }
+    return r.json();
+  },
+  conditions: (iid, b) => post(`/api/live/incidents/${iid}/conditions`, b),
+};
+
 export const CALL_PRIORITY: Record<number, string> = { 1: "P1", 2: "P2", 3: "P3" };
 export const CALL_RGB: Record<number, [number, number, number]> = { 1: [200, 32, 47], 2: [239, 125, 22], 3: [92, 116, 140] };
 
@@ -117,6 +150,8 @@ export interface LiveSource {
   nearest(id: number, o?: { equipment?: string; limit?: number }): Promise<NearUnit[]>;
   /** kolejka zgłoszeń masowych (brak = źródło jej nie obsługuje) */
   calls?: CallsSource;
+  /** mapa taktyczna zdarzenia */
+  tactical?: TacticalSource;
 }
 
 export const apiCalls: CallsSource = {
@@ -141,15 +176,21 @@ export const apiSource: LiveSource = {
   nearest: (id, o = {}) => get(`/api/live/incidents/${id}/nearest?limit=${o.limit ?? 8}${o.equipment ? `&equipment=${o.equipment}` : ""}`),
   ai: apiAi,
   calls: apiCalls,
+  tactical: apiTactical,
 };
 
 /** Wskazanie punktu: zwraca funkcję anulowania (np. zamknięcie formularza w trakcie wskazywania). */
+/** Rysowanie na mapie: punkt, linia albo obszar (klik — wierzchołek, Enter / dwuklik — koniec, Esc — anuluj). */
+export type PickShape = ((type: "Point" | "LineString" | "Polygon", cb: (g: Geom) => void, label?: string) => () => void) | null;
 export type PickPoint = ((cb: (lat: number, lon: number) => void, label?: string) => () => void) | null;
 type Ctx = {
   available: boolean; canWrite: boolean; source: LiveSource; incidents: Incident[]; version: number; reload: () => void;
   bump: () => void; error: string | null;
   /** wskazanie punktu na mapie (rejestruje mapa sytuacyjna) */
   pickPoint: PickPoint; setPickPoint: (f: PickPoint) => void;
+  pickShape: PickShape; setPickShape: (f: PickShape) => void;
+  /** obraz taktyczny otwartej karty zdarzenia (rysuje go mapa) */
+  tac: Tactical | null; setTac: (t: Tactical | null) => void;
   /** odtwarzacz ćwiczenia (demo) podmienia źródło */
   setSource: (s: LiveSource | null) => void; player: boolean;
   /** ćwiczenie na żywo w demo: id nagrania (odtwarza live/player.tsx) */
@@ -163,7 +204,7 @@ type Ctx = {
 };
 const LiveCtx = createContext<Ctx | null>(null);
 export const useLive = () => useContext(LiveCtx)!;
-export const LIVE_KINDS = new Set(["incident", "incident_log", "dispatch", "proposal", "proposal_decision", "ai", "call"]);
+export const LIVE_KINDS = new Set(["incident", "incident_log", "dispatch", "proposal", "proposal_decision", "ai", "call", "tactical"]);
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
@@ -175,6 +216,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pickPoint, setPickPointRaw] = useState<PickPoint>(null);
+  const [pickShape, setPickShapeRaw] = useState<PickShape>(null);
+  const setPickShape = useCallback((f: PickShape) => setPickShapeRaw(() => f), []);
+  const [tac, setTac] = useState<Tactical | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [calls, setCalls] = useState<Call[]>([]);
   const [askAi, setAskAi] = useState<Ctx["askAi"]>(null);
@@ -195,9 +239,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { reload(); }, [reload, source, auth.user?.id]);
   const bump = useCallback(() => { setVersion((v) => v + 1); reload(); }, [reload]);
   useTeamEvents((e) => { if (LIVE_KINDS.has(e.kind) && !custom) bump(); }, [bump, custom]);
-  const value = useMemo(() => ({ available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint,
+  const value = useMemo(() => ({ available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, pickShape, setPickShape, tac, setTac,
     setSource: setCustom, player: !!custom, proposals, calls, askAi, openAi, exercise, startExercise, stopExercise }),
-  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, custom, proposals, calls, askAi, openAi,
+  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, pickShape, setPickShape, tac, custom, proposals, calls, askAi, openAi,
     exercise, startExercise, stopExercise]);
   return <LiveCtx.Provider value={value}>{children}</LiveCtx.Provider>;
 }

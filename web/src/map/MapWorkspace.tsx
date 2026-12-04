@@ -22,7 +22,8 @@ import { useObserved, buildObserved } from "./layers/observed";
 import { useRadarAccum, buildRadarAccum, hhmm, calText } from "./layers/radar24";
 import type { Selection, Focus } from "./types";
 import { useLive } from "../live/store";
-import { buildCalls, buildLive } from "../live/layer";
+import { buildCalls, buildDrawing, buildLive, buildTactical } from "../live/layer";
+import type { Geom } from "../live/store";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 
@@ -77,6 +78,57 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       return () => { m.off("click", h); end(); };
     });
     return () => live.setPickPoint(null);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // rysowanie na mapie taktycznej: klik — wierzchołek, Enter / dwuklik — koniec, Backspace — cofnij, Esc — anuluj
+  type Draw = { type: "Point" | "LineString" | "Polygon"; pts: [number, number][]; label: string; cb: (g: Geom) => void };
+  const [draw, setDraw] = useState<Draw | null>(null);
+  const drawRef = useRef<Draw | null>(null);
+  const drawEnd = useRef<(() => void) | null>(null);
+  const finishDraw = (ok: boolean) => {
+    const d = drawRef.current;
+    if (!d) return;
+    const pts = d.pts.filter((p, i) => i === 0 || Math.abs(p[0] - d.pts[i - 1][0]) > 1e-7 || Math.abs(p[1] - d.pts[i - 1][1]) > 1e-7);
+    if (ok && d.type !== "Point" && pts.length < (d.type === "Polygon" ? 3 : 2)) return;
+    drawEnd.current?.();
+    drawRef.current = null; setDraw(null);
+    if (ok) d.cb(d.type === "Polygon" ? { type: "Polygon", coordinates: [[...pts, pts[0]]] } : d.type === "LineString"
+      ? { type: "LineString", coordinates: pts } : { type: "Point", coordinates: pts[0] });
+  };
+  useEffect(() => {
+    live.setPickShape((type, cb, label) => {
+      const m = mapApi.current?.map();
+      if (!m) return () => {};
+      drawEnd.current?.();
+      const d: Draw = { type, pts: [], label: label || "Rysuj na mapie", cb };
+      drawRef.current = d; setDraw({ ...d }); setRightOpen(true);
+      picking.current = true;
+      m.getCanvas().style.cursor = "crosshair";
+      m.doubleClickZoom.disable();
+      const click = (e: any) => {
+        const cur = drawRef.current;
+        if (!cur) return;
+        cur.pts = [...cur.pts, [e.lngLat.lng, e.lngLat.lat]];
+        setDraw({ ...cur });
+        if (cur.type === "Point") finishDraw(true);
+      };
+      const dbl = () => finishDraw(true);
+      m.on("click", click); m.on("dblclick", dbl);
+      const end = () => {
+        m.off("click", click); m.off("dblclick", dbl);
+        m.getCanvas().style.cursor = ""; setTimeout(() => { m.doubleClickZoom.enable(); picking.current = false; }, 0);
+        drawEnd.current = null;
+      };
+      drawEnd.current = end;
+      return () => { drawRef.current = null; setDraw(null); end(); };
+    });
+    const key = (e: KeyboardEvent) => {
+      if (!drawRef.current || (e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
+      if (e.key === "Enter") { e.preventDefault(); finishDraw(true); }
+      else if (e.key === "Escape") { e.preventDefault(); finishDraw(false); }
+      else if (e.key === "Backspace") { e.preventDefault(); const c = drawRef.current; c.pts = c.pts.slice(0, -1); setDraw({ ...c }); }
+    };
+    window.addEventListener("keydown", key);
+    return () => { live.setPickShape(null); window.removeEventListener("keydown", key); drawEnd.current?.(); };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const openLive = live.incidents.filter((i) => i.status !== "zakończone");
   const newCalls = live.calls.filter((c) => c.status === "nowe");
@@ -269,8 +321,12 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     [live.incidents, live.available, sel]);
   const callsL = useMemo(() => buildCalls(live.calls, live.proposals, { on: live.available, selId: sel?.type === "call" ? sel.id : undefined,
     zoom, tip, pick }), [live.calls, live.proposals, live.available, sel, zoom < 10.5]);
-  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL, ...callsL, ...liveL],
-    [underL, rainL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL, callsL, liveL]);
+  const tacL = useMemo(() => buildTactical(sel?.type === "op" && live.tac && String(live.tac.incident_id) === sel.id ? live.tac : null, { tip }),
+    [live.tac, sel]);
+  const drawL = useMemo(() => buildDrawing(draw), [draw]);
+  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
+    ...tacL, ...callsL, ...liveL, ...drawL],
+    [underL, rainL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
@@ -314,6 +370,12 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
           <div className="map-notes">
           {pickingPoint && <div className="map-note map-banner small pick-banner"><b>{pickingPoint}</b></div>}
+          {draw && <div className="map-note map-banner small pick-banner draw-banner">
+            <b>{draw.label}</b>{draw.type !== "Point" && <span> · punkty: {draw.pts.length}</span>}
+            {draw.type !== "Point" && <button className="btn primary small" disabled={draw.pts.length < (draw.type === "Polygon" ? 3 : 2)}
+              onClick={() => finishDraw(true)}>Zakończ (Enter)</button>}
+            {draw.pts.length > 0 && draw.type !== "Point" && <button className="btn small" onClick={() => { const c = drawRef.current!; c.pts = c.pts.slice(0, -1); setDraw({ ...c }); }}>Cofnij</button>}
+            <button className="btn small" onClick={() => finishDraw(false)}>Anuluj (Esc)</button></div>}
           {hiddenModerate && <div className="map-note map-banner small">
             <span>Poziom umiarkowany{hiddenModerate.hz.length ? ` (${hiddenModerate.hz.join(", ")})` : ""}: {hiddenModerate.parts} — ukryte, by było widać wysokie.</span>
             <button className="link" onClick={() => setMinLevel(2)}>Pokaż</button></div>}

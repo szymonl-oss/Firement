@@ -1065,3 +1065,31 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .call-last { margin: 4px 0 0; padding-left: 16px; }
 .call-list.closed .call-row { opacity: .7; }
 .ss-p1 { color: var(--critical); font-weight: 600; }
+
+/* Mapa taktyczna */
+.tac { margin-top: 6px; }
+.tac-cond { margin: 4px 0; }
+.tac-form { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; padding: 8px 10px; margin: 6px 0; background: var(--surface-2); border-radius: 6px; }
+.tac-form label { display: flex; flex-direction: column; gap: 2px; color: var(--text-secondary); }
+.tac-form input, .tac-form select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 4px; padding: 3px 6px; width: 90px; }
+.tac-form .tac-note input, .tac-form label:has(input[autofocus]) input { width: 200px; }
+.tac-form .row-btns { width: 100%; }
+.tac-warn { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.tac-warn li { font-size: 12px; padding: 6px 8px; border-left: 3px solid var(--serious); background: var(--surface-2); border-radius: 4px; }
+.tac-warn li.lv-critical { border-left-color: var(--critical); }
+.tac-spread { width: 100%; border-collapse: collapse; margin: 6px 0 2px; }
+.tac-spread th, .tac-spread td { text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tac-spread th { color: var(--text-secondary); font-weight: 500; }
+.tac-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0; }
+.tac-tools .btn.on { outline: 2px solid var(--accent); }
+.tac-feats { list-style: none; padding: 0; margin: 6px 0; }
+.tf { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0 5px 8px; border-bottom: 1px solid var(--line); border-left: 3px solid var(--line-strong); }
+.tf-main { display: flex; flex-direction: column; gap: 1px; }
+.tf.tk-strefa { border-left-color: var(--critical); }
+.tf.tk-sektor, .tf.tk-pps { border-left-color: #1f4fbf; }
+.tf.tk-linia { border-left-color: #8c141e; }
+.tf.tk-ewakuacja { border-left-color: #16823c; }
+.tf.tk-woda { border-left-color: #0096c7; }
+.tac-water { margin: 4px 0; }
+.tac-water ul { margin: 4px 0; padding-left: 18px; }
+.draw-banner { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import os
 
-from .. import db, live
+from .. import db, live, tactical
 from . import proposals, store
 
 log = logging.getLogger(__name__)
@@ -119,6 +119,7 @@ def run() -> dict:
     for inc in db.query_rows("SELECT * FROM op_incident WHERE status <> 'zakończone' ORDER BY id"):
         try:
             made += check_incident(live._row(inc))
+            made += tactical.check(live._row(inc))
         except Exception as e:  # noqa: BLE001 — jedno zdarzenie nie może zatrzymać obserwatora
             log.exception("obserwator #%s: %s", inc["id"], e)
     queue = 0

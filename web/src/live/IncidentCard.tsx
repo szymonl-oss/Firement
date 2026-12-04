@@ -3,6 +3,7 @@ import { cleanName } from "../ui";
 import { Close } from "../icons";
 import { STATUS, STAGES, PRIORITY, useLive, useIncident, ago, hm, type Detail, type NearUnit } from "./store";
 import { ProposalList, ReportDraft } from "./ai";
+import { TacticalSection } from "./Tactical";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -91,6 +92,8 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
           </ul>
         </details>
       )}
+
+      <TacticalSection id={id} closed={closed} />
 
       <h3>Oś czasu</h3>
       {canWrite && !closed && (

@@ -1,7 +1,7 @@
 /** Warstwa „Akcje”: otwarte zdarzenia dziennika akcji (kolor = status, większy znacznik = pilne, obwódka = zaznaczone). */
-import { PathLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
+import { PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { latLngToCell } from "h3-js";
-import { CALL_PRIORITY, CALL_RGB, STATUS_RGB, type Call, type Incident, type Proposal } from "./store";
+import { CALL_PRIORITY, CALL_RGB, STATUS_RGB, type Call, type Incident, type Proposal, type TacFeature, type Tactical } from "./store";
 import type { Tip, Pick } from "../map/types";
 
 export function buildLive(incidents: Incident[], o: { on: boolean; selId?: string; tip: Tip; pick: Pick }) {
@@ -85,4 +85,82 @@ export function buildCalls(calls: Call[], proposals: Proposal[], o: { on: boolea
     }));
   }
   return layers;
+}
+
+const TAC_RGB: Record<string, [number, number, number]> = { strefa: [200, 32, 47], sektor: [31, 79, 191], linia: [140, 20, 30],
+  ewakuacja: [22, 130, 60], pps: [31, 79, 191], sd: [26, 30, 35], woda: [0, 150, 199] };
+const TAC_TXT: Record<string, string> = { pps: "PPS", sd: "SD", woda: "W" };
+
+/** Warstwa mapy taktycznej otwartego zdarzenia: rozprzestrzenianie 1/3/6 h, strefy i sektory, linie, PPS/SD/woda,
+ *  punkty wody z OSM i zakłady Seveso w pobliżu. */
+export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
+  if (!t) return [];
+  const spread = [...t.spread].reverse();
+  const feats = t.features;
+  const polys = feats.filter((f) => f.geom.type === "Polygon");
+  const lines = feats.filter((f) => f.geom.type === "LineString");
+  const pts = feats.filter((f) => f.geom.type === "Point");
+  const labelOf = (f: TacFeature) => (f.kind === "sektor" || f.kind === "strefa" ? f.label || "" : TAC_TXT[f.kind] || "");
+  const center = (f: TacFeature): [number, number] => {
+    if (f.geom.type === "Point") return f.geom.coordinates;
+    const c = f.geom.type === "Polygon" ? f.geom.coordinates[0].slice(0, -1) : f.geom.coordinates;
+    return [c.reduce((a: number, p: number[]) => a + p[0], 0) / c.length, c.reduce((a: number, p: number[]) => a + p[1], 0) / c.length];
+  };
+  return [
+    new PolygonLayer({
+      id: "tac-spread", data: spread, getPolygon: (f: any) => f.geometry.coordinates, stroked: true, filled: true, lineWidthUnits: "pixels",
+      getLineWidth: 1.5, getFillColor: (f: any) => [239, 125, 22, f.properties.hours <= 1 ? 90 : f.properties.hours <= 3 ? 55 : 30],
+      getLineColor: [200, 90, 10, 230], pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>Rozprzestrzenianie ${x.object.properties.hours} h</b> (poglądowo)<br/>` +
+        `${x.object.properties.exposure.ha} ha · ok. ${x.object.properties.exposure.population} os. · ${x.object.properties.exposure.buildings} bud.` : null, x),
+    }),
+    new PolygonLayer({
+      id: "tac-polys", data: polys, getPolygon: (f: TacFeature) => f.geom.coordinates, stroked: true, filled: true, lineWidthUnits: "pixels",
+      getLineWidth: 2.5, getFillColor: (f: TacFeature) => [...TAC_RGB[f.kind], f.kind === "strefa" ? 45 : 12] as any,
+      getLineColor: (f: TacFeature) => [...TAC_RGB[f.kind], 255] as any, pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` +
+        (x.object.analysis ? `<br/>ok. ${x.object.analysis.population} os. · ${x.object.analysis.buildings} bud.` : "") : null, x),
+    }),
+    new PathLayer({
+      id: "tac-lines", data: lines, getPath: (f: TacFeature) => f.geom.coordinates, widthUnits: "pixels", getWidth: 4,
+      getColor: (f: TacFeature) => [...TAC_RGB[f.kind], 235] as any, capRounded: true, jointRounded: true, pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` : null, x),
+    }),
+    new ScatterplotLayer({
+      id: "tac-water", data: t.water, getPosition: (w: any) => [w.lon, w.lat], radiusUnits: "pixels", getRadius: 4, stroked: true,
+      lineWidthUnits: "pixels", getLineWidth: 1, getFillColor: [0, 150, 199, 200], getLineColor: [255, 255, 255, 255], pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind}${x.object.name ? " " + x.object.name : ""}</b><br/>${x.object.m} m od zdarzenia` : null, x),
+    }),
+    new ScatterplotLayer({
+      id: "tac-seveso", data: t.seveso, getPosition: (w: any) => [w.lon, w.lat], radiusUnits: "pixels", getRadius: 7, stroked: true,
+      lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: [124, 58, 237, 220], getLineColor: [255, 255, 255, 255], pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>Seveso: ${x.object.name || ""}</b><br/>${x.object.label} · ${x.object.m} m` : null, x),
+    }),
+    new ScatterplotLayer({
+      id: "tac-pts", data: pts, getPosition: (f: TacFeature) => f.geom.coordinates, radiusUnits: "pixels", getRadius: 9, stroked: true,
+      lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: (f: TacFeature) => [...TAC_RGB[f.kind], 235] as any,
+      getLineColor: [255, 255, 255, 255], pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` : null, x),
+    }),
+    new TextLayer({
+      id: "tac-labels-pt", data: pts.filter((f) => labelOf(f)), getPosition: (f: TacFeature) => center(f), getText: labelOf, getSize: 9,
+      getColor: [255, 255, 255, 255], fontWeight: 700, fontSettings: { sdf: true }, characterSet: "auto",
+    }),
+    new TextLayer({
+      id: "tac-labels", data: [...polys, ...lines].filter((f) => f.label), getPosition: (f: TacFeature) => center(f), getText: (f: TacFeature) => f.label || "",
+      getSize: 12, getColor: (f: TacFeature) => [...TAC_RGB[f.kind], 255] as any, fontWeight: 700, outlineWidth: 3,
+      outlineColor: [255, 255, 255, 230], fontSettings: { sdf: true }, characterSet: "auto",
+    }),
+  ];
+}
+
+/** Podgląd rysowanego kształtu (wierzchołki + linia, obszar domknięty). */
+export function buildDrawing(d: { type: string; pts: [number, number][] } | null) {
+  if (!d || !d.pts.length) return [];
+  const path = d.type === "Polygon" && d.pts.length > 2 ? [...d.pts, d.pts[0]] : d.pts;
+  return [
+    new PathLayer({ id: "draw-path", data: [{ path }], getPath: (x: any) => x.path, widthUnits: "pixels", getWidth: 2.5, getColor: [31, 79, 191, 255] }),
+    new ScatterplotLayer({ id: "draw-pts", data: d.pts, getPosition: (p: any) => p, radiusUnits: "pixels", getRadius: 5, stroked: true,
+      lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: [255, 255, 255, 255], getLineColor: [31, 79, 191, 255] }),
+  ];
 }
