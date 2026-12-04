@@ -202,7 +202,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     if (!n && !recs && !warn) return null;
     const parts = [n ? `${fmt(n)} ${n === 1 ? "komórka" : "komórek"}` : null, recs ? `${recs} ${plural(recs, "zadanie", "zadania", "zadań")}` : null,
       warn ? `ostrzeżenia 1. stopnia w ${warn} ${warn === 1 ? "powiecie" : "powiatach"}` : null].filter(Boolean).join(", ");
-    return { parts, hz: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([h]) => HZ_SHORT[h] || h) };
+    // zima: nazwa mechanizmu z zadań (gołoledź / śnieg / mróz), inaczej ogólnie „zima”
+    const mechs = [...new Set(shownRecs.filter((r: any) => r.hazard === "cold" && r.level === 2 && r.mech_name).map((r: any) => r.mech_name as string))];
+    const coldName = mechs.length ? mechs.join(", ") : "zima";
+    return { parts, hz: Object.entries(by).sort((a, b) => b[1] - a[1]).map(([h]) => h === "cold" ? coldName : HZ_SHORT[h] || h) };
   }, [hz.cells, hz.warn, shownRecs, hazard, minLevel, on, time.delta]);
   const infraL = useInfraLayers({ on, kinds, data: infraData, onlyQ1, onlyHot, hotIds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick });
   const fireL = useMemo(() => buildFires(fires, { on, selection: sel, scenario: spread, burned, tip, pick }),
