@@ -100,14 +100,21 @@ jobs:
       - name: Wskaźnik na main (wdrożenie Vercel)
         run: |
           URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE}/demo-data-${D}.tar.gz"
-          cd backend && python -m pozoga.demo_bundle pointer ../web/public/data "$RUNNER_TEMP/demo-data-$D.tar.gz" "$URL" ../web/demo-data.json
+          cd backend && python -m pozoga.demo_bundle pointer ../web/public/data "$RUNNER_TEMP/demo-data-$D.tar.gz" "$URL" "$RUNNER_TEMP/demo-data.json"
           cd ..
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/demo-data.json
-          git commit -m "Demo: dane z $D (potok demo-daily)"
-          git checkout -- . && git clean -fdq web/public/data     # eksport jest już w paczce — czyste drzewo do rebase
+          git reset --hard --quiet && git clean -fdq web/public/data     # eksport jest już w paczce
+          # Wskaźnik zawsze na świeżym main (bez rebase): checkout z początku przebiegu bywa nieaktualny,
+          # np. gdy poprzedni przebieg z kolejki zdążył zapisać swój wskaźnik. Nieudany push = błąd kroku.
           for i in 1 2 3 4; do
-            git pull --rebase --quiet origin main && git push origin HEAD:main && break
+            git fetch --quiet origin main
+            git checkout --quiet -B demo-pointer origin/main
+            cp "$RUNNER_TEMP/demo-data.json" web/demo-data.json
+            git add web/demo-data.json
+            git diff --cached --quiet && { echo "wskaźnik bez zmian"; exit 0; }
+            git commit --quiet -m "Demo: dane z $D (potok demo-daily)"
+            git push origin HEAD:main && exit 0
             sleep $((i * 10))
           done
+          echo "::error::nie udało się zapisać wskaźnika na main"; exit 1
