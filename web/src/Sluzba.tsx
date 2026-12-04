@@ -111,7 +111,8 @@ function Readiness() {
       </div>
       <div className="card">
         <h3>Jednostki</h3>
-        {areaId === "pl" ? <p className="small muted">Wybierz województwo, komendę albo gminę, by zobaczyć jednostki.</p> : (
+        {areaId === "pl" ? <p className="small muted">Wybierz województwo, komendę albo gminę, by zobaczyć jednostki.</p>
+          : STATIC && areaId.startsWith("gmi:") ? <p className="small muted">Wersja demonstracyjna: tabela jednostek dla województw i komend — wybierz komendę.</p> : (
           <>
             <div className="form-row">
               <label className="small">Szukaj <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="nazwa jednostki" /></label>
@@ -280,7 +281,10 @@ function Objects() {
           {write && areaId !== "pl" && <button className="btn small" onClick={cand} title="Szkoły, przedszkola, szpitale, DPS z OSM i zakłady Seveso w obszarze">Kandydaci z OSM i Seveso</button>}
         </div>
         {msg && <p className="small" role="status">{msg}</p>}
-        {list.err && <p className="small login-err">{list.err}</p>}
+        {list.err && (STATIC ? <p className="small demo-note">Wersja demonstracyjna: karty obiektów (kandydaci z OSM i Seveso „do weryfikacji”)
+          tylko dla KP PSP w Kościerzynie — wybierz tę komendę, województwo pomorskie albo kraj.</p> : <p className="small login-err">{list.err}</p>)}
+        {STATIC && !list.err && <p className="small demo-note">Wersja demonstracyjna: karty to kandydaci z OSM i Seveso „do weryfikacji” (bez danych z rozpoznania);
+          zapisywanie, czynności i terminy działają na serwerze z kontami.</p>}
         <table className="table small">
           <thead><tr><th>obiekt</th><th>rodzaj (kod)</th><th>kond.</th><th>osób</th><th>stan</th><th>najbliższa czynność</th><th>nieprawidłowości</th></tr></thead>
           <tbody>{rows.map((o) => (
@@ -466,7 +470,11 @@ function Daily() {
   const [mode, setMode] = useState("real");
   const [zast, setZast] = useState("");
   const [print, setPrint] = useState(false);
-  const url = STATIC ? `/api/daily?area=${areaId}&days=${days}`
+  // demo: brak zdarzeń rzeczywistych — zestawienie z nagranych ćwiczeń (tryb ćwiczenia, liczone przez backend przy nagraniu)
+  const ex = useLoad<{ id: string; title: string }[]>(STATIC ? "/api/live/index" : null);
+  const [exId, setExId] = useState("");
+  const exSel = exId || ex.d?.[0]?.id || "";
+  const url = STATIC ? (exSel ? `/api/daily/exercise/${exSel}` : null)
     : `/api/daily?area=${areaId}&days=${days}&mode=${mode}${day ? `&day=${day}` : ""}${zast ? `&zastepy=${zast}` : ""}`;
   const { d, err } = useLoad<any>(url);
   return (
@@ -475,8 +483,10 @@ function Daily() {
         <h3>Zestawienie dobowe</h3>
         <div className="form-row">
           {!STATIC && <label className="small">Doba <input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>}
-          <label className="small">Okres <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={1}>doba</option><option value={7}>7 dni</option><option value={31}>31 dni</option></select></label>
+          {STATIC ? <label className="small">Ćwiczenie <select value={exSel} onChange={(e) => setExId(e.target.value)}>
+            {(ex.d || []).map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+            : <label className="small">Okres <select value={days} onChange={(e) => setDays(Number(e.target.value))}>
+              <option value={1}>doba</option><option value={7}>7 dni</option><option value={31}>31 dni</option></select></label>}
           {!STATIC && <label className="small">Tryb <select value={mode} onChange={(e) => setMode(e.target.value)}>
             <option value="real">rzeczywiste</option><option value="exercise">ćwiczenia</option></select></label>}
           {!STATIC && <label className="small" title="W dokumentach nie ma jednej wartości dla kraju — ustaw próg obowiązujący w komendzie">
@@ -484,7 +494,8 @@ function Daily() {
           <button className="btn small" disabled={!d} onClick={() => setPrint(true)}>Wydruk / PDF</button>
         </div>
         {err && <p className="small login-err">{err}</p>}
-        {STATIC && <p className="small demo-note">Wersja demonstracyjna: zestawienie z dziennika akcji instalacji demo (zdarzenia przykładowe).</p>}
+        {STATIC && <p className="small demo-note">Wersja demonstracyjna nie ma zdarzeń rzeczywistych — zestawienie policzone przez backend
+          z nagranego przebiegu ćwiczenia (tryb ćwiczenia, obszar ćwiczenia). Na serwerze: dowolna doba, okres do 31 dni i próg zastępów.</p>}
         {d && <DailyBody d={d} />}
       </div>
       {print && d && <DailyPrint d={d} areaName={area.name} onClose={() => setPrint(false)} />}
@@ -515,7 +526,7 @@ function DailyBody({ d }: { d: any }) {
         <table className="table small">
           <thead><tr><th>#</th><th>zdarzenie</th><th>klasa</th><th>stan</th><th>dlaczego</th></tr></thead>
           <tbody>{d.report_up.map((x: any) => (
-            <tr key={x.id} className="clickable" onClick={() => go("mapa", { params: { op: String(x.id) } })}>
+            <tr key={x.id} className={STATIC ? "" : "clickable"} onClick={() => !STATIC && go("mapa", { params: { op: String(x.id) } })}>
               <td>{x.id}</td><td>{x.title} <span className="muted">· {new Date(x.created_at).toLocaleString("pl-PL", { dateStyle: "short", timeStyle: "short" })}</span></td>
               <td>{x.size || "—"}</td><td>{x.status}</td><td>{x.why.join(", ")}</td></tr>))}</tbody>
         </table>) : <p className="small muted">Brak.</p>}

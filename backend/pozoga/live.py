@@ -35,6 +35,10 @@ DISPATCH = {"zadysponowany": "dispatched_at", "w drodze": "enroute_at", "na miej
 LOG_KINDS = {"zgloszenie": "zgłoszenie", "meldunek": "meldunek", "dysponowanie": "dysponowanie", "status": "status",
              "uwaga": "uwaga", "ai": "asystent AI"}
 MODES = ("real", "exercise")
+PARAM_LABEL = {"persons": "osoby zagrożone", "area_m2": "powierzchnia [m²]", "volume_m3": "kubatura [m³]", "area_ha": "powierzchnia [ha]",
+               "streams": "prądy gaśnicze", "zastepy": "zastępy", "fatalities": "ofiary śmiertelne", "zrm": "zabrani przez ZRM",
+               "battalion": "kompania/batalion", "circ": "okoliczności", "object_code": "kod obiektu", "floors": "kondygnacje",
+               "row": "wiersz wytycznych", "sgr": "grupy specjalistyczne", "limited": "ograniczenia"}
 CLOSE_HOOKS: list = []          # wywoływane po zamknięciu zdarzenia: fn(incident_id, user) — np. kolejka zgłoszeń
 
 DDL = """
@@ -202,7 +206,8 @@ def set_psp(iid: int, user: dict | None, category: str | None = None, subtype: s
     if (cat, sub, af) != (inc.get("category"), inc.get("subtype"), inc.get("af_type")) or mz != (inc.get("mz_types") or []):
         changed.append(after["category_label"])
     if params:
-        changed.append(", ".join(f"{k}={v}" for k, v in params.items()))
+        changed.append(", ".join(f"{PARAM_LABEL.get(k, k)}: {', '.join(map(str, v)) if isinstance(v, list) else v}"
+                                 for k, v in params.items()))
     txt = "Ewidencja: " + ("; ".join(changed) or "bez zmian") + (f" → {size['class']} ({size['why']})" if size else "")
     add_log(iid, user, txt, "uwaga", {"psp": {"category": cat, "subtype": sub, "mz_types": mz, "af_type": af,
                                                "flags": fl, "params": new}}, emit=False)

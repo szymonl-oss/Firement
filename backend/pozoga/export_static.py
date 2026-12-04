@@ -298,6 +298,42 @@ def export_forecast(ex: "Exporter") -> None:
     log.info("prognoza osi czasu %s…+3: razem %d plików, %.1f MB", issued, ex.n, ex.bytes / 1e6)
 
 
+SLUZBA_DEMO_AREA = "kppsp:1331913"    # karty obiektów w demo: kandydaci z OSM i Seveso w tej komendzie
+
+
+def export_sluzba(ex: "Exporter") -> None:
+    """Widok „Służba” w demo: gotowość (kraj, województwa, komendy — pojazdy przykładowe), karty obiektów (kandydaci
+    z OSM i Seveso „do weryfikacji” w komendzie demo, z listami dla kraju i województwa). Zestawienie dobowe w demo
+    liczy nagranie ćwiczeń (live_record → daily/exercise/<id>.json) — demo nie ma zdarzeń rzeczywistych."""
+    from . import objects
+    from .api import area as A
+    H = A.hierarchy()
+    upper = ["pl"] + sorted(u for u, x in H["units"].items() if x["level"] == "woj")
+    kp = sorted(u for u, x in H["units"].items() if x["level"] == "kppsp" and u in H["parent"])
+    for aid in upper + kp:
+        ex.save(f"/api/readiness/summary?area={aid}")
+        if aid != "pl":
+            ex.save(f"/api/readiness/units?area={aid}")
+    log.info("Służba — gotowość: razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+    try:
+        objects.candidates(None, SLUZBA_DEMO_AREA)
+    except Exception as e:  # noqa: BLE001 — brak warstwy infrastruktury: bez kart
+        log.warning("kandydaci kart obiektów: %s", e)
+    woj = next((p for p in A.ancestors(SLUZBA_DEMO_AREA) if p.startswith("woj:")), None)
+    for aid in [a for a in ("pl", woj, SLUZBA_DEMO_AREA) if a]:
+        rows = ex.save(f"/api/objects?area={aid}") or []
+        ex.save(f"/api/objects/deadlines?area={aid}")
+    for r in rows:
+        ex.save(f"/api/objects/{r['id']}")
+    ex.write("sluzba/meta.json", {"objects_area": SLUZBA_DEMO_AREA, "objects_areas": [a for a in ("pl", woj, SLUZBA_DEMO_AREA) if a]})
+    log.info("Służba: GOTOWE, razem %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
+
+
+def run_sluzba(out: Path = OUT_DEFAULT) -> None:
+    """Tylko widok Służba: python -m pozoga.export_static sluzba"""
+    export_sluzba(Exporter(out))
+
+
 def run_forecast(out: Path = OUT_DEFAULT) -> None:
     """Tylko dni prognozy osi czasu: python -m pozoga.export_static forecast"""
     export_forecast(Exporter(out))
@@ -510,6 +546,13 @@ if __name__ == "__main__":
         run_infra(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["live"]:   # ćwiczenie na żywo: przebieg nagrany przez prawdziwy backend (live/<id>.json)
         from . import live_record
-        live_record.run(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+        o = Path(args[1]) if len(args) > 1 else OUT_DEFAULT
+        try:
+            run_sluzba(o)       # Służba w demo (gotowość, karty obiektów) — przed nagraniem, niezależnie od jego wyniku
+        except Exception as e:  # noqa: BLE001
+            log.warning("eksport Służby: %s", e)
+        live_record.run(o)
+    elif args[:1] == ["sluzba"]:
+        run_sluzba(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:
         run(Path(args[0]) if args else OUT_DEFAULT)

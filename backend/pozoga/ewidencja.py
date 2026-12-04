@@ -56,7 +56,16 @@ def _kdr(seg: str) -> str | None:
         if tok.endswith(".") and len(core) >= 3 and core[:1].isupper():
             break
     s = " ".join(out).rstrip(".").strip()
-    return s if len(s) >= 3 else None
+    if len(s) < 3:
+        return None
+    # „KDR: autobus na boku…” to treść meldunku, nie kierujący — nazwisko: stopień albo dwa wyrazy wielką literą
+    words = [w for w in s.split() if not RANK_RX.fullmatch(w)]
+    if RANK_RX.match(s.split()[0]) or (len(words) >= 2 and all(w[:1].isupper() for w in words[:2])):
+        return s
+    return None
+
+
+RANK_RX = re.compile(r"(?:st\.|mł\.|sekc\.|str\.|ogn\.|asp\.|sztab\.|kpt\.|bryg\.|nadbryg\.|gen\.|dh\.?|druh)", re.I)
 
 
 def parse_reports(texts: list[str]) -> dict:

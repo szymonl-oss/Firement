@@ -98,3 +98,10 @@ def test_web_copy_identical():
     web = Path(__file__).resolve().parents[2] / "web" / "src" / "live" / "data" / "izz_pola.json"
     assert json.loads(web.read_text(encoding="utf-8")) == E.SPEC
     assert {f["k"] for f in E.SPEC["pola"]} >= {"p13_zgloszono", "p29_przyczyna", "p22", "p23", "p24", "p31_kdr"}
+
+
+def test_kdr_parse_only_names():
+    from pozoga.ewidencja import parse_reports
+    assert parse_reports(["KDR: kpt. Jan Kowalski. Podano 2 prądy wody."])["p31_kdr"] == "kpt. Jan Kowalski"
+    assert parse_reports(["KDR – mł. bryg. Anna Nowak, rozpoznanie zakończone"])["p31_kdr"] == "mł. bryg. Anna Nowak"
+    assert "p31_kdr" not in parse_reports(["KDR: autobus na prawym boku w rowie, 12 osób poszkodowanych"])

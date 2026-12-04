@@ -5,14 +5,14 @@ import { evaluate as wymLocal } from "./dispatchRules";
 import { casApply, casStats } from "./Casualties";
 import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type Board, type Call, type CallSummary, type Coverage,
   type Detail, type Dispatch, type EwidIn, type Incident, type LiveSource, type LogEntry, type Move, type NearUnit, type Proposal, type TacFeature,
-  type Tactical, type Casualty, type Actions } from "./store";
+  type Tactical, type Casualty, type Actions, type Report } from "./store";
 
 /** Ćwiczenie na żywo w demo (bez serwera): odtwarzacz nagranego przebiegu (`python -m pozoga.live_record`).
  *  Stan składany od nowa z nagranych zdarzeń do bieżącej chwili ćwiczenia + działania oglądającego. Zdarzenia zależne
  *  od decyzji (`requires`) startują dopiero po przyjęciu propozycji, `unless` — gdy jej nie przyjęto. Skutki przyjęcia
  *  (dysponowanie, etap, status, wpis) odtwarzacz składa z parametrów propozycji — decyzje naprawdę zmieniają przebieg. */
 
-type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid" | "cas" | "act"; iid?: number; requires?: number;
+type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid" | "cas" | "act" | "report"; iid?: number; requires?: number;
   dt?: number; unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
   dispatch?: any; p?: any; c?: Call; snap?: Tactical; data?: any };
 /** Macierz dojazdów zastępów KSRG do komórek komendy (z nagrania) — pokrycie „teraz” liczone po decyzjach oglądającego. */
@@ -24,7 +24,7 @@ export type Recording = { id: string; title: string; description: string; area_i
   questions: { q: string; incident: number | null }[]; cover?: CoverRec[];
   settings?: { work_min: Record<string, number>; incident_kind: Record<string, string>; rotate_min: number; cover_min: number; cover_lost: number } };
 type Local = { s: number; type: "log" | "status" | "dispatch" | "stage" | "create" | "decide" | "call_status" | "call_done" | "call_unassign"
-    | "feat_add" | "feat_del" | "move_end" | "ewid" | "cas" | "act";
+    | "feat_add" | "feat_del" | "move_end" | "ewid" | "cas" | "act" | "report";
   iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
   inc?: any; data?: any; cid?: number; feat?: TacFeature; fid?: number; mid?: number };
 
@@ -138,7 +138,11 @@ class Player {
           if (!p || !l.accept || !d) continue;
           const prm = { ...p.params, ...(l.data || {}) };
           const tag = `z propozycji AI #${p.id}`;
-          if (p.kind === "dysponowanie") {
+          if (p.kind === "dysponowanie_wg") {     // zestaw wg ramowych wytycznych: każdy zastęp z nagranych parametrów
+            for (const u of (p.params.units || [])) dispatch(d, u, s0, `${tag} (wiersz ${p.params.row})`);
+          } else if (p.kind === "przypomnienie") addLog(d, s0, { kind: "uwaga", text: `Przyjęto przypomnienie: ${prm.text}` });
+          else if (p.kind === "ewakuacja_strefy") addLog(d, s0, { kind: "uwaga", text: `Polecenie: ${p.title}` });
+          else if (p.kind === "dysponowanie") {
             const u = prm.unit_id === p.params.unit_id ? prm : { ...prm, ...(near.get(d.id)?.find((x) => x.id === prm.unit_id) ? (() => {
               const x = near.get(d.id)!.find((y) => y.id === prm.unit_id)!; return { unit_name: x.name, unit_kind: x.kind, minutes: x.minutes, equipment: x.equipment }; })() : {}) };
             dispatch(d, u, s0, tag);
@@ -169,7 +173,8 @@ class Player {
     }
     // mapa taktyczna: ostatni nagrany obraz + rysunek oglądającego
     const tac = new Map<number, Tactical>();
-    for (const e of this.rec.events) if (e.type === "tactical" && e.t <= s && inc.has(e.iid!)) tac.set(e.iid!, e.snap!);
+    const at = (e: RecEv) => { const x = te(e); return x != null && x <= s; };   // migawki zależne od decyzji (requires/unless)
+    for (const e of this.rec.events) if (e.type === "tactical" && at(e) && inc.has(e.iid!)) tac.set(e.iid!, e.snap!);
     // propozycje: decyzje oglądającego i wygasanie (sytuacja się zmieniła)
     const busy = new Set<string>();
     for (const d of inc.values()) for (const x of d.dispatches) if (x.status !== "zakończony") busy.add(x.unit_id);
@@ -192,6 +197,7 @@ class Player {
       const d = p.incident_id ? inc.get(p.incident_id) : undefined;
       const why = !d ? null : d.status === "zakończone" && p.kind !== "komunikat" ? "zdarzenie zakończone"
         : p.kind === "dysponowanie" && busy.has(p.params.unit_id) ? "jednostka już zadysponowana"
+        : p.kind === "dysponowanie_wg" && (p.params.units || []).length && p.params.units.every((u: any) => busy.has(u.unit_id)) ? "zestaw już zadysponowany"
         : p.kind === "dysponowanie" && p.rule === "nodisp" && d.dispatches.length ? "zastęp już zadysponowany"
         : p.kind === "etap" && (() => { const x = d.dispatches.find((y) => y.unit_id === p.params.unit_id); return !x || STAGES.indexOf(x.status) >= STAGES.indexOf(p.params.stage); })() ? "etap już zmieniony"
         : p.kind === "status_zdarzenia" && d.status === p.params.status ? "status już ustawiony" : null;
@@ -199,7 +205,7 @@ class Player {
     }
     // ewidencja PSP: nagrane zmiany + zmiany oglądającego, potem rodzaj i wielkość jak na serwerze
     const ew = new Map<number, Partial<Ewid>>();
-    const ewItems = [...this.rec.events.filter((e) => e.type === "ewid" && e.t <= s).map((e) => ({ s: e.t, iid: e.iid!, b: e.data as EwidIn })),
+    const ewItems = [...this.rec.events.filter((e) => e.type === "ewid" && at(e)).map((e) => ({ s: te(e)!, iid: e.iid!, b: e.data as EwidIn })),
       ...this.local.filter((l) => l.type === "ewid" && l.s <= s).map((l) => ({ s: l.s, iid: l.iid!, b: l.data as EwidIn }))].sort((a, b) => a.s - b.s);
     for (const x of ewItems) {
       const d = inc.get(x.iid);
@@ -214,11 +220,11 @@ class Player {
     }
     // poszkodowani: nagrana migawka kart (ostatnia ≤ teraz) + zmiany oglądającego
     const cas = new Map<number, Casualty[]>();
-    for (const e of this.rec.events) if (e.type === "cas" && e.t <= s && e.iid != null) cas.set(e.iid, e.data.items);
+    for (const e of this.rec.events) if (e.type === "cas" && at(e) && e.iid != null) cas.set(e.iid, e.data.items);
     for (const l of this.local) if (l.type === "cas" && l.s <= s && l.iid != null) cas.set(l.iid, l.data.items);
     // lista działań: nagrana migawka (podpowiedź dla rodzaju + odhaczone) + odhaczenia oglądającego
     const acts = new Map<number, Actions>();
-    for (const e of this.rec.events) if (e.type === "act" && e.t <= s && e.iid != null) acts.set(e.iid, e.data);
+    for (const e of this.rec.events) if (e.type === "act" && at(e) && e.iid != null) acts.set(e.iid, e.data);
     for (const l of this.local) if (l.type === "act" && l.s <= s && l.iid != null) acts.set(l.iid, l.data);
     for (const d of inc.values()) {
       if (acts.has(d.id)) d.actions = acts.get(d.id);
@@ -230,7 +236,23 @@ class Player {
       d.category = d.ewid.category; d.category_label = d.ewid.label;
       d.wym = wymLocal(d.kind, d.ewid, d.dispatches);
     }
-    return { inc, near, props, busy, calls, routes, moves, tac, cov };
+    // Informacja ze zdarzenia: nagrana migawka (ostatnia ≤ teraz) + pola wpisane przez oglądającego
+    const reps = new Map<number, Report>();
+    for (const e of this.rec.events) if (e.type === "report" && at(e) && e.iid != null) reps.set(e.iid, JSON.parse(JSON.stringify(e.data)));
+    for (const l of this.local) if (l.type === "report" && l.s <= s && l.iid != null && reps.has(l.iid)) {
+      const r = reps.get(l.iid)!;
+      if (l.data.approve) r.status = "zatwierdzona";
+      for (const [k, v] of Object.entries(l.data.fields || {})) { r.values[k] = v; r.origin[k] = "ręcznie"; r.manual[k] = v; }
+    }
+    for (const [iid, r] of reps) {
+      const d = inc.get(iid);
+      if (d?.status === "zakończone" && d.closed_at) {
+        if (!r.values.p10_zakonczenie) { r.values.p10_zakonczenie = d.closed_at; r.origin.p10_zakonczenie = "z osi czasu"; }
+        r.errors = r.errors.filter((x) => !x.startsWith("pkt 10:"));
+      }
+      if (r.values.p31_kdr) r.warnings = r.warnings.filter((x) => !x.startsWith("pkt 31:"));
+    }
+    return { inc, near, props, busy, calls, routes, moves, tac, cov, reps };
   }
 
   /** Kolejka w chwili `s`: zgłoszenia z nagrania, scalenia, przydziały (trasy), „załatwione”, zdjęcia z trasy, przesunięcia.
@@ -531,6 +553,25 @@ class Player {
         P.push({ type: "log", iid: id, kind: "uwaga", text: `Działanie (pkt 16) ${code}. ${PSP.dzialania[code]}${on ? "" : " — cofnięto"}` });
         return det(id);
       },
+      ...(P.rec.events.some((e) => e.type === "report") ? { report: {
+        get: async (id: number) => {
+          const r = st().reps.get(id);
+          if (!r) throw new Error("Szkic Informacji ze zdarzenia powstaje w tym ćwiczeniu pod koniec działań (ok. 15. minuty) — wróć później.");
+          return r;
+        },
+        save: async (id: number, fields: Record<string, any>) => {
+          if (!st().reps.has(id)) throw new Error("Brak szkicu IzZ w tej chwili ćwiczenia");
+          P.push({ type: "report", iid: id, data: { fields } });
+          return st().reps.get(id)!;
+        },
+        approve: async (id: number) => {
+          const r = st().reps.get(id);
+          if (!r) throw new Error("Brak szkicu IzZ w tej chwili ćwiczenia");
+          if (r.errors.length) throw new Error(`Nie można zatwierdzić: ${r.errors.join("; ")}`);
+          P.push({ type: "report", iid: id, data: { approve: true } });
+          return st().reps.get(id)!;
+        },
+      } } : {}),
       nearest: async (id, o = {}) => {
         const s = st();
         return (s.near.get(id) || []).filter((u) => !s.busy.has(u.id) && (!o.equipment || (u.equipment || {})[o.equipment]))

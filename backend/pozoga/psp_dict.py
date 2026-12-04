@@ -60,11 +60,21 @@ P_CRIT = {
     "volume_m3": ((350, 1500, 5000), "m³ spalonej kubatury", ("do 350", "351–1500", "1501–5000", "powyżej 5000")),
     "area_ha": ((1, 10, 100), "ha lasu / upraw / traw", ("do 1", "powyżej 1 do 10", "powyżej 10 do 100", "powyżej 100")),
 }
-STREAMS = ((4, 12, 36), "prądów gaśniczych jednocześnie", ("do 4", "5–12", "13–36", "powyżej 36"))
+def plural(n: float, forms: tuple[str, str, str]) -> str:
+    """Odmiana po liczebniku: 1 ofiara, 2–4 ofiary, 5 ofiar (12–14 → „ofiar”, 22 → „ofiary”)."""
+    if n != int(n):
+        return forms[1]
+    n = int(n)
+    if n == 1:
+        return forms[0]
+    return forms[1] if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else forms[2]
+
+
+STREAMS = ((4, 12, 36), ("prąd gaśniczy jednocześnie", "prądy gaśnicze jednocześnie", "prądów gaśniczych jednocześnie"), ("do 4", "5–12", "13–36", "powyżej 36"))
 MZ_CRIT = {
-    "fatalities": ((1, 3), "ofiar śmiertelnych", ("do 1", "2–3", "powyżej 3")),
-    "zrm": ((3, 10), "osób zabranych przez ZRM", ("do 3", "4–10", "powyżej 10")),
-    "zastepy": ((4, 12), "zastępów jednocześnie", ("do 4", "5–12", "powyżej 12")),
+    "fatalities": ((1, 3), ("ofiara śmiertelna", "ofiary śmiertelne", "ofiar śmiertelnych"), ("do 1", "2–3", "powyżej 3")),
+    "zrm": ((3, 10), ("osoba zabrana przez ZRM", "osoby zabrane przez ZRM", "osób zabranych przez ZRM"), ("do 3", "4–10", "powyżej 10")),
+    "zastepy": ((4, 12), ("zastęp jednocześnie", "zastępy jednocześnie", "zastępów jednocześnie"), ("do 4", "5–12", "powyżej 12")),
 }
 
 
@@ -86,7 +96,7 @@ def size_class(category: str | None, p: dict | None = None) -> dict | None:
             if v is not None and v > 0:
                 edges, unit, bands = STREAMS
                 i = _band(v, edges)
-                by.append({"param": "streams", "value": v, "level": P_ORDER[i], "text": f"{_fmt(v)} {unit} ({bands[i]})"})
+                by.append({"param": "streams", "value": v, "level": P_ORDER[i], "text": f"{_fmt(v)} {plural(v, unit)} ({bands[i]})"})
         if not by:
             return None
         top = max(by, key=lambda b: P_ORDER.index(b["level"]))
@@ -106,7 +116,7 @@ def size_class(category: str | None, p: dict | None = None) -> dict | None:
             v = _num(p.get(k))
             if v is not None and v > 0:
                 i = _band(v, edges)
-                by.append({"param": k, "value": v, "level": ("L", "S", "D")[i], "text": f"{_fmt(v)} {unit} ({bands[i]})"})
+                by.append({"param": k, "value": v, "level": ("L", "S", "D")[i], "text": f"{_fmt(v)} {plural(v, unit)} ({bands[i]})"})
         sgr = _num(p.get("sgr")) or 0
         if sgr >= 1:
             by.append({"param": "sgr", "value": sgr, "level": "S", "text": "udział grupy specjalistycznej"})

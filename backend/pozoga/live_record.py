@@ -12,7 +12,9 @@ odtwarzacz składa sam z parametrów propozycji, więc decyzje oglądającego na
 
 Kroki scenariusza: `create`, `observe`, `decide`, `stage`, `log` (dziennik akcji, X5) oraz `calls` (zgłoszenia do
 kolejki), `plan` (planer przydziału; `accept` — nagranie przyjmuje trasy, żeby zastępy były zajęte), `tactical`
-(warunki z miejsca, rysunek), `forces` (obserwator sił: przesunięcia). Nagranie zawiera też obrazy taktyczne zdarzeń,
+(warunki z miejsca, rysunek), `forces` (obserwator sił: przesunięcia), a dla spektrum PSP (Z): `ewid` (rodzaj, parametry
+wielkości), `hazmat` (substancja i strefy od KDR), `casualties` (karty START: `add`, `update` wg kolejności), `checklist`
+(działania z pkt 16), `stage_all` (etap wszystkich zastępów z propozycji zestawu wg wytycznych) i `report` (migawka IzZ). Nagranie zawiera też obrazy taktyczne zdarzeń,
 macierz dojazdów zastępów do komórek komend (`cover` — odtwarzacz liczy z niej pokrycie po decyzjach oglądającego)
 i stałe kolejki (`settings`).
 """
@@ -116,10 +118,15 @@ class Recorder:
             pp = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in pp.items()}
             if pp["params"].get("unit_id"):
                 pp["params"] = {**pp["params"], **_unit_info(pp["params"]["unit_id"])}
+            if pp["params"].get("unit_ids"):     # zestaw wg wytycznych: odtwarzacz dysponuje każdy zastęp
+                mins = pp["params"].get("minutes") or {}
+                pp["params"] = {**pp["params"], "units": [{"unit_id": u, "minutes": mins.get(u), **_unit_info(u)}
+                                                         for u in pp["params"]["unit_ids"]]}
             nd = _norm_dedup(p["dedup"], p["incident_id"])
             pp["rule"] = (nd or "").split(":")[0] or None
             for pat, key in (collect_keys or {}).items():
-                if nd == pat or (pat == "*" and key not in self.keys):
+                if nd == pat or (pat == "*" and key not in self.keys) or (pat.endswith("*") and len(pat) > 1
+                                                                         and (nd or "").startswith(pat[:-1]) and key not in self.keys):
                     self.keys[key] = p["id"]
             out.append({"type": "proposal", "p": pp})
         if discard:
@@ -145,7 +152,7 @@ class Recorder:
 
     # ---------------------------------------------------------------- przebieg
     def run(self) -> dict:
-        from . import calls, forces_live, tactical
+        from . import actions, calls, casualties, ewidencja, forces_live, hazmat, tactical
         from .ai import observer, reports, store
         scn = self.scn
         ua = scn["users"]["A"]
@@ -179,6 +186,8 @@ class Recorder:
                 inc = live.get(self.ids[st["observe"]])
                 observer.check_incident(inc)
                 tactical.check(inc)
+                if scn.get("psp_rules"):          # reguły Z tylko w scenariuszach, które je ćwiczą (starsze nagrania bez zmian)
+                    self._observe_z(inc["id"])
                 self._diff(t, collect_keys={"nodisp": st["key"]} if st.get("key") else None)
             elif "calls" in st:
                 for c in st["calls"]:
@@ -207,6 +216,52 @@ class Recorder:
             elif "forces" in st:
                 forces_live.observe()
                 self._diff(t, collect_keys=st.get("keys"))
+            elif "ewid" in st:
+                e = st["ewid"]
+                iid = self.ids[e["incident"]]
+                b = {k: e.get(k) for k in ("category", "subtype", "mz_types", "af_type", "flags", "params")}
+                live.set_psp(iid, user, **b)
+                self.events.append({"t": t, "type": "ewid", "iid": iid, "data": {k: v for k, v in b.items() if v is not None}})
+                self._observe_z(iid)
+                self._diff(t, extra=self._dep(st), collect_keys=st.get("keys"))
+            elif "hazmat" in st:
+                h = st["hazmat"]
+                iid = self.ids[h["incident"]]
+                hazmat.set_hazmat(iid, user, **{k: v for k, v in h.items() if k != "incident"})
+                self._observe_z(iid)
+                self._diff(t, extra=self._dep(st), collect_keys=st.get("keys"))
+                self._tactical(t, iid)
+            elif "casualties" in st:
+                c = st["casualties"]
+                iid = self.ids[c["incident"]]
+                for b in c.get("add", []):
+                    casualties.add(iid, user, b)
+                rows = casualties.list_(iid)
+                for u in c.get("update", []):
+                    casualties.update(iid, rows[u["n"] - 1]["id"], user, {k: v for k, v in u.items() if k != "n"})
+                self.events.append({"t": t, "type": "cas", "iid": iid, "data": {"items": _iso({"x": casualties.list_(iid)})["x"]}})
+                self._observe_z(iid)
+                self._diff(t, extra=self._dep(st), collect_keys=st.get("keys"))
+            elif "checklist" in st:
+                c = st["checklist"]
+                iid = self.ids[c["incident"]]
+                for code in c["codes"]:
+                    actions.toggle(iid, user, code, True)
+                self.events.append({"t": t, "type": "act", "iid": iid, "data": _iso({"x": live.detail(iid)["actions"]})["x"]})
+                self._diff(t, extra=self._dep(st), collect_keys=st.get("keys"))
+            elif "stage_all" in st:
+                s = st["stage_all"]
+                p = self.P.get(self.keys[s["key"]])
+                for uid in p["params"]["unit_ids"]:
+                    live.dispatch_status(self.ids[s["incident"]], uid, s["stage"], user)
+                self._diff(t, extra=self._dep(st))
+            elif "report" in st:
+                r = st["report"]
+                iid = self.ids[r["incident"]]
+                if r.get("fields"):
+                    ewidencja.save(iid, user, r["fields"])
+                self.events.append({"t": t, "type": "report", "iid": iid, "data": _iso(ewidencja.get(iid))})
+                self._diff(t, extra=self._dep(st))
             elif "decide" in st:
                 pid = self.keys[st["decide"]]
                 self.P.decide(pid, user, bool(st.get("accept", True)))
@@ -244,6 +299,16 @@ class Recorder:
                 "provider": providers.provider_name() if providers.model_available() else "offline",
                 "user_name": ua["name"], "keys": self.keys, "events": self.events, "chats": self.chats, "drafts": drafts,
                 "questions": scn.get("questions", []), "cover": self._cover(), "settings": self._settings()}
+
+    def _observe_z(self, iid: int) -> None:
+        """Reguły obserwatora spektrum PSP: zestaw wg wytycznych, poszkodowani „czerwoni”, ewakuacja ze strefy."""
+        from . import casualties, dispatch_rules, hazmat
+        inc = live.get(iid)
+        for f in (dispatch_rules.observe, casualties.observe, hazmat.observe):
+            try:
+                f(inc)
+            except Exception as e:  # noqa: BLE001 — jedna reguła nie zatrzymuje nagrania
+                log.warning("obserwator %s #%s: %s", f.__module__, iid, e)
 
     def _tactical(self, t: float, iid: int) -> None:
         from . import tactical
@@ -294,8 +359,9 @@ class Recorder:
 
     def _unit(self, ref: str) -> str:
         if ref.startswith("@"):
-            p = self.P.get(self.keys[ref[1:]])
-            return p["params"]["unit_id"]
+            k, _, i = ref[1:].partition("#")
+            p = self.P.get(self.keys[k])
+            return p["params"]["unit_ids"][int(i)] if i else p["params"]["unit_id"]
         return ref
 
     def _ask(self, t: float, user: dict) -> None:
@@ -311,7 +377,7 @@ class Recorder:
 
 def record(path: Path) -> dict:
     from psycopg_pool import ConnectionPool
-    from . import calls, forces_live, tactical
+    from . import actions, calls, casualties, ewidencja, forces_live, objects, tactical
     from .ai import store
     from .config import DATABASE_URL
     scn = json.loads(path.read_text(encoding="utf-8"))
@@ -321,11 +387,17 @@ def record(path: Path) -> dict:
     pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, open=True, kwargs={"options": f"-c search_path={SCHEMA},public"})
     db._pool = pool
     flags = [(auth, "_DDL_DONE"), (team, "_DONE"), (live, "_DONE"), (store, "_DONE"), (calls, "_DONE"), (tactical, "_DONE"),
-             (forces_live, "_DONE")]
+             (forces_live, "_DONE"), (casualties, "_DONE"), (actions, "_DONE"), (ewidencja, "_DONE"), (objects, "_DONE")]
     for m, f in flags:
         setattr(m, f, False)
     try:
-        return Recorder(scn).run()
+        rec = Recorder(scn).run()
+        try:      # zestawienie dobowe ćwiczenia (Służba → Zestawienie dobowe w demo): liczone w schemacie nagrania
+            from . import daily
+            rec["daily"] = json.loads(json.dumps(daily.summary(scn.get("area_id") or "pl", mode="exercise"), default=str))
+        except Exception as e:  # noqa: BLE001
+            log.warning("zestawienie dobowe %s: %s", scn["id"], e)
+        return rec
     finally:
         db._pool = old
         pool.close()
@@ -347,6 +419,11 @@ def run(out: Path = OUT_DEFAULT, only: list[str] | None = None) -> list[dict]:
             if only:
                 raise
             continue
+        dly = rec.pop("daily", None)
+        if dly:
+            dly["exercise"] = {"id": rec["id"], "title": rec["title"]}
+            (out / "daily" / "exercise").mkdir(parents=True, exist_ok=True)
+            (out / "daily" / "exercise" / f"{rec['id']}.json").write_text(json.dumps(dly, ensure_ascii=False), encoding="utf-8")
         f = out / "live" / f"{rec['id']}.json"
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":"), default=str), encoding="utf-8")

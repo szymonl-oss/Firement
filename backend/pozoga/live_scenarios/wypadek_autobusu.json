@@ -1,0 +1,54 @@
+{
+  "id": "wypadek-autobusu",
+  "title": "Wypadek autobusu z wyciekiem paliwa — DK20 koło Kościerzyny",
+  "description": "Autobus na boku w rowie, kilkanaście osób, wyciek oleju napędowego. AI dobiera siły wg ramowych wytycznych (tabela 2, wiersz 2.3), pilnuje poszkodowanych „czerwonych”; segregacja START, strefa od KDR z wiatrem, lista działań i szkic Informacji ze zdarzenia z klasą wielkości. Decyzje podejmujesz Ty.",
+  "area_id": "kppsp:1331913",
+  "duration_s": 960,
+  "psp_rules": true,
+  "users": {"A": {"login": "dyz.cw3", "name": "Dyżurny SK KP (ćwiczenie)", "area": "woj:22"}},
+  "asks": [200, 520, 900],
+  "questions": [
+    {"q": "Najbliższe wolne zastępy do #1", "incident": 1},
+    {"q": "Podsumuj stan akcji #1", "incident": 1},
+    {"q": "Obiekty w pobliżu #1", "incident": 1},
+    {"q": "Jakie akcje są otwarte?", "incident": null}
+  ],
+  "steps": [
+    {"t": 0, "create": {"kind": "mz_drogowe", "lat": 54.1352, "lon": 18.0302, "priority": 1,
+      "address": "DK20, odcinek Kościerzyna–Stężyca (miejsce fikcyjne)",
+      "note": "Autobus przewrócony na bok do rowu po zderzeniu z samochodem ciężarowym. Kilkanaście osób, część nie może wyjść. Z autobusu cieknie paliwo."}},
+    {"t": 40, "ewid": {"incident": 1, "params": {"persons": 12, "object_code": "502"}}, "keys": {"wg:*": "wg"}},
+    {"t": 90, "decide": "wg", "accept": true},
+    {"t": 120, "stage_all": {"incident": 1, "key": "wg", "stage": "w drodze"}, "requires": "wg"},
+    {"t": 200, "unless": "wg", "log": {"incident": 1, "kind": "zgloszenie", "text": "Kolejny zgłaszający: w autobusie są dzieci, kierowca ciężarówki ranny. Nikt jeszcze nie dojechał."}},
+    {"t": 420, "stage_all": {"incident": 1, "key": "wg", "stage": "na miejscu"}, "requires": "wg"},
+    {"t": 440, "log": {"incident": 1, "kind": "meldunek", "text": "KDR: autobus na prawym boku w rowie, 12 osób poszkodowanych, w tym 2 zakleszczone przy kierowcy. Wyciek oleju napędowego ze zbiornika do rowu, ok. 200 l. Strefa zagrożenia 50 m, prąd wody w gotowości, ruch na DK20 wstrzymany."}, "requires": "wg"},
+    {"t": 455, "hazmat": {"incident": 1, "un": "1202", "kemler_code": "30", "name": "olej napędowy (rozpoznanie KDR)", "zone_m": 50, "evac_m": 150, "note": "strefy wpisane przez KDR"}, "requires": "wg"},
+    {"t": 470, "checklist": {"incident": 1, "codes": ["10", "4", "25"]}, "requires": "wg"},
+    {"t": 490, "casualties": {"incident": 1, "add": [
+      {"color": "czerwony", "age": 54, "note": "zakleszczony, uraz klatki piersiowej"},
+      {"color": "czerwony", "age": 37, "note": "zakleszczona, uraz kończyn dolnych"},
+      {"color": "żółty", "age": 9, "evacuated": true},
+      {"color": "żółty", "age": 66, "evacuated": true},
+      {"color": "zielony", "age": 19, "evacuated": true},
+      {"color": "zielony", "age": 42, "evacuated": true}
+    ]}, "requires": "wg", "keys": {"red:*": "red"}},
+    {"t": 530, "decide": "red", "accept": true},
+    {"t": 560, "checklist": {"incident": 1, "codes": ["12", "36", "40"]}, "requires": "wg"},
+    {"t": 620, "casualties": {"incident": 1, "update": [
+      {"n": 1, "outcome": "zrm"}, {"n": 2, "outcome": "zrm"}, {"n": 3, "outcome": "zrm"}, {"n": 4, "outcome": "zrm"}
+    ], "add": [
+      {"color": "zielony", "age": 23, "evacuated": true},
+      {"color": "zielony", "age": 31, "evacuated": true},
+      {"color": "zielony", "age": 12, "evacuated": true},
+      {"color": "zielony", "age": 58, "evacuated": true},
+      {"color": "zielony", "age": 71, "evacuated": true},
+      {"color": "zielony", "age": 45, "evacuated": true}
+    ]}, "requires": "wg"},
+    {"t": 680, "log": {"incident": 1, "kind": "meldunek", "text": "Dwie osoby uwolnione i przekazane ZRM, razem 4 osoby zabrane przez ZRM, 8 lżej poszkodowanych pod opieką ratowników KPP w autobusie zastępczym. Wyciek zatrzymany, rozlew obwałowany i posypany sorbentem. Zdarzenie opanowane."}, "requires": "wg", "keys": {"status:opanowane": "opanowane"}},
+    {"t": 700, "checklist": {"incident": 1, "codes": ["22", "24", "42"]}, "requires": "wg"},
+    {"t": 720, "decide": "opanowane", "accept": true},
+    {"t": 860, "log": {"incident": 1, "kind": "meldunek", "text": "Autobus postawiony na koła przez pomoc drogową, sorbent zebrany, jezdnia przekazana zarządcy drogi. Działania zakończone, zastępy wracają."}, "requires": "opanowane", "keys": {"status:zakończone": "koniec"}},
+    {"t": 900, "report": {"incident": 1, "fields": {"p29_przyczyna": "18", "p13_zgloszono": "inny", "p29_opis": "zderzenie autobusu z samochodem ciężarowym; ustalenia Policji"}}, "requires": "wg"}
+  ]
+}

@@ -105,6 +105,7 @@ python -m pozoga.auth list | disable LOGIN | enable LOGIN | verify-audit
 | `admin` | wszystko, konta (widok „Dziennik zmian” → „Konta”), cały kraj |
 | `dyzurny` | status i podpis rekomendacji, przydział zadań, przekazanie i przejęcie dyżuru, siły i środki, przeliczenie Delty, komentarze, uwagi, subskrypcje — w obszarze konta; dziennik zmian swojego obszaru |
 | `analityk` | komentarze do zadań, uwagi analityka (maska, etykiety), subskrypcje; bez podpisu decyzji i przydziału |
+| `prewencja` | karty obiektów i czynności kontrolno-rozpoznawcze w obszarze konta, asystent AI; poza tym odczyt |
 | `obserwator` | tylko odczyt |
 
 * **Obszar konta** (`pl`, `woj:…`, `kppsp:…`) ogranicza zapisy: rekomendację podpisuje konto, którego obszar obejmuje jednostkę rekomendacji (hierarchia z `/api/area`). Inne obszary można przeglądać — z paskiem „poza obszarem konta, tylko odczyt”.
@@ -504,6 +505,112 @@ kolejka: `GET/POST /api/live/calls`, `GET /api/live/calls/meta|summary`, `POST /
 `POST /api/live/incidents/{id}/features|conditions`, `DELETE /api/live/incidents/{id}/features/{fid}`;
 siły: `GET /api/live/forces`, `GET /api/live/coverage`, `POST /api/live/moves`, `POST /api/live/moves/{id}/end`.
 
+## Spektrum działań PSP: od zgłoszenia do Informacji ze zdarzenia
+
+Pożoga obejmuje główne zadania PSP z art. 1 ustawy o PSP:
+* rozpoznawanie zagrożeń;
+* prowadzenie akcji ratowniczych (pożary, miejscowe zagrożenia, ratownictwo specjalistyczne, KPP);
+* czynności kontrolno-rozpoznawcze;
+* ewidencję zdarzeń.
+
+Wszystko działa przy jednej karcie zdarzenia. AI tylko proponuje, a decyduje człowiek.
+
+**Źródła** (przepisane ręcznie, każdy plik ma pole `zrodlo`):
+* „Zasady ewidencjonowania zdarzeń w SWD PSP” obowiązujące od 1.01.2024 (KG PSP). Z nich pochodzą:
+  * rodzaje P/MZ/AF i podtypy;
+  * kryteria klas wielkości;
+  * rodzaje MZ;
+  * kody obiektów, przyczyn, działań (pkt 16) i sprzętu (pkt 17);
+  * pola Informacji ze zdarzenia (pkt 1–36).
+
+  Pliki: `data/psp_slownik.json`, `data/izz_pola.json`.
+* „Ramowe wytyczne dysponowania”: tabela 1 (pożary) i tabela 2 (MZ), załączniki z gov.pl. Plik `data/dysponowanie.json`
+  to **wzorzec**, który komenda może dostosować.
+* NIK (stan na 2023): specjalistyczne grupy ratownicze i poziomy gotowości A, AB, ABC. To tylko kontekst — w rejestrze
+  przykładowym SGR są danymi przykładowymi.
+* ADR 5.3.2.3 i 2.1: numer rozpoznawczy zagrożenia (Kemler) i klasy (`data/hazmat.json`).
+* Rozporządzenie MSWiA z 24.10.2005 w sprawie czynności kontrolno-rozpoznawczych (Dz.U. 2023 poz. 1493): zakres kart
+  obiektów i kontroli.
+
+**Moduły:**
+* **Klasyfikacja** (`psp_dict.py`):
+  * kategoria P/MZ/AF, rodzaje MZ i podtyp AF przy zdarzeniu;
+  * klasa wielkości z uzasadnieniem, np. „MZ/Ś — 4 osoby zabrane przez ZRM (4–10)” albo „P/Ś — 9 prądów gaśniczych
+    jednocześnie”. Decyduje parametr o najwyższej klasie.
+* **Dysponowanie według wytycznych** (`dispatch_rules.py`):
+  * wiersz tabeli dobierany po rodzaju, kodzie obiektu, kondygnacjach, powierzchni i liczbie zagrożonych osób, z
+    przełącznikami okoliczności;
+  * pasek „spełnione / brakuje” liczony z zadysponowanych pojazdów, obsady i SGR;
+  * przypisy działają jak reguły, np. przy CBRN nie dysponuje się OSP, a do KPP OSP jedzie tylko z zestawem R1/AED;
+  * AI proponuje zestaw najbliższych wolnych zastępów (`dysponowanie_wg`), a przyjęcie dysponuje całość.
+* **Informacja ze zdarzenia** (`ewidencja.py`, zakładka „IzZ”):
+  * pola wypełniane z osi czasu: czasy, siły, poszkodowani, UN, działania, flagi, klasa;
+  * z meldunków parser offline odczytuje powierzchnię, prądy, wodę, straty i KDR;
+  * walidacja: przyczyna z właściwej listy, przesyłka → 33, AF bez działań;
+  * szkic → zatwierdzenie, wydruk i CSV;
+  * przy każdym polu znacznik pochodzenia.
+* **Poszkodowani** (`casualties.py`):
+  * karty P1, P2… z kreatorem START (kolor, dziecko, ratownik, czynności KPP, przekazanie ZRM), **bez nazwisk**;
+  * liczby zasilają klasę MZ i pkt 22–24 IzZ;
+  * przy ≥ 1 „czerwonym” obserwator przypomina o ZRM/LPR i wierszu „większa liczba osób”.
+* **Substancje niebezpieczne** (`hazmat.py`):
+  * dekoder numeru Kemlera i klas ADR;
+  * **strefę zagrożenia i ewakuacji wpisuje KDR**, a system rysuje okrąg i sektor z wiatrem, liczy ludność i obiekty
+    wrażliwe w strefie i proponuje polecenie ewakuacji.
+* **Lista działań i poszukiwania** (`actions.py`, `search.py`):
+  * podzbiór pkt 16 właściwy dla rodzaju zdarzenia; odhaczenie trafia do osi czasu i do IzZ;
+  * sektory poszukiwań (siatka lub pierścienie) z przydziałem i postępem.
+* **Służba** (nowa zakładka):
+  * **Gotowość** (`readiness.py`):
+    * pojazdy ze stanem i terminem przeglądu — niesprawne nie są dysponowane;
+    * obsada zmiany jako same liczby: obsada, KPP, kierowcy, dowódcy;
+    * gotowość OSP;
+    * import i eksport CSV.
+  * **Obiekty** (`objects.py`):
+    * karty operacyjne: kod obiektu, kondygnacje, drogi pożarowe, hydranty, wyłączniki, UN, telefony dyżurne (funkcja,
+      nie osoba);
+    * kandydaci z OSM i Seveso „do weryfikacji”;
+    * czynności kontrolno-rozpoznawcze z nieprawidłowościami, terminami i kontrolą sprawdzającą.
+
+    Zdarzenie do 75 m od zweryfikowanej karty pokazuje ją w karcie zdarzenia, a kod obiektu ustawia wiersz wytycznych
+    i pkt 8 IzZ.
+  * **Zestawienie dobowe** (`daily.py`):
+    * P/MZ/AF według klas i rodzajów;
+    * poszkodowani;
+    * zdarzenia do zameldowania wyżej (P/BD, MZ/GlK, ofiara, ewakuacja, długotrwałe, próg zastępów ustawiany —
+      dokument nie podaje jednej wartości);
+    * czas dojazdu względem 15 min według gmin i godzin;
+    * wydruk.
+
+**Rola `prewencja`**: karty obiektów i czynności kontrolno-rozpoznawcze w obszarze konta. Dyżurny je czyta, a karta przy
+zdarzeniu zawsze jest widoczna:
+
+```bash
+python -m pozoga.auth add-user prew.koscierzyna --role prewencja --name "mł. bryg. …" --area kppsp:1331913
+```
+
+**Trzecie ćwiczenie w demo: „Wypadek autobusu z wyciekiem paliwa”** (`live_scenarios/wypadek_autobusu.json`, DK20 koło
+Kościerzyny):
+* **Przebieg:**
+  * AI proponuje zestaw wg wiersza MZ-2.3 (12 zagrożonych osób, kod obiektu 502);
+  * segregacja 12 poszkodowanych, 4 zabranych przez ZRM;
+  * przypomnienie o „czerwonych”;
+  * strefa od KDR dla UN 1202 (Kemler 30);
+  * lista działań;
+  * szkic IzZ z klasą MZ/Ś i jej uzasadnieniem.
+* Odtwarzacz w przeglądarce liczy klasę, wymagania i IzZ lokalnie. Zestaw dysponujesz Ty, a bez Twojej decyzji
+  zastępy nie wyjeżdżają.
+* Zakładka „Służba” w demo pokazuje:
+  * gotowość z danych przykładowych (tylko odczyt);
+  * kandydatów na karty obiektów;
+  * zestawienie dobowe policzone z nagranych ćwiczeń.
+
+API: `POST /api/live/incidents/{id}/ewid|casualties|casualties/{cid}|hazmat|actions|search|sectors/{fid}|requirements/propose`,
+`GET/POST /api/live/incidents/{id}/report`, `POST /api/live/incidents/{id}/report/approve`, `GET /api/live/incidents/{id}/report.csv`,
+`GET /api/live/hazmat/meta`; Służba: `GET /api/readiness/summary|units|vehicles.csv`, `POST /api/readiness/vehicles|shift|vehicles.csv`,
+`GET/POST /api/objects`, `GET /api/objects/deadlines`, `GET/POST/DELETE /api/objects/{id}`, `POST /api/objects/candidates`,
+`POST /api/inspections`, `POST /api/inspections/{id}`, `GET /api/daily?area=&mode=real|exercise&zastepy=`.
+
 ## Praca zespołowa: przydział, komentarze, Sztab, przekazanie dyżuru
 
 ![Sztab województwa: tablica zadań z wykonawcami, wątek, przekazanie dyżuru i zdarzenia zespołu](reports/screens/sztab.png)
@@ -633,6 +740,14 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **„Las” w WorldCover** to każde zadrzewienie, więc udziały są wyższe niż oficjalna lesistość.
 * **Maska przemysłu** jest heurystyczna. Kilka komórek z klasą „zabudowa” i pożarami co roku (np. Twardogóra) wymaga ręcznej weryfikacji; raport je wypisuje.
 * **Scenariusz rozprzestrzeniania** jest poglądowy, nie operacyjny: jednorodne paliwo, stały wiatr, brak topografii i działań gaśniczych.
+* **Spektrum PSP to narzędzie pomocnicze, nie SWD PSP.**
+  * Pola IzZ są zgodne z „Zasadami ewidencjonowania” (2024), ale **nie ma integracji z SWD-ST**. IzZ trzeba przenieść
+    do systemu ewidencji.
+  * Tabela dysponowania to wzorzec ramowych wytycznych przepisany ręcznie i nie zastępuje planów komendy.
+  * Odległości izolacji dla substancji nie są wpisane do systemu — **strefy ustala KDR**.
+  * Pojazdy, obsada, SGR i część kart obiektów w demo to **dane przykładowe**.
+  * Zestawienie dobowe w demo pochodzi z ćwiczeń.
+  * Klasyfikacja i START podpowiadają, a decyzję podejmuje KDR lub dyżurny.
 * **Delta: siły i środki to dane przykładowe.** Bilans sprzętu i propozycje przesunięć są poglądowe, dopóki rejestr nie zostanie zasilony danymi KW/KM PSP (import CSV lub integracja z systemem SWD PSP).
 * **Delta: progi zagrożeń** porywów, opadu i śniegu (umiarkowane, wysokie) są skalibrowane na interwencjach PSP 2021–2025, ale skuteczność zostaje umiarkowana (CSI 0,14–0,27, FAR 0,6–0,75): pomiar w jednym punkcie stacji nie oddaje skutków w regionie, a meldunki zależą też od gęstości zabudowy i drzewostanu. Po kalibracji sygnałów jest więcej niż przy progach eksperckich. Upał i „bardzo wysokie” zostają eksperckie. Zima jest oceniana na skutkach w skali województwa, a jej skuteczność jest niska (CSI 0,05–0,17): mróz i gołoledź zwiększają liczbę wyjazdów o kilkadziesiąt procent, ale to wciąż kilka zdarzeń na województwo dziennie. Kategorie „czad” i „ogrzewanie” wynikają z naszego odczytu kodów, bo zbiór nie ma takiego słownika. Gołoledź w depeszy to zjawisko punktowe, a skutki liczymy dla całego województwa. Przed użyciem operacyjnym progi trzeba uzgodnić z PSP i IMGW. Prognoza pogody dla Delty jest grubsza (168 węzłów, ok. 50 km) niż siatka H3.
 * **Delta: czasy dojazdu** liczone są z prędkości wg klasy drogi, bez korków, pory dnia i warunków (śnieg, wiatrołomy), w rozdzielczości ok. 1 km. Zasięg wodowskazu to jego komórka i sąsiednie (~10 km), a nie model hydrauliczny; stan bieżący jest utrzymany w całym horyzoncie. Zasięg wodowskazu wyznaczają strefy ISOK do ~20 km, a nie model hydrauliczny.

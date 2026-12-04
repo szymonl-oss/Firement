@@ -69,3 +69,10 @@ def test_dictionary_complete_and_shared():
     assert set(d["rodzaje_live"]) == set(live.KINDS)
     web = Path(__file__).resolve().parents[2] / "web" / "src" / "live" / "data" / "psp_slownik.json"
     assert json.loads(web.read_text(encoding="utf-8")) == d, "skopiuj backend/pozoga/data/psp_slownik.json do web/src/live/data/"
+
+
+@pytest.mark.parametrize("n,word", [(1, "osoba"), (2, "osoby"), (4, "osoby"), (5, "osób"), (12, "osób"), (14, "osób"),
+                                    (22, "osoby"), (25, "osób"), (2.5, "osoby")])
+def test_plural(n, word):
+    from pozoga.psp_dict import plural
+    assert plural(n, ("osoba", "osoby", "osób")) == word

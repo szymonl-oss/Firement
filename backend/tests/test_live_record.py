@@ -77,3 +77,38 @@ def test_record_wichura(tmp_path, monkeypatch):
             assert len(row) == len(cov[p["params"]["kppsp_id"]]["cells"])
     assert rec["settings"]["work_min"]["drzewo_droga"] > 0
     assert not db.query_rows("SELECT 1 FROM pg_namespace WHERE nspname = 'pozoga_live_rec'")
+
+
+def test_record_bus_accident(tmp_path, monkeypatch):
+    """Ćwiczenie PSP: zestaw wg wytycznych (wiersz MZ-2.3), przypomnienie o „czerwonych”, START, lista działań,
+    strefa od KDR, szkic IzZ z klasą MZ/Ś i zestawienie dobowe z ćwiczenia."""
+    monkeypatch.setenv("POZOGA_AI_PROVIDER", "offline")
+    try:
+        db.query_rows("SELECT 1 FROM ops_unit LIMIT 1")
+        from pozoga.api import area
+        area.hierarchy()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"brak bazy lub rejestru sił: {e}")
+    live_record.run(tmp_path, only=["wypadek-autobusu"])
+    rec = json.loads((tmp_path / "live" / "wypadek-autobusu.json").read_text())
+    ev = rec["events"]
+    assert [e["t"] for e in ev] == sorted(e["t"] for e in ev)
+    props = {e["p"]["id"]: e["p"] for e in ev if e["type"] == "proposal"}
+    wg = next(p for p in props.values() if p["kind"] == "dysponowanie_wg")
+    assert wg["params"]["row"].startswith("MZ-2.3") and len(wg["params"]["units"]) >= 2
+    assert all(u["unit_id"] and u["minutes"] is not None for u in wg["params"]["units"])
+    assert any(p["kind"] == "przypomnienie" and "czerwon" in p["title"] for p in props.values())
+    cas = [e for e in ev if e["type"] == "cas"]
+    assert len(cas[0]["data"]["items"]) == 6 and len(cas[-1]["data"]["items"]) == 12
+    assert sum(x.get("outcome") == "zrm" for x in cas[-1]["data"]["items"]) == 4
+    assert [e for e in ev if e["type"] == "act"][-1]["data"]["done"]
+    assert any(e["type"] == "tactical" and e["snap"].get("hazmat") for e in ev)
+    rep = next(e for e in ev if e["type"] == "report")["data"]
+    assert rep["values"]["p8_kod"].startswith("502") and rep["values"]["p29_przyczyna"] == "18"
+    assert "MZ/Ś" in json.dumps(rep, ensure_ascii=False)
+    for e in ev:
+        if e.get("requires") is not None:
+            assert e["requires"] in props
+    daily = json.loads((tmp_path / "daily" / "exercise" / "wypadek-autobusu.json").read_text())
+    assert daily["exercise"]["id"] == "wypadek-autobusu" and daily["total"] == 1 and daily["report_up"]
+    assert not db.query_rows("SELECT 1 FROM pg_namespace WHERE nspname = 'pozoga_live_rec'")

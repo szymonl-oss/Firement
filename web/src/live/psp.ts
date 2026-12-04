@@ -29,11 +29,15 @@ const P_CRIT: [string, number[], string, string[]][] = [
   ["volume_m3", [350, 1500, 5000], "m³ spalonej kubatury", ["do 350", "351–1500", "1501–5000", "powyżej 5000"]],
   ["area_ha", [1, 10, 100], "ha lasu / upraw / traw", ["do 1", "powyżej 1 do 10", "powyżej 10 do 100", "powyżej 100"]],
 ];
-const STREAMS: [number[], string, string[]] = [[4, 12, 36], "prądów gaśniczych jednocześnie", ["do 4", "5–12", "13–36", "powyżej 36"]];
-const MZ_CRIT: [string, number[], string, string[]][] = [
-  ["fatalities", [1, 3], "ofiar śmiertelnych", ["do 1", "2–3", "powyżej 3"]],
-  ["zrm", [3, 10], "osób zabranych przez ZRM", ["do 3", "4–10", "powyżej 10"]],
-  ["zastepy", [4, 12], "zastępów jednocześnie", ["do 4", "5–12", "powyżej 12"]],
+const STREAMS: [number[], Forms, string[]] = [[4, 12, 36], ["prąd gaśniczy jednocześnie", "prądy gaśnicze jednocześnie", "prądów gaśniczych jednocześnie"], ["do 4", "5–12", "13–36", "powyżej 36"]];
+type Forms = [string, string, string];
+/** Odmiana po liczebniku (lustro psp_dict.plural): 1 ofiara, 2–4 ofiary, 5 ofiar. */
+export const plural = (n: number, f: Forms) => (n !== Math.trunc(n) ? f[1] : n === 1 ? f[0]
+  : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? f[1] : f[2]);
+const MZ_CRIT: [string, number[], Forms, string[]][] = [
+  ["fatalities", [1, 3], ["ofiara śmiertelna", "ofiary śmiertelne", "ofiar śmiertelnych"], ["do 1", "2–3", "powyżej 3"]],
+  ["zrm", [3, 10], ["osoba zabrana przez ZRM", "osoby zabrane przez ZRM", "osób zabranych przez ZRM"], ["do 3", "4–10", "powyżej 10"]],
+  ["zastepy", [4, 12], ["zastęp jednocześnie", "zastępy jednocześnie", "zastępów jednocześnie"], ["do 4", "5–12", "powyżej 12"]],
 ];
 
 export function sizeClass(category: string | null | undefined, p: Record<string, any> = {}): Size | null {
@@ -49,7 +53,7 @@ export function sizeClass(category: string | null | undefined, p: Record<string,
     }
     if (!by.length) {
       const v = num(p.streams);
-      if (v != null && v > 0) { const i = band(v, STREAMS[0]); by.push({ param: "streams", value: v, level: P_ORDER[i], text: `${fmt(v)} ${STREAMS[1]} (${STREAMS[2][i]})` }); }
+      if (v != null && v > 0) { const i = band(v, STREAMS[0]); by.push({ param: "streams", value: v, level: P_ORDER[i], text: `${fmt(v)} ${plural(v, STREAMS[1])} (${STREAMS[2][i]})` }); }
     }
     return by.length ? mk("P", by, P_ORDER) : null;
   }
@@ -62,7 +66,7 @@ export function sizeClass(category: string | null | undefined, p: Record<string,
         by: [{ param: "limited", value: 1, level: "M", text: "ograniczony zakres działań" }] };
     for (const [k, edges, unit, bands] of MZ_CRIT) {
       const v = num(p[k]);
-      if (v != null && v > 0) { const i = band(v, edges); by.push({ param: k, value: v, level: ["L", "S", "D"][i], text: `${fmt(v)} ${unit} (${bands[i]})` }); }
+      if (v != null && v > 0) { const i = band(v, edges); by.push({ param: k, value: v, level: ["L", "S", "D"][i], text: `${fmt(v)} ${plural(v, unit)} (${bands[i]})` }); }
     }
     const sgr = num(p.sgr) || 0;
     if (sgr >= 1) by.push({ param: "sgr", value: sgr, level: "S", text: "udział grupy specjalistycznej" });
