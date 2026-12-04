@@ -125,6 +125,21 @@ def ewid(iid: int, body: EwidIn):
         _err(e)
 
 
+@router.post("/incidents/{iid}/requirements/propose")
+def requirements_propose(iid: int):
+    """Dobór sił wg ramowych wytycznych → propozycja do akceptacji (najbliższe wolne zastępy domykające braki)."""
+    from .. import dispatch_rules
+    u = _write()
+    _inc(iid, u, write=True)
+    p = dispatch_rules.propose(iid, source="dyżurny")
+    if p is None:
+        d = live.detail(iid)
+        w = d.get("wym") or {}
+        raise HTTPException(409, "Wymagania spełnione — nic do dobrania" if w.get("ok") else
+                            (w.get("why") if not w.get("row") else "Brak wolnych jednostek, które domknęłyby braki (albo propozycja już czeka)"))
+    return p
+
+
 class StatusIn(BaseModel):
     status: str
     note: str | None = Field(None, max_length=500)

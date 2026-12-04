@@ -1,0 +1,2601 @@
+{
+ "zrodlo": "Ramowe wytyczne dysponowania — Tabela nr 1 (Pożary) i Tabela nr 2 (Miejscowe zagrożenia), załączniki opublikowane na gov.pl; przepisane ręcznie. Wzorzec — komenda może dostosować ten plik.",
+ "pojazdy": {
+  "GBA": "średni samochód ratowniczo-gaśniczy (grupa GBA)",
+  "GCBA": "ciężki samochód ratowniczo-gaśniczy (grupa GCBA)",
+  "SD/SH": "samochód z drabiną mechaniczną lub podnośnikiem",
+  "SRt": "średni samochód ratownictwa technicznego",
+  "SLRt": "lekki samochód ratownictwa technicznego",
+  "GPr": "samochód proszkowy (zamiennie gaśnica przewoźna proszkowa)"
+ },
+ "zestawy": {
+  "POM": "przyrządy kontrolno-pomiarowe (chem.)",
+  "R1": "zestaw ratownictwa medycznego R1 + AED",
+  "HYD": "ratowniczy zestaw hydrauliczny"
+ },
+ "grupy": {
+  "SGRChem": "SGR chemiczno-ekologiczna",
+  "SGRW-N": "SGR wodno-nurkowa",
+  "SGRWys": "SGR wysokościowa",
+  "SGRT": "SGR techniczna",
+  "SGPR": "SGR poszukiwawczo-ratownicza",
+  "SGS": "SGR z psami ratowniczymi"
+ },
+ "okolicznosci": {
+  "P": {
+   "dach": "potwierdzony pożar dachu, poddasza, zewnętrzny lub na wysokości",
+   "lasy": "II–III stopień zagrożenia pożarowego lasów",
+   "osoby": "osoby zagrożone, uwięzione lub zagrożenie w komunikacji",
+   "subst": "potwierdzone zagrożenie od substancji niebezpiecznych"
+  },
+  "MZ": {
+   "zewn": "działania z zewnątrz obiektu od 3 kondygnacji nadziemnej",
+   "rt": "konieczne użycie sprzętu ratownictwa technicznego",
+   "katastrofa": "katastrofa budowlana",
+   "woda": "działania na wodzie / sprzęt pływający",
+   "subst": "potwierdzone zagrożenie od substancji niebezpiecznych"
+  }
+ },
+ "uwagi": [
+  "GBA oznacza grupę pojazdów ratowniczo-gaśniczych klasy średniej, GCBA — klasy ciężkiej (uwaga do tabeli 1).",
+  "Pożar dachu / na wysokości: działania powyżej jednej kondygnacji nadziemnej poza obrębem bryły obiektu."
+ ],
+ "wiersze": [
+  {
+   "id": "P-1.1-do2",
+   "tab": "P",
+   "nr": "1.1",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Administracyjno-biurowe, socjalne (szatnie, stołówki, łaźnie)",
+   "warunek": "do 2 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 5
+    }
+   },
+   "kody": [
+    "101",
+    "303",
+    "306"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    2
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-1.1-od3",
+   "tab": "P",
+   "nr": "1.1",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Administracyjno-biurowe, socjalne (szatnie, stołówki, łaźnie)",
+   "warunek": "od 3 kondygnacji",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "101",
+    "303",
+    "306"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    3,
+    null
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.2-do2",
+   "tab": "P",
+   "nr": "1.2",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Oświaty i nauki (szkoły, przedszkola)",
+   "warunek": "do 2 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 5
+    }
+   },
+   "kody": [
+    "102"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    2
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-1.2-od3",
+   "tab": "P",
+   "nr": "1.2",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Oświaty i nauki (szkoły, przedszkola)",
+   "warunek": "od 3 kondygnacji",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "102"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    3,
+    null
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.3-1k",
+   "tab": "P",
+   "nr": "1.3",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Szpitale, DPS, żłobki, szkolnictwo specjalne, noclegownie",
+   "warunek": "jednokondygnacyjne",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "103"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    1
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.3-poz",
+   "tab": "P",
+   "nr": "1.3",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Szpitale, DPS, żłobki, szkolnictwo specjalne, noclegownie",
+   "warunek": "pozostałe",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "103"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    2,
+    null
+   ],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "P-1.4-do2",
+   "tab": "P",
+   "nr": "1.4",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Przychodnie lekarskie",
+   "warunek": "do 2 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 5
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    2
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-1.4-od3",
+   "tab": "P",
+   "nr": "1.4",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Przychodnie lekarskie",
+   "warunek": "od 3 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    3,
+    null
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.5",
+   "tab": "P",
+   "nr": "1.5",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Wielkopowierzchniowe, domy towarowe, centra handlowe (strefa pożarowa > 1000 m²)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "uwaga": "działka wodno-pianowe ≥ 2400 l/min (przypis 3)",
+     "rat": 6
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 18
+  },
+  {
+   "id": "P-1.6-do2",
+   "tab": "P",
+   "nr": "1.6",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Inne obiekty handlowe lub usługowe",
+   "warunek": "do 2 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 5
+    }
+   },
+   "kody": [
+    "104"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    2
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-1.6-od3",
+   "tab": "P",
+   "nr": "1.6",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Inne obiekty handlowe lub usługowe",
+   "warunek": "od 3 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "104"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    3,
+    null
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.7-hale",
+   "tab": "P",
+   "nr": "1.7",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Widowiskowo-sportowe, rozrywkowe",
+   "warunek": "hale widowiskowe",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 5
+    }
+   },
+   "kody": [
+    "106"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-1.7-teatry",
+   "tab": "P",
+   "nr": "1.7",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Widowiskowo-sportowe, rozrywkowe",
+   "warunek": "teatry, opery",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 14,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 18
+  },
+  {
+   "id": "P-1.7-kina",
+   "tab": "P",
+   "nr": "1.7",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Widowiskowo-sportowe, rozrywkowe",
+   "warunek": "kina",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.7-dk",
+   "tab": "P",
+   "nr": "1.7",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Widowiskowo-sportowe, rozrywkowe",
+   "warunek": "domy kultury",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.7-kluby",
+   "tab": "P",
+   "nr": "1.7",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Widowiskowo-sportowe, rozrywkowe",
+   "warunek": "kluby, dyskoteki",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.7-inne",
+   "tab": "P",
+   "nr": "1.7",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Widowiskowo-sportowe, rozrywkowe",
+   "warunek": "inne, np. tymczasowe",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.8",
+   "tab": "P",
+   "nr": "1.8",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Zabytkowe, sakralne, muzea, galerie, skanseny",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "107",
+    "108",
+    "808"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "P-1.9",
+   "tab": "P",
+   "nr": "1.9",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Archiwa, biblioteki",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "GPr": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "109"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-1.10-do2",
+   "tab": "P",
+   "nr": "1.10",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Pozostałe obiekty użyteczności publicznej",
+   "warunek": "do 2 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 5
+    }
+   },
+   "kody": [
+    "105",
+    "110",
+    "111"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    2
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-1.10-od3",
+   "tab": "P",
+   "nr": "1.10",
+   "grupa": "Obiekty użyteczności publicznej",
+   "obiekt": "Pozostałe obiekty użyteczności publicznej",
+   "warunek": "od 3 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "105",
+    "110",
+    "111"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    3,
+    null
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-2.1-do2",
+   "tab": "P",
+   "nr": "2.1",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Hotele, internaty itp.",
+   "warunek": "do 2 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "201",
+    "203",
+    "204",
+    "206",
+    "207"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    2
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-2.1-od3",
+   "tab": "P",
+   "nr": "2.1",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Hotele, internaty itp.",
+   "warunek": "od 3 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "201",
+    "203",
+    "204",
+    "206",
+    "207"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    3,
+    null
+   ],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "P-2.2-1k",
+   "tab": "P",
+   "nr": "2.2",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Domy dziecka, domy emerytów",
+   "warunek": "jednokondygnacyjne",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "202",
+    "205"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    1
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-2.2-poz",
+   "tab": "P",
+   "nr": "2.2",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Domy dziecka, domy emerytów",
+   "warunek": "pozostałe",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "202",
+    "205"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    2,
+    null
+   ],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "P-2.3",
+   "tab": "P",
+   "nr": "2.3",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Budynki jednorodzinne",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    }
+   },
+   "kody": [
+    "208",
+    "210"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 9
+  },
+  {
+   "id": "P-2.4-do2",
+   "tab": "P",
+   "nr": "2.4",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Budynki wielorodzinne",
+   "warunek": "do 2 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "209"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    null,
+    2
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-2.4-od3",
+   "tab": "P",
+   "nr": "2.4",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Budynki wielorodzinne",
+   "warunek": "od 3 kondygnacji",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "209"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "kondygnacje": [
+    3,
+    null
+   ],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "P-2.5",
+   "tab": "P",
+   "nr": "2.5",
+   "grupa": "Obiekty mieszkalne",
+   "obiekt": "Inne mieszkalne (tymczasowe, baraki, altany)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "211"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "P-3.1",
+   "tab": "P",
+   "nr": "3.1",
+   "grupa": "Obiekty magazynowe",
+   "obiekt": "Otwarte: place składowe, wiaty, zaplecza budowy",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "subst": {
+     "zestaw": "POM",
+     "rat": 5
+    }
+   },
+   "kody": [
+    "404",
+    "405"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "działka wodno-pianowe ≥ 2400 l/min (przypis 3)"
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-3.2",
+   "tab": "P",
+   "nr": "3.2",
+   "grupa": "Obiekty magazynowe",
+   "obiekt": "Stacje i zbiorniki składowe cieczy i gazów palnych (grupa B i C)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2,
+    "GPr": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 3
+    }
+   },
+   "kody": [
+    "406",
+    "407",
+    "408"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "działka wodno-pianowe ≥ 2400 l/min (przypis 3)"
+   ],
+   "ratownicy_max": 17
+  },
+  {
+   "id": "P-3.3",
+   "tab": "P",
+   "nr": "3.3",
+   "grupa": "Obiekty magazynowe",
+   "obiekt": "Zbiorniki materiałów stałych palnych: trociny, mąka, cukier (grupa A)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "P-3.4",
+   "tab": "P",
+   "nr": "3.4",
+   "grupa": "Obiekty magazynowe",
+   "obiekt": "Zbiorniki metali lekkich i pyłów metali (grupa D)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GPr": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GPr": 1
+     },
+     "rat": 4
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 3
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-3.5",
+   "tab": "P",
+   "nr": "3.5",
+   "grupa": "Obiekty magazynowe",
+   "obiekt": "Budynki magazynowe jednokondygnacyjne",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2,
+    "SRt": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 3
+    }
+   },
+   "kody": [
+    "401",
+    "402",
+    "403"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "działka wodno-pianowe ≥ 2400 l/min (przypis 3)",
+    "SRt zbędny, gdy pierwszy pojazd ma zestaw hydrauliczny (przypis 10)"
+   ],
+   "kondygnacje": [
+    null,
+    1
+   ],
+   "ratownicy_max": 19
+  },
+  {
+   "id": "P-3.6",
+   "tab": "P",
+   "nr": "3.6",
+   "grupa": "Obiekty magazynowe",
+   "obiekt": "Budynki magazynowe wielokondygnacyjne",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2,
+    "SD/SH": 1,
+    "SRt": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 3
+    }
+   },
+   "kody": [
+    "401",
+    "402",
+    "403"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "działka wodno-pianowe ≥ 2400 l/min (przypis 3)"
+   ],
+   "kondygnacje": [
+    2,
+    null
+   ],
+   "ratownicy_max": 19
+  },
+  {
+   "id": "P-3.7",
+   "tab": "P",
+   "nr": "3.7",
+   "grupa": "Obiekty magazynowe",
+   "obiekt": "Magazyny wysokiego składowania",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2,
+    "SD/SH": 1,
+    "SRt": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 3
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [
+    "działka wodno-pianowe ≥ 2400 l/min (przypis 3)"
+   ],
+   "ratownicy_max": 19
+  },
+  {
+   "id": "P-4.1",
+   "tab": "P",
+   "nr": "4.1",
+   "grupa": "Obiekty przemysłowe",
+   "obiekt": "Hale produkcyjne",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 3
+    }
+   },
+   "kody": [
+    "301",
+    "302",
+    "304",
+    "305"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-4.2",
+   "tab": "P",
+   "nr": "4.2",
+   "grupa": "Obiekty przemysłowe",
+   "obiekt": "Rurociągi gazowe, stacje redukcyjne w zakładach",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 5
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-4.3",
+   "tab": "P",
+   "nr": "4.3",
+   "grupa": "Obiekty przemysłowe",
+   "obiekt": "Rurociągi z cieczami palnymi w zakładach",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-4.4",
+   "tab": "P",
+   "nr": "4.4",
+   "grupa": "Obiekty przemysłowe",
+   "obiekt": "Taśmociągi",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2
+   },
+   "ratownicy": 8,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1,
+      "SD/SH": 1
+     },
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "P-4.5",
+   "tab": "P",
+   "nr": "4.5",
+   "grupa": "Obiekty przemysłowe",
+   "obiekt": "Tunele kablowe",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2
+   },
+   "ratownicy": 10,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [
+    "dodatkowo GPL lub APL (przypis 5)"
+   ],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "P-4.6",
+   "tab": "P",
+   "nr": "4.6",
+   "grupa": "Obiekty przemysłowe",
+   "obiekt": "Stacje transformatorowe, rozdzielnie elektryczne",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "GPr": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "P-5.1",
+   "tab": "P",
+   "nr": "5.1",
+   "grupa": "Rurociągi",
+   "obiekt": "Rurociągi gazowe, stacje redukcyjne",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "GPr": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {},
+   "kody": [
+    "307"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "P-5.2",
+   "tab": "P",
+   "nr": "5.2",
+   "grupa": "Rurociągi",
+   "obiekt": "Rurociągi z cieczami palnymi, pompownie",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2,
+    "GPr": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "P-6.1-do1ha",
+   "tab": "P",
+   "nr": "6.1",
+   "grupa": "Lasy",
+   "obiekt": "Lasy",
+   "warunek": "do 1 ha",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "lasy": {
+     "poj": {
+      "GCBA": 1
+     },
+     "rat": 2
+    }
+   },
+   "kody": [
+    "601",
+    "602",
+    "603",
+    "604",
+    "605",
+    "606"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "jeżeli ze zgłoszenia nie wynika powierzchnia — przyjąć powyżej 1 ha; nie dotyczy lasów z „Sposobami postępowania na wypadek pożaru lasu” (przypis 6)"
+   ],
+   "ha": [
+    null,
+    1
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-6.1-pow1ha",
+   "tab": "P",
+   "nr": "6.1",
+   "grupa": "Lasy",
+   "obiekt": "Lasy",
+   "warunek": "powyżej 1 ha",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "lasy": {
+     "poj": {
+      "GBA": 1,
+      "GCBA": 1
+     },
+     "uwaga": "GBA co najmniej kategorii 2 — uterenowiony (przypis 7)",
+     "rat": 6
+    }
+   },
+   "kody": [
+    "601",
+    "602",
+    "603",
+    "604",
+    "605",
+    "606"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "jeżeli ze zgłoszenia nie wynika powierzchnia — przyjąć powyżej 1 ha; nie dotyczy lasów z „Sposobami postępowania na wypadek pożaru lasu” (przypis 6)"
+   ],
+   "ha": [
+    1,
+    null
+   ],
+   "ratownicy_max": 18
+  },
+  {
+   "id": "P-7.1-do1ha",
+   "tab": "P",
+   "nr": "7.1",
+   "grupa": "Rolnictwo",
+   "obiekt": "Uprawy rolne, ścierniska",
+   "warunek": "do 1 ha",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {},
+   "kody": [
+    "701",
+    "702"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ha": [
+    null,
+    1
+   ],
+   "ratownicy_max": 7
+  },
+  {
+   "id": "P-7.1-pow1ha",
+   "tab": "P",
+   "nr": "7.1",
+   "grupa": "Rolnictwo",
+   "obiekt": "Uprawy rolne, ścierniska",
+   "warunek": "powyżej 1 ha",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {},
+   "kody": [
+    "701",
+    "702"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ha": [
+    1,
+    null
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "P-7.2-trad",
+   "tab": "P",
+   "nr": "7.2",
+   "grupa": "Rolnictwo",
+   "obiekt": "Budynki inwentarskie",
+   "warunek": "tradycyjne",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [
+    "706"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-7.2-wielko",
+   "tab": "P",
+   "nr": "7.2",
+   "grupa": "Rolnictwo",
+   "obiekt": "Budynki inwentarskie",
+   "warunek": "wielkoprodukcyjne",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 2
+   },
+   "ratownicy": 14,
+   "dodatkowo": {
+    "dach": {
+     "poj": {
+      "GCBA": 1
+     },
+     "rat": 4
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 18
+  },
+  {
+   "id": "P-7.3",
+   "tab": "P",
+   "nr": "7.3",
+   "grupa": "Rolnictwo",
+   "obiekt": "Inne obiekty rolnicze: sterty, stogi, szopy, komórki",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {},
+   "kody": [
+    "703",
+    "704",
+    "705",
+    "707"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 6
+  },
+  {
+   "id": "P-7.4-do1ha",
+   "tab": "P",
+   "nr": "7.4",
+   "grupa": "Rolnictwo",
+   "obiekt": "Trawy na małym obszarze, torfowiska",
+   "warunek": "do 1 ha",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 4,
+   "dodatkowo": {},
+   "kody": [
+    "817"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ha": [
+    null,
+    1
+   ],
+   "ratownicy_max": 4
+  },
+  {
+   "id": "P-7.5-pow1ha",
+   "tab": "P",
+   "nr": "7.5",
+   "grupa": "Rolnictwo",
+   "obiekt": "Trawy na dużym obszarze, torfowiska",
+   "warunek": "powyżej 1 ha",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {},
+   "kody": [
+    "817"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ha": [
+    1,
+    null
+   ],
+   "ratownicy_max": 7
+  },
+  {
+   "id": "P-8.1",
+   "tab": "P",
+   "nr": "8.1",
+   "grupa": "Środki transportu",
+   "obiekt": "Jeden samochód osobowy, jednoślady",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 4,
+   "dodatkowo": {
+    "osoby": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 2
+    }
+   },
+   "kody": [
+    "501",
+    "504"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "SLRt zbędny, gdy pojazd ratowniczo-gaśniczy ma ratowniczy zestaw hydrauliczny (przypis 10)"
+   ],
+   "ratownicy_max": 6
+  },
+  {
+   "id": "P-8.2",
+   "tab": "P",
+   "nr": "8.2",
+   "grupa": "Środki transportu",
+   "obiekt": "Więcej niż jeden samochód osobowy, ciężarowe, komunikacja masowa (busy)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {
+    "osoby": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 3
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 2
+    }
+   },
+   "kody": [
+    "502",
+    "503"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "SLRt zbędny, gdy pojazd ratowniczo-gaśniczy ma ratowniczy zestaw hydrauliczny (przypis 10)"
+   ],
+   "ratownicy_max": 11
+  },
+  {
+   "id": "P-8.3",
+   "tab": "P",
+   "nr": "8.3",
+   "grupa": "Środki transportu",
+   "obiekt": "Środki transportu kolejowego",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 2
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "osoby": {
+     "poj": {
+      "SRt": 1
+     },
+     "rat": 3
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 3
+    }
+   },
+   "kody": [
+    "505",
+    "506",
+    "516",
+    "517",
+    "518"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "SLRt zbędny, gdy pojazd ratowniczo-gaśniczy ma ratowniczy zestaw hydrauliczny (przypis 10)"
+   ],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "P-8.4",
+   "tab": "P",
+   "nr": "8.4",
+   "grupa": "Środki transportu",
+   "obiekt": "Środki transportu lotniczego (awionetki, szybowce, śmigłowce)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SRt": 1,
+    "GPr": 1
+   },
+   "ratownicy": 14,
+   "dodatkowo": {},
+   "kody": [
+    "507",
+    "508",
+    "509"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "P-8.5-woda",
+   "tab": "P",
+   "nr": "8.5",
+   "grupa": "Środki transportu",
+   "obiekt": "Środki transportu wodnego (statki, promy, barki)",
+   "warunek": "na wodzie",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "osoby": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 3
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 6
+    }
+   },
+   "kody": [
+    "510",
+    "511",
+    "512",
+    "513",
+    "514",
+    "515"
+   ],
+   "rodzaje": [],
+   "przypisy": [
+    "środek do transportu wodnego sprzętu pożarniczego (przypis 8)",
+    "SLRt zbędny, gdy pojazd ratowniczo-gaśniczy ma ratowniczy zestaw hydrauliczny (przypis 10)"
+   ],
+   "ratownicy_max": 21
+  },
+  {
+   "id": "P-8.5-lad",
+   "tab": "P",
+   "nr": "8.5",
+   "grupa": "Środki transportu",
+   "obiekt": "Środki transportu wodnego (statki, promy, barki)",
+   "warunek": "na lądzie",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "osoby": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 3
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 6
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [
+    "SLRt zbędny, gdy pojazd ratowniczo-gaśniczy ma ratowniczy zestaw hydrauliczny (przypis 10)"
+   ],
+   "ratownicy_max": 21
+  },
+  {
+   "id": "P-8.5-brzeg",
+   "tab": "P",
+   "nr": "8.5",
+   "grupa": "Środki transportu",
+   "obiekt": "Środki transportu wodnego (statki, promy, barki)",
+   "warunek": "przy brzegu",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SD/SH": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "osoby": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 3
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 6
+    }
+   },
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [
+    "środek do transportu wodnego sprzętu pożarniczego (przypis 8)",
+    "SLRt zbędny, gdy pojazd ratowniczo-gaśniczy ma ratowniczy zestaw hydrauliczny (przypis 10)"
+   ],
+   "ratownicy_max": 21
+  },
+  {
+   "id": "P-9.1",
+   "tab": "P",
+   "nr": "9.1",
+   "grupa": "Pozostałe",
+   "obiekt": "Śmietniki",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 4,
+   "dodatkowo": {},
+   "kody": [
+    "801",
+    "802"
+   ],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 4
+  },
+  {
+   "id": "P-9.2",
+   "tab": "P",
+   "nr": "9.2",
+   "grupa": "Pozostałe",
+   "obiekt": "Wysypiska",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [],
+   "przypisy": [],
+   "ratownicy_max": 6
+  },
+  {
+   "id": "MZ-1.1",
+   "tab": "MZ",
+   "nr": "1.1",
+   "grupa": "Budowlane",
+   "obiekt": "Zagrożenie tylko zwierząt lub mienia",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 4,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    },
+    "rt": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 2
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "budowlane"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    0,
+    0
+   ],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "MZ-1.2",
+   "tab": "MZ",
+   "nr": "1.2",
+   "grupa": "Budowlane",
+   "obiekt": "Zagrożenie pojedynczych osób (do 2)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "SRt": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "GBA": 1,
+      "SD/SH": 1
+     },
+     "uwaga": "+GBA albo GCBA",
+     "rat": 4
+    },
+    "katastrofa": {
+     "sgr": "SGPR",
+     "rat": 2
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "budowlane"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "zastęp gotowy do działań poszukiwawczo-ratowniczych na poziomie podstawowym (przypis 3)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    1,
+    2
+   ],
+   "ratownicy_max": 15
+  },
+  {
+   "id": "MZ-1.3",
+   "tab": "MZ",
+   "nr": "1.3",
+   "grupa": "Budowlane",
+   "obiekt": "Zagrożenie większej liczby osób (od 3)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 2,
+    "SRt": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    },
+    "katastrofa": {
+     "sgr": "SGPR",
+     "rat": 2
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "budowlane"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "przypis 3 (poszukiwawczo-ratownicze)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)",
+    "mobilna baza sprzętu medycznego (przypis 8)"
+   ],
+   "osoby": [
+    3,
+    null
+   ],
+   "ratownicy_max": 16
+  },
+  {
+   "id": "MZ-2.1",
+   "tab": "MZ",
+   "nr": "2.1",
+   "grupa": "W komunikacji lotniczej, drogowej, kolejowej, wodnej",
+   "obiekt": "Zagrożenie tylko zwierząt, mienia lub środowiska",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 4,
+   "dodatkowo": {
+    "rt": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 2
+    },
+    "woda": {
+     "uwaga": "sprzęt pływający",
+     "rat": 2
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "mz_drogowe"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    0,
+    0
+   ],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "MZ-2.2",
+   "tab": "MZ",
+   "nr": "2.2",
+   "grupa": "W komunikacji lotniczej, drogowej, kolejowej, wodnej",
+   "obiekt": "Zagrożenie pojedynczych osób (do 2)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "SRt": 1
+   },
+   "ratownicy": 7,
+   "dodatkowo": {
+    "woda": {
+     "sgr": "SGRW-N",
+     "rat": 3
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "mz_drogowe"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "zastęp gotowy do ratownictwa wodnego na poziomie podstawowym (przypis 4)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    1,
+    2
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "MZ-2.3",
+   "tab": "MZ",
+   "nr": "2.3",
+   "grupa": "W komunikacji lotniczej, drogowej, kolejowej, wodnej",
+   "obiekt": "Zagrożenie większej liczby osób (od 3)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 2,
+    "SRt": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "woda": {
+     "sgr": "SGRW-N",
+     "rat": 3
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "mz_drogowe"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "przypis 4",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)",
+    "mobilna baza sprzętu medycznego (przypis 8)"
+   ],
+   "osoby": [
+    3,
+    null
+   ],
+   "ratownicy_max": 15
+  },
+  {
+   "id": "MZ-3.1",
+   "tab": "MZ",
+   "nr": "3.1",
+   "grupa": "Chemiczne (awaria, emisja)",
+   "obiekt": "Zagrożenie tylko zwierząt lub mienia",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    },
+    "rt": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "chemiczne",
+    "co_gaz"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    0,
+    0
+   ],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "MZ-3.2",
+   "tab": "MZ",
+   "nr": "3.2",
+   "grupa": "Chemiczne (awaria, emisja)",
+   "obiekt": "Zagrożenie pojedynczych osób (do 2)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "GCBA": 1,
+    "SRt": 1
+   },
+   "ratownicy": 12,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "chemiczne",
+    "co_gaz"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    1,
+    2
+   ],
+   "ratownicy_max": 14
+  },
+  {
+   "id": "MZ-3.3",
+   "tab": "MZ",
+   "nr": "3.3",
+   "grupa": "Chemiczne (awaria, emisja)",
+   "obiekt": "Zagrożenie większej liczby osób (od 3)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 2,
+    "GCBA": 1,
+    "SRt": 1
+   },
+   "ratownicy": 16,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "chemiczne",
+    "co_gaz"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)",
+    "mobilna baza sprzętu medycznego (przypis 8)"
+   ],
+   "osoby": [
+    3,
+    null
+   ],
+   "ratownicy_max": 18
+  },
+  {
+   "id": "MZ-4.1",
+   "tab": "MZ",
+   "nr": "4.1",
+   "grupa": "Radiacyjne",
+   "obiekt": "Zdarzenia radiacyjne",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 3,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [
+    "nie dysponować OSP (***)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osp": false,
+   "sgr": "SGRChem",
+   "ratownicy_max": 3
+  },
+  {
+   "id": "MZ-5.1",
+   "tab": "MZ",
+   "nr": "5.1",
+   "grupa": "Współpraca podczas zdarzeń o charakterze terrorystycznym",
+   "obiekt": "Podejrzenie zagrożenia czynnikiem CBRNE",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {
+    "subst": {
+     "sgr": "SGRChem",
+     "rat": 6
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [
+    "nie dysponować OSP (***)",
+    "w razie potrzeby robot, GC/MS, zdalna detekcja, ubranie przeciwodłamkowe, RTG z obsługą (przypis 6)",
+    "mobilna baza sprzętu medycznego (przypis 8)"
+   ],
+   "osp": false,
+   "ratownicy_max": 12
+  },
+  {
+   "id": "MZ-5.2",
+   "tab": "MZ",
+   "nr": "5.2",
+   "grupa": "Współpraca podczas zdarzeń o charakterze terrorystycznym",
+   "obiekt": "Niezidentyfikowana przesyłka",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {
+    "subst": {
+     "sgr": "SGRChem",
+     "rat": 6
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [
+    "przypis 6",
+    "transport do laboratorium (przypis 7)"
+   ],
+   "ratownicy_max": 12
+  },
+  {
+   "id": "MZ-5.3",
+   "tab": "MZ",
+   "nr": "5.3",
+   "grupa": "Współpraca podczas zdarzeń o charakterze terrorystycznym",
+   "obiekt": "Podejrzenie podłożenia ładunku wybuchowego",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 4,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [
+    "GBA z modułem technicznym (przypis 5)"
+   ],
+   "ratownicy_max": 4
+  },
+  {
+   "id": "MZ-5.4",
+   "tab": "MZ",
+   "nr": "5.4",
+   "grupa": "Współpraca podczas zdarzeń o charakterze terrorystycznym",
+   "obiekt": "Zdarzenia powybuchowe",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [
+    "mobilna baza sprzętu medycznego (przypis 8)"
+   ],
+   "sgr": "SGRChem",
+   "ratownicy_max": 6
+  },
+  {
+   "id": "MZ-5.5",
+   "tab": "MZ",
+   "nr": "5.5",
+   "grupa": "Współpraca podczas zdarzeń o charakterze terrorystycznym",
+   "obiekt": "Zabezpieczenie działań kontrterrorystycznych",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 4,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [
+    "GBA z modułem technicznym (przypis 5)",
+    "mobilna baza sprzętu medycznego (przypis 8)"
+   ],
+   "ratownicy_max": 4
+  },
+  {
+   "id": "MZ-6.1",
+   "tab": "MZ",
+   "nr": "6.1",
+   "grupa": "Zagrożenia czynnikiem biologicznym",
+   "obiekt": "Podejrzenie czynnika biologicznego — odzwierzęcego",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [],
+   "ratownicy_max": 6
+  },
+  {
+   "id": "MZ-6.2",
+   "tab": "MZ",
+   "nr": "6.2",
+   "grupa": "Zagrożenia czynnikiem biologicznym",
+   "obiekt": "Podejrzenie czynnika biologicznego — odludzkiego („Biohazard”)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [
+    "cbrne"
+   ],
+   "przypisy": [
+    "SGRChem zależnie od czynnika i zakresu czynności (przypis 10)"
+   ],
+   "ratownicy_max": 6
+  },
+  {
+   "id": "MZ-7.1",
+   "tab": "MZ",
+   "nr": "7.1",
+   "grupa": "Izolowane zdarzenia ratownictwa medycznego",
+   "obiekt": "IZRM",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 3,
+   "dodatkowo": {},
+   "kody": [],
+   "rodzaje": [
+    "medyczne"
+   ],
+   "przypisy": [
+    "dowolny zastęp z zestawem R1 i AED (przypis 9)",
+    "OSP tylko z 2 strażakami z ważnym tytułem ratownika KPP (**)"
+   ],
+   "osp": "KPP",
+   "ratownicy_max": 3
+  },
+  {
+   "id": "MZ-8.1",
+   "tab": "MZ",
+   "nr": "8.1",
+   "grupa": "Inne MZ: silne wiatry, przybory wód, intensywne opady, obszary wodne",
+   "obiekt": "Zagrożenie tylko zwierząt lub mienia",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1
+   },
+   "ratownicy": 3,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    },
+    "rt": {
+     "poj": {
+      "SLRt": 1
+     },
+     "rat": 3
+    },
+    "woda": {
+     "uwaga": "sprzęt pływający",
+     "rat": 2
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 0
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "wichura",
+    "podtopienie",
+    "woda_lod"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    0,
+    0
+   ],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "MZ-8.2",
+   "tab": "MZ",
+   "nr": "8.2",
+   "grupa": "Inne MZ: silne wiatry, przybory wód, intensywne opady, obszary wodne",
+   "obiekt": "Zagrożenie pojedynczych osób (do 2)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 1,
+    "SRt": 1
+   },
+   "ratownicy": 6,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    },
+    "woda": {
+     "sgr": "SGRW-N",
+     "rat": 2
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 0
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "wichura",
+    "podtopienie",
+    "woda_lod"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)"
+   ],
+   "osoby": [
+    1,
+    2
+   ],
+   "ratownicy_max": 10
+  },
+  {
+   "id": "MZ-8.3",
+   "tab": "MZ",
+   "nr": "8.3",
+   "grupa": "Inne MZ: silne wiatry, przybory wód, intensywne opady, obszary wodne",
+   "obiekt": "Zagrożenie większej liczby osób (od 3)",
+   "warunek": "",
+   "pojazdy": {
+    "GBA": 2,
+    "SRt": 1
+   },
+   "ratownicy": 10,
+   "dodatkowo": {
+    "zewn": {
+     "poj": {
+      "SD/SH": 1
+     },
+     "rat": 2
+    },
+    "woda": {
+     "sgr": "SGRW-N",
+     "rat": 2
+    },
+    "subst": {
+     "zestaw": "POM",
+     "rat": 0
+    }
+   },
+   "kody": [],
+   "rodzaje": [
+    "wichura",
+    "podtopienie",
+    "woda_lod"
+   ],
+   "przypisy": [
+    "w zależności od potrzeb SGPR, SGRW, SGRT, SGRW-N, SGRChem (*)",
+    "co najmniej jeden zastęp z przyrządami kontrolno-pomiarowymi i sprzętem chem-eko poziomu podstawowego (przypis 2)",
+    "mobilna baza sprzętu medycznego (przypis 8)"
+   ],
+   "osoby": [
+    3,
+    null
+   ],
+   "ratownicy_max": 14
+  }
+ ]
+}

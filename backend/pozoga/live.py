@@ -12,6 +12,7 @@ Zasady:
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 
 import h3
@@ -19,6 +20,7 @@ import h3
 from . import auth, db, psp_dict, team
 from .config import H3_GRID
 
+log_ = logging.getLogger(__name__)
 KINDS = {"pozar_budynku": "pożar budynku", "pozar_lasu": "pożar lasu / traw", "mz_drogowe": "zdarzenie drogowe",
          "podtopienie": "podtopienie / powódź", "wichura": "wichura / drzewa", "chemiczne": "zagrożenie chemiczne",
          "co_gaz": "tlenek węgla / ulatnianie gazu", "budowlane": "katastrofa budowlana", "woda_lod": "ratownictwo wodne / lodowe",
@@ -64,8 +66,10 @@ _DONE = False
 def ensure() -> None:
     global _DONE
     if not _DONE:
+        from .delta import resources
         team.ensure()
         db.execute(DDL)
+        resources.ensure_tables()          # rejestr sił (jednostki, sprzęt, grupy SGR) — karty zdarzeń z niego czytają
         _DONE = True
 
 
@@ -102,7 +106,9 @@ def _row(r: dict) -> dict:
 # ------------------------------------------------------------------ ewidencja PSP: rodzaj, wielkość
 PSP_PARAMS = {"area_m2": float, "volume_m3": float, "area_ha": float, "streams": int, "forest_type": str,
               "fatalities": int, "zrm": int, "zastepy": int, "sgr": int, "battalion": bool, "limited": bool,
-              "object_code": str, "floors": int, "persons": int}
+              "object_code": str, "floors": int, "persons": int,
+              # dysponowanie wg wytycznych: wiersz tabeli wybrany ręcznie i potwierdzone okoliczności (dach, osoby, woda…)
+              "row": str, "circ": lambda v: [str(x) for x in v] if isinstance(v, (list, tuple)) else [str(v)]}
 PSP_AUTO: list = []      # dodatkowe wartości wyliczane z akcji: fn(iid, dispatches) -> dict (np. poszkodowani → ofiary, ZRM)
 
 
@@ -176,6 +182,14 @@ def set_psp(iid: int, user: dict | None, category: str | None = None, subtype: s
         if isinstance(v, (int, float)) and not isinstance(v, bool) and v < 0:
             raise ValueError(f"{k}: wartość ujemna")
         new[k] = v
+    if new.get("row") or new.get("circ"):
+        from . import dispatch_rules
+        if new.get("row") and not dispatch_rules.row(new["row"]):
+            raise ValueError(f"nieznany wiersz wytycznych dysponowania: {new['row']}")
+        known = {c for t in dispatch_rules.T()["okolicznosci"].values() for c in t}
+        bad = [c for c in new.get("circ") or [] if c not in known]
+        if bad:
+            raise ValueError(f"nieznane okoliczności: {', '.join(bad)}")
     psp_dict.validate(cat, sub or None, mz, af, fl, new.get("object_code"))
     db.execute("""UPDATE op_incident SET category = %s, subtype = %s, mz_types = %s, af_type = %s, flags = %s,
                   psp = %s::jsonb, updated_at = now() WHERE id = %s""",
@@ -215,7 +229,10 @@ def log(iid: int) -> list[dict]:
 def dispatches(iid: int) -> list[dict]:
     rows = db.query_rows("""SELECT d.*, u.name unit_name, u.kind unit_kind, u.status unit_status,
                                    coalesce((SELECT jsonb_object_agg(e.type, e.count) FROM ops_equipment e
-                                             WHERE e.unit_id = d.unit_id), '{}') equipment
+                                             WHERE e.unit_id = d.unit_id), '{}') equipment,
+                                   coalesce(u.staff_ready, 0) staff,
+                                   coalesce((SELECT jsonb_agg(g.kind ORDER BY g.kind) FROM ops_group g
+                                             WHERE g.unit_id = d.unit_id AND g.ready), '[]') groups
                             FROM op_dispatch d LEFT JOIN ops_unit u ON u.id = d.unit_id
                             WHERE d.incident_id = %s ORDER BY d.dispatched_at, d.id""", (iid,))
     return [{k: _iso(v) for k, v in r.items()} for r in rows]
@@ -224,7 +241,14 @@ def dispatches(iid: int) -> list[dict]:
 def detail(iid: int) -> dict:
     inc = get(iid)
     disp = dispatches(iid)
-    return {**inc, "log": log(iid), "dispatches": disp, "ewid": psp_block(inc, disp)}
+    ewid = psp_block(inc, disp)
+    out = {**inc, "log": log(iid), "dispatches": disp, "ewid": ewid}
+    try:
+        from . import dispatch_rules
+        out["wym"] = dispatch_rules.evaluate(inc, disp, ewid)
+    except Exception as e:  # noqa: BLE001 — wymagania to podpowiedź, nie mogą zablokować karty
+        log_.warning("wymagania wg wytycznych #%s: %s", iid, e)
+    return out
 
 
 def visible(inc: dict, user: dict | None, ancestors) -> bool:

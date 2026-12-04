@@ -1124,3 +1124,26 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .ewid-mz label { flex-direction: row; align-items: center; gap: 6px; }
 .ewid-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; }
 .ewid-preview { margin: 0; }
+
+/* wymagania wg ramowych wytycznych dysponowania */
+.wym { margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.wym > summary { cursor: pointer; }
+.wym-chip.ok { border-color: var(--good); color: var(--good); }
+.wym-chip.miss { border-color: var(--critical); }
+.wym-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.wym-body p { margin: 0; }
+.wym-pick { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-end; }
+.wym-pick label { display: flex; flex-direction: column; gap: 2px; color: var(--text-secondary); min-width: 0; }
+.wym-pick select { max-width: 340px; }
+.wym-pick input { width: 90px; }
+.wym-pick select, .wym-pick input { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 4px; padding: 3px 6px; }
+.wym-circ { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.wym-circ label.chk { display: flex; align-items: center; gap: 6px; }
+.wym-grid { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.wym-grid li { border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.wym-grid li.ok { border-color: var(--good); background: var(--good-soft); }
+.wym-grid li.miss { border-color: var(--critical); border-style: dashed; }
+.wym-grid li.miss::before { content: "✕ "; color: var(--critical); }
+.wym-grid li.ok::before { content: "✓ "; color: var(--good); }
+.wym-warn { margin: 0; padding-left: 18px; color: var(--critical); }
+.wym-notes { margin: 0; padding-left: 18px; }

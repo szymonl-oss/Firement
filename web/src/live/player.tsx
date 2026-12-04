@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../context";
 import { ewidLocal, type Ewid } from "./psp";
+import { evaluate as wymLocal } from "./dispatchRules";
 import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type Board, type Call, type CallSummary, type Coverage,
   type Detail, type Dispatch, type EwidIn, type Incident, type LiveSource, type LogEntry, type Move, type NearUnit, type Proposal, type TacFeature,
   type Tactical } from "./store";
@@ -213,6 +214,7 @@ class Player {
     for (const d of inc.values()) {
       d.ewid = ewidLocal(d.kind, ew.get(d.id), d.dispatches);
       d.category = d.ewid.category; d.category_label = d.ewid.label;
+      d.wym = wymLocal(d.kind, d.ewid, d.dispatches);
     }
     return { inc, near, props, busy, calls, routes, moves, tac, cov };
   }

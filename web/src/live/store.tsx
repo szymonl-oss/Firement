@@ -3,6 +3,7 @@ import { STATIC, get, post, csrfHeaders } from "../api";
 import { useAuth } from "../auth";
 import { useTeamEvents } from "../team";
 import type { Ewid } from "./psp";
+import type { Wym } from "./dispatchRules";
 
 /** Dziennik akcji na żywo po stronie przeglądarki: lista zdarzeń, szczegóły, zapis (zgłoszenie, meldunek, dysponowanie).
  *  Źródło danych jest wymienne: API (instancja z kontami — zmiany przychodzą strumieniem zespołu) albo odtwarzacz
@@ -28,8 +29,8 @@ export type LogEntry = { id: number; at: string; author_kind: string; author_nam
   text: string; data?: any };
 export type Dispatch = { id: number; unit_id: string; unit_name: string; unit_kind: string; status: string; minutes: number | null;
   dispatched_at: string; enroute_at?: string | null; onscene_at?: string | null; returning_at?: string | null; done_at?: string | null;
-  equipment?: Record<string, number>; note?: string | null };
-export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[]; ewid?: Ewid };
+  equipment?: Record<string, number>; note?: string | null; staff?: number | null; groups?: string[] };
+export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[]; ewid?: Ewid; wym?: Wym };
 export type EwidIn = { category?: string; subtype?: string | null; mz_types?: string[]; af_type?: string | null; flags?: string[];
   params?: Record<string, any> };
 export type NearUnit = { id: string; name: string; kind: string; status: string; minutes: number | null; lat: number; lon: number;
@@ -178,6 +179,8 @@ export interface LiveSource {
   nearest(id: number, o?: { equipment?: string; limit?: number }): Promise<NearUnit[]>;
   /** ewidencja PSP: rodzaj P/MZ/AF, podrodzaj, rodzaje MZ, flagi, parametry wielkości */
   ewid?(id: number, b: EwidIn): Promise<Detail>;
+  /** dobór sił wg ramowych wytycznych → propozycja do decyzji */
+  proposeWg?(id: number): Promise<unknown>;
   /** kolejka zgłoszeń masowych (brak = źródło jej nie obsługuje) */
   calls?: CallsSource;
   /** mapa taktyczna zdarzenia */
@@ -207,6 +210,7 @@ export const apiSource: LiveSource = {
   stage: (id, unitId, stage) => post(`/api/live/incidents/${id}/units/${encodeURIComponent(unitId)}`, { stage }),
   nearest: (id, o = {}) => get(`/api/live/incidents/${id}/nearest?limit=${o.limit ?? 8}${o.equipment ? `&equipment=${o.equipment}` : ""}`),
   ewid: (id, b) => post(`/api/live/incidents/${id}/ewid`, b),
+  proposeWg: (id) => post(`/api/live/incidents/${id}/requirements/propose`, {}),
   ai: apiAi,
   calls: apiCalls,
   tactical: apiTactical,

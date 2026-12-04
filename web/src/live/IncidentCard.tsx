@@ -5,6 +5,7 @@ import { STATUS, STAGES, PRIORITY, useLive, useIncident, ago, hm, type Detail, t
 import { ProposalList, ReportDraft } from "./ai";
 import { TacticalSection } from "./Tactical";
 import { EwidSection, SizeChip } from "./Ewid";
+import { WymSection } from "./Wym";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -59,6 +60,7 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       </div>
       {extra?.(d)}
       <EwidSection d={d} act={act} busy={busy} closed={closed} />
+      <WymSection d={d} act={act} busy={busy} closed={closed} />
 
       <h3>Zastępy ({d.dispatches.filter((x) => x.status !== "zakończony").length} w akcji)</h3>
       {!d.dispatches.length && <p className="small muted">Nikt nie jest zadysponowany.</p>}
@@ -81,7 +83,7 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
         <details className="near" open={!d.dispatches.length}>
           <summary>Najbliższe wolne jednostki</summary>
           <label className="small">Sprzęt <select value={eq} onChange={(e) => setEq(e.target.value)}>
-            <option value="">dowolny</option>{["GBA", "GCBA", "SLRt", "SCD", "PNP", "AGR", "PIL", "SRw", "ZBW"].map((t) => <option key={t}>{t}</option>)}
+            <option value="">dowolny</option>{["GBA", "GCBA", "SLRt", "SRt", "SCRt", "SCD", "GPr", "R1", "HYD", "POM", "PNP", "AGR", "PIL", "SRw", "ZBW"].map((t) => <option key={t}>{t}</option>)}
           </select></label>
           {!near.length && <p className="small muted">Brak wolnych jednostek w zasięgu.</p>}
           <ul className="near-list">

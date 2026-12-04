@@ -29,6 +29,8 @@ def ldb(monkeypatch):
     monkeypatch.setattr(auth, "_DDL_DONE", False)
     monkeypatch.setattr(team, "_DONE", False)
     monkeypatch.setattr(live, "_DONE", False)
+    from pozoga.ai import store
+    monkeypatch.setattr(store, "_DONE", False)          # propozycje AI w schemacie testu (nie w public)
     monkeypatch.setenv("POZOGA_AUTH", "1")
     # własny rejestr sił i dojazdy (cieniuje tabele publiczne)
     db.execute(f"""CREATE TABLE {SCHEMA}.ops_unit (id text PRIMARY KEY, station_id bigint, name text, kind text,
@@ -167,3 +169,36 @@ def test_ewidencja_psp(ldb):
     assert p["ewid"]["size"]["class"] == "P/Ś" and p["ewid"]["params"]["object_code"] == "208"
     assert _client("krk").post(f"/api/live/incidents/{iid}/ewid", json={"params": {"zrm": 1}}).status_code == 403
     assert "incident_psp" in {r["action"] for r in db.query_rows("SELECT action FROM audit_log")}
+
+
+def test_dysponowanie_wg_wytycznych(ldb):
+    a = _client("dyz")
+    for uid, staff in (("psp-1", 6), ("osp-2", 6), ("osp-3", 5)):
+        db.execute("UPDATE ops_unit SET staff_ready = %s WHERE id = %s", (staff, uid))
+    db.execute("INSERT INTO ops_equipment VALUES ('osp-3', 'SRt', 1)")
+    inc = _new(a, kind="mz_drogowe")
+    iid = inc["id"]
+    assert inc["wym"]["row"]["id"] == "MZ-2.2" and "pojedyncze osoby" in inc["wym"]["why"]
+    d = a.post(f"/api/live/incidents/{iid}/ewid", json={"params": {"persons": 3}}).json()
+    w = d["wym"]
+    assert w["row"]["id"] == "MZ-2.3" and w["ok"] is False and w["cover"]["missing"] == {"GBA": 2, "SRt": 1}
+    assert a.post(f"/api/live/incidents/{iid}/ewid", json={"params": {"row": "MZ-99"}}).status_code == 400
+    assert a.post(f"/api/live/incidents/{iid}/ewid", json={"params": {"circ": ["kosmos"]}}).status_code == 400
+    # dobór: JRG (2 GBA, 6 ratowników) + OSP Wąglikowice (ratownicy) + OSP Skorzewo (SRt) → wymagania spełnione
+    r = a.post(f"/api/live/incidents/{iid}/requirements/propose")
+    assert r.status_code == 200, r.text
+    p = r.json()
+    assert p["kind"] == "dysponowanie_wg" and p["params"]["unit_ids"] == ["psp-1", "osp-2", "osp-3"] and "MZ-2.3" in p["reason"]
+    assert a.post(f"/api/ai/proposals/{p['id']}/decide", json={"accept": True}).status_code == 200
+    d = a.get(f"/api/live/incidents/{iid}").json()
+    assert d["wym"]["ok"] is True and len(d["dispatches"]) == 3 and all(x["staff"] for x in d["dispatches"])
+    assert "wg wytycznych MZ-2.3" in d["log"][-1]["text"] or any("wg wytycznych" in x["text"] for x in d["log"])
+    assert a.post(f"/api/live/incidents/{iid}/requirements/propose").status_code == 409
+    # CBRNE (MZ-5.1): przypis *** — nie dysponować OSP; dysponowanie OSP ręcznie → ostrzeżenie
+    a.post(f"/api/live/incidents/{iid}/status", json={"status": "zakończone"})
+    c = _new(a, kind="cbrne")
+    assert c["wym"]["row"]["id"] == "MZ-5.1" and c["wym"]["requirement"]["osp"] is False
+    p = a.post(f"/api/live/incidents/{c['id']}/requirements/propose").json()
+    assert p["params"]["unit_ids"] == ["psp-1"]
+    d = a.post(f"/api/live/incidents/{c['id']}/dispatch", json={"unit_id": "osp-2"}).json()
+    assert d["wym"]["osp_warnings"] and "nie dysponować OSP" in d["wym"]["osp_warnings"][0]
