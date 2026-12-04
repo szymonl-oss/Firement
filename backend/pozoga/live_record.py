@@ -394,7 +394,12 @@ def record(path: Path) -> dict:
         rec = Recorder(scn).run()
         try:      # zestawienie dobowe ćwiczenia (Służba → Zestawienie dobowe w demo): liczone w schemacie nagrania
             from . import daily
-            rec["daily"] = json.loads(json.dumps(daily.summary(scn.get("area_id") or "pl", mode="exercise"), default=str))
+            # doby wyznaczone ze zdarzeń nagrania, nie z zegara: nagranie tuż przed północą (czas PL) inaczej
+            # trafiałoby na pustą następną dobę
+            span = db.query_rows("SELECT min(created_at) AS a, max(created_at) AS b FROM op_incident WHERE mode = 'exercise'")
+            a, b = (span[0]["a"], span[0]["b"]) if span and span[0]["a"] else (None, None)
+            kw = {"day": b.astimezone(daily.TZ).date(), "days": (b.astimezone(daily.TZ).date() - a.astimezone(daily.TZ).date()).days + 1} if a else {}
+            rec["daily"] = json.loads(json.dumps(daily.summary(scn.get("area_id") or "pl", mode="exercise", **kw), default=str))
         except Exception as e:  # noqa: BLE001
             log.warning("zestawienie dobowe %s: %s", scn["id"], e)
         return rec
