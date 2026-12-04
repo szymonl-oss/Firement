@@ -1,0 +1,8 @@
+# HTTPS przed kontenerem web (nginx). Domena z POZOGA_DOMAIN; certyfikat pobiera Caddy.
+{$POZOGA_DOMAIN} {
+	encode gzip
+	# SSE: natychmiastowe przekazywanie (strumień zespołu, czat AI)
+	reverse_proxy web:80 {
+		flush_interval -1
+	}
+}
