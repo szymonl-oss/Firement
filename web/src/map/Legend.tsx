@@ -60,7 +60,7 @@ export function MapLegend({ on, rows, src, areaOutline, modeNote, action }: { on
                   <span className="lg-name">{LABEL[id] ?? (id.startsWith("infra:") ? `obiekty: ${id.slice(6).replace(/_/g, " ")}` : id)}</span>{action?.extra.includes(id) && <span className="muted"> · tryb akcji</span>}{r?.shown && <span className="muted"> · {r.shown}</span>}
                   {r?.hidden && <div className="lg-hidden">ukryte: {r.hidden.text}{r.hidden.action &&
                     <> <button className="link" onClick={r.hidden.action.fn}>{r.hidden.action.label}</button></>}</div>}
-                  {s && <div className="muted lg-src">{s.name}: {s.at ? `dane ${ageText(s.at)}` : "brak danych"}
+                  {s && <div className="muted lg-src">{s.name}: {s.at ? `dane ${ageText(s.at)}` : s.status === "brak" ? "brak danych" : "dane są, data wyciągu nieznana"}
                     {s.status !== "aktualne" && <> · <span className={`src-st ${s.status === "opóźnione" ? "late" : s.status === "brak" ? "none" : "stale"}`}>{s.status}</span></>}
                     {isStale(s) && " — warstwa przygaszona"}</div>}
                 </li>);
