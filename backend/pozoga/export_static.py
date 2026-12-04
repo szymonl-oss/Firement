@@ -508,5 +508,8 @@ if __name__ == "__main__":
         run_forecast(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["infra"]:
         run_infra(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["live"]:   # ćwiczenie na żywo: przebieg nagrany przez prawdziwy backend (live/<id>.json)
+        from . import live_record
+        live_record.run(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:
         run(Path(args[0]) if args else OUT_DEFAULT)

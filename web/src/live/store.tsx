@@ -114,6 +114,8 @@ type Ctx = {
   pickPoint: PickPoint; setPickPoint: (f: PickPoint) => void;
   /** odtwarzacz ćwiczenia (demo) podmienia źródło */
   setSource: (s: LiveSource | null) => void; player: boolean;
+  /** ćwiczenie na żywo w demo: id nagrania (odtwarza live/player.tsx) */
+  exercise: string | null; startExercise: (id: string) => void; stopExercise: () => void;
   /** oczekujące propozycje AI w obszarze konta */
   proposals: Proposal[];
   /** prośba o otwarcie asystenta (z kontekstem zdarzenia) — obsługuje mapa sytuacyjna */
@@ -135,6 +137,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const [pickPoint, setPickPointRaw] = useState<PickPoint>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [askAi, setAskAi] = useState<Ctx["askAi"]>(null);
+  const [exercise, setExercise] = useState<string | null>(null);
+  const startExercise = useCallback((id: string) => setExercise(id), []);
+  const stopExercise = useCallback(() => { setExercise(null); setCustom(null); setClock(null); }, []);
   const openAi = useCallback((incidentId: number | null, text?: string) => setAskAi((a) => ({ incidentId, text, n: (a?.n ?? 0) + 1 })), []);
   const setPickPoint = useCallback((f: PickPoint) => setPickPointRaw(() => f), []);
   const srcRef = useRef(source);
@@ -148,8 +153,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const bump = useCallback(() => { setVersion((v) => v + 1); reload(); }, [reload]);
   useTeamEvents((e) => { if (LIVE_KINDS.has(e.kind) && !custom) bump(); }, [bump, custom]);
   const value = useMemo(() => ({ available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint,
-    setSource: setCustom, player: !!custom, proposals, askAi, openAi }),
-  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, custom, proposals, askAi, openAi]);
+    setSource: setCustom, player: !!custom, proposals, askAi, openAi, exercise, startExercise, stopExercise }),
+  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, custom, proposals, askAi, openAi,
+    exercise, startExercise, stopExercise]);
   return <LiveCtx.Provider value={value}>{children}</LiveCtx.Provider>;
 }
 
@@ -167,9 +173,13 @@ export function useIncident(id: number | null) {
   return { d, setD, err };
 }
 
+/** Zegar „teraz” dla „x min temu” — w ćwiczeniu biegnie z prędkością odtwarzania. */
+let clock: (() => number) | null = null;
+export const setClock = (f: (() => number) | null) => { clock = f; };
+export const nowMs = () => (clock ? clock() : Date.now());
 export const ago = (iso?: string | null) => {
   if (!iso) return "";
-  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const m = Math.max(0, Math.round((nowMs() - new Date(iso).getTime()) / 60000));
   return m < 1 ? "przed chwilą" : m < 60 ? `${m} min temu` : `${Math.floor(m / 60)} h ${m % 60} min temu`;
 };
 export const hm = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" }) : "—");

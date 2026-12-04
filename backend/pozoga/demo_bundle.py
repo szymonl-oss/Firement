@@ -186,6 +186,8 @@ def validate(data: Path, today: date | None = None) -> list[str]:
     for need in ("team/events.json", "area/index.json", "delta/recommendations.json", "meta.json"):
         if not (data / need).exists():
             errs.append(f"brak {need}")
+    if not (data / "live" / "index.json").exists():
+        log.warning("brak live/index.json — demo bez ćwiczenia na żywo")
     return errs
 
 

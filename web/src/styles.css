@@ -1026,3 +1026,17 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .typing { font-style: italic; }
 .comments li.c-ai { border-left: 3px solid var(--accent); padding-left: 8px; }
 .live-strip { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 14px; margin: 10px 0; font-size: 13px; border-left: 3px solid var(--critical); }
+
+/* ---------------------------------------------------------------- ćwiczenie na żywo (demo): pasek odtwarzacza */
+.exercise-bar { display: flex; align-items: center; gap: 6px 10px; padding: 5px 14px; font-size: 13px; min-width: 0;
+  background: var(--exercise-soft); color: var(--text-primary); border-bottom: 1px solid var(--exercise); }
+.exercise-bar .xb-tag { background: var(--exercise); color: #fff; font-weight: 700; font-size: 11px; letter-spacing: .04em; padding: 2px 7px; border-radius: 4px; }
+.exercise-bar .xb-title { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exercise-bar .xb-time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.exercise-bar .xb-speed button { padding: 2px 8px; }
+.exercise-bar .xb-last { flex: 1 1 0; min-width: 0; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exercise-bar .xb-end { color: var(--exercise); font-weight: 600; }
+.exercise-bar.err-bar { border-color: var(--critical); color: var(--critical); }
+.status-strip .ss-ex { color: var(--exercise); font-weight: 600; }
+@media (max-width: 1100px) { .exercise-bar .xb-title .muted { display: none; } }
+@media (max-width: 720px) { .exercise-bar { flex-wrap: wrap; } .exercise-bar .xb-last { flex-basis: 100%; } }

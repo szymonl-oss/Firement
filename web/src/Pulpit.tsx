@@ -11,6 +11,7 @@ import { SubscribeBox } from "./Ops";
 import { SECTOR_COLOR } from "./Infra";
 import { WarnCard, VulnerableCard, MiniMap } from "./PulpitCards";
 import { useLive } from "./live/store";
+import { ExerciseStart } from "./live/player";
 
 /** Pulpit obszaru — strona startowa na każdym szczeblu (kraj, województwo, komenda PSP, gmina):
  *  co się dzieje, co nadchodzi, co zrobić, co jest zagrożone, jakie są siły; podjednostki do przejścia niżej. */
@@ -412,7 +413,12 @@ function zadania(n: number) {
 function LiveStrip() {
   const live = useLive();
   const { go } = useApp();
-  if (!live.available) return null;
+  if (!live.available) return STATIC ? (
+    <section className="card live-strip" aria-label="Praca na żywo">
+      <span><b>Praca na żywo z asystentem AI</b><span className="muted"> · zgłoszenia, dysponowanie, meldunki i propozycje AI do decyzji.
+        W demo — ćwiczenie z nagranym przebiegiem; Twoje decyzje zmieniają jego dalszy ciąg.</span></span>
+      <ExerciseStart />
+    </section>) : null;
   const open = live.incidents.filter((i) => i.status !== "zakończone");
   const pend = live.proposals.filter((p) => p.status === "oczekuje").length;
   const urgent = open.filter((i) => i.priority === 1).length;

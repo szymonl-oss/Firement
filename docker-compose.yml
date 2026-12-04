@@ -1,3 +1,11 @@
+# Asystent AI (praca na żywo): offline = reguły bez modelu (domyślnie, nic nie wysyłamy);
+# anthropic = Claude API (klucz w .env na serwerze, nigdy w repozytorium). Szczegóły: docs/wdrozenie.md
+x-ai-env: &ai-env
+  POZOGA_AI_PROVIDER: ${POZOGA_AI_PROVIDER:-offline}
+  POZOGA_AI_MODEL: ${POZOGA_AI_MODEL:-claude-opus-5-5}
+  POZOGA_AI_DAILY_LIMIT: ${POZOGA_AI_DAILY_LIMIT:-300}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
 services:
   db:
     image: postgis/postgis:16-3.4
@@ -18,14 +26,15 @@ services:
 
   api:
     build: ./backend
+    restart: unless-stopped
     environment:
+      <<: *ai-env
       DATABASE_URL: postgresql://pozoga:${POSTGRES_PASSWORD:-pozoga}@db:5432/pozoga
       POZOGA_DATA: /data
       POZOGA_READ_ONLY: ${POZOGA_READ_ONLY:-0}
       POZOGA_PUBLIC_URL: ${POZOGA_PUBLIC_URL:-http://localhost:5173}
       POZOGA_LLM_PROVIDER: ${POZOGA_LLM_PROVIDER:-template}
       POZOGA_LLM_MODEL: ${POZOGA_LLM_MODEL:-claude-opus-5-5}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
@@ -42,7 +51,9 @@ services:
 
   worker:
     build: ./backend
+    restart: unless-stopped
     environment:
+      <<: *ai-env
       DATABASE_URL: postgresql://pozoga:${POSTGRES_PASSWORD:-pozoga}@db:5432/pozoga
       POZOGA_DATA: /data
       POZOGA_PUBLIC_URL: ${POZOGA_PUBLIC_URL:-http://localhost:5173}
@@ -60,10 +71,28 @@ services:
 
   web:
     build: ./web
+    restart: unless-stopped
     ports:
-      - "5173:80"
+      - "${WEB_PORT:-5173}:80"
     depends_on:
       - api
 
+  # HTTPS z automatycznym certyfikatem (Let's Encrypt): POZOGA_DOMAIN w .env, start: docker compose --profile https up -d
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      POZOGA_DOMAIN: ${POZOGA_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - web
+
 volumes:
   pgdata:
+  caddy_data:

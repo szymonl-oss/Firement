@@ -11,6 +11,7 @@ import { UserChip, useAuth } from "./auth";
 import Journal from "./Journal";
 import Sztab from "./Sztab";
 import { Bell } from "./team";
+import { ExerciseRunner } from "./live/player";
 
 export default function App() {
   const { view, extra, go, area, firstVisit, dismissFirst, myArea } = useApp();
@@ -75,6 +76,7 @@ export default function App() {
       {palette && <Palette onPick={pick} onClose={() => setPalette(false)} />}
       {outside && <div className="area-outside" role="status">Obszar poza obszarem Twojego konta ({auth.user!.area_id}) — podgląd tylko do odczytu; decyzje podpisujesz w swoim obszarze.</div>}
       <ModeBanner />
+      <ExerciseRunner />
       {(picker || firstVisit) && <AreaPicker first={firstVisit && !picker} onClose={() => { setPicker(false); dismissFirst(); }} />}
 
       <main className={`main view-${view}`}>

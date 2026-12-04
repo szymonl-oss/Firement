@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { get, STATIC, fmt } from "../api";
+import { ExerciseStart } from "../live/player";
 import { useApp, modeInfo } from "../context";
 import { LevelDot } from "../ui";
 import { PrintBriefing } from "../RecCard";
@@ -284,6 +285,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
             <span className="ss-main"><LevelDot level={st.level} /><b>{area.short}:</b> {st.text}</span>
             {live.available && <button className={`ss-item link${openLive.length ? " ss-live" : ""}`} onClick={() => { setSel(null); setPanel("live"); setRightOpen(true); }}
               title="Zdarzenia w toku (dziennik akcji na żywo)">akcje <b>{openLive.length}</b></button>}
+            {STATIC && !live.player && <ExerciseStart className="ss-item link ss-ex" label="▶ ćwiczenie na żywo z AI" />}
             {live.available && pendingAi > 0 && <button className="ss-item link ss-ai" onClick={() => live.openAi(null)}
               title="Propozycje asystenta AI czekające na decyzję (Ctrl+J — asystent)"><span className="ai-tag">AI</span> propozycje <b>{pendingAi}</b></button>}
             <button className="ss-item link" onClick={() => { setPanel("recs"); setRightOpen(true); }} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>

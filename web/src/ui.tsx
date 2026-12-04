@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { GeoJsonLayer } from "@deck.gl/layers";
-import { get, RISK_COLORS, PROB_COLORS, probBin } from "./api";
+import { get, RISK_COLORS, PROB_COLORS, probBin, STATIC } from "./api";
+import { useLive } from "./live/store";
+import { exerciseIndex } from "./live/player";
 import { FIRE_REPLAYS, modeInfo, useApp } from "./context";
 import { getTheme, INK } from "./theme";
 import { HzIcon } from "./icons";
@@ -59,14 +61,24 @@ export function ModeBanner() {
 
 export function ModeSelect() {
   const { mode, setMode, deltaMeta } = useApp();
+  const live = useLive();
+  const [ex, setEx] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => { if (STATIC) exerciseIndex().then(setEx); }, []);
+  const val = live.exercise ? `live:${live.exercise}` : mode;
+  const pick = (v: string) => {
+    if (v.startsWith("live:")) { live.startExercise(v.slice(5)); return; }
+    if (live.exercise) live.stopExercise();
+    setMode(v);
+  };
   return (
     <label className={`mode-select menu-row ${mode ? "on" : ""}`} title="Stan rzeczywisty, ćwiczenie (dane syntetyczne) albo odtworzenie zdarzenia (dane archiwalne)">
       <span className="menu-label">Tryb pracy</span>
-      <select value={mode} onChange={(e) => setMode(e.target.value)} aria-label="Tryb pracy">
+      <select value={val} onChange={(e) => pick(e.target.value)} aria-label="Tryb pracy">
         <option value="">Stan rzeczywisty</option>
         {(deltaMeta?.scenarios || []).map((s: any) => <option key={s.id} value={s.id}>Ćwiczenie: {s.name.split(" — ")[0]}</option>)}
         {(deltaMeta?.replays || []).map((s: any) => <option key={s.id} value={s.id}>Odtworzenie: {s.name.split(" — ")[1] || s.name}</option>)}
         {FIRE_REPLAYS.map((s) => <option key={s.id} value={s.id}>Odtworzenie: {s.name.split(" — ")[1]}</option>)}
+        {ex.map((s) => <option key={s.id} value={`live:${s.id}`}>Ćwiczenie na żywo z AI: {s.title}</option>)}
       </select>
     </label>
   );

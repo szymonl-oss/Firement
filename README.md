@@ -30,6 +30,7 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | **Delta** | Wspólny obraz sytuacji i rekomendacje wyprzedzające (72 h) dla pięciu zagrożeń: pożary, powodzie i podtopienia, wichury i burze, upał i susza, mróz, śnieg i oblodzenie. Rejestr sił i środków, czasy dojazdu po grafie drogowym, bilans sprzętu z propozycjami przesunięć, briefing (szablon lub opcjonalnie model językowy), scenariusze ćwiczebne | `delta/`, `web/src/Delta.tsx` |
 | **Delta: skutki i obserwacje** | Model skutków (LightGBM: spodziewane interwencje PSP gmina × dzień, w silniku dla wichur), prognoza zespołowa ECMWF ENS z ECMWF Open Data (prawdopodobieństwo poziomów na siatce 0,25°), opad z radaru 24 h, próba modelu podtopień na gęstej sieci posterunków IMGW, zalew z satelity Sentinel-1 (Copernicus GFM) z potwierdzeniem hydrologicznym i zamykaniem dróg | `delta/impact.py`, `ingest/ecmwf_ens.py`, `ingest/ensemble.py`, `ingest/opad.py`, `ingest/radar.py`, `ingest/gfm.py`, `web/src/ImpactQuality.tsx` |
 | **Opad obserwowany „na dziś”** | Posterunki telemetryczne IMGW co 10 min (~790, opad 10-min i poryw), radar kalibrowany na bieżąco do posterunków (mean-field bias z par godzinowych, ocena leave-one-station-out), korekta przy posterunkach, sumy 1 / 3 / 6 / 24 h; w dobie 0 silnika opad ≥ kryteriów IMGW i poryw zmierzony | `ingest/telemetry.py`, `ingest/radar.py`, `delta/observed.py` |
+| **Praca na żywo z AI** | Dziennik akcji (zgłoszenia, dysponowanie zastępów z czasem dojazdu, etapy, meldunki tekstem) widoczny u wszystkich w ≤ 2 s; asystent AI z narzędziami tylko do odczytu, obserwator akcji, odczyt meldunków, szkic meldunku dla przełożonych, @AI w wątkach i streszczenie zmiany. **AI tylko proponuje — decyduje człowiek.** W demo: ćwiczenie z nagranym przebiegiem | `live.py`, `ai/`, `api/live.py`, `api/ai.py`, `web/src/live/` |
 | **Praca zespołowa** | Przydział zadań (rekomendacji) do kont, komentarze z @wzmiankami, zdarzenia na żywo (SSE: dzwonek, toasty), widok Sztab z tablicą zadań i obecnością, przekazanie dyżuru z raportem zmiany i potwierdzeniem przejęcia | `team.py`, `api/team.py`, `web/src/team.tsx`, `web/src/Sztab.tsx` |
 | **Konta, role i dziennik zmian** | Logowanie (argon2id, sesja w ciasteczku HttpOnly, CSRF), role admin / dyżurny / analityk / obserwator z obszarem konta, podpis decyzji z konta, dziennik zmian spięty łańcuchem sha256 | `auth.py`, `api/auth.py`, `web/src/auth.tsx`, `web/src/Journal.tsx` |
 | **Infrastruktura** | Techniczny podgląd Polski z OSM: 38 rodzajów obiektów w 9 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, ratownictwo i zdrowie, obiekty wrażliwe, łączność), krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
@@ -85,6 +86,8 @@ Bez Dockera bazę wskazuje zmienna `DATABASE_URL`. API uruchamia `make api`, a U
 | `POZOGA_AUTH` | `1` (domyślnie): logowanie wymagane do odczytu i zapisu, zapisy sprawdzają rolę i obszar konta; `0`: tryb deweloperski bez kont (używa go też eksport demo) |
 | `POZOGA_READ_ONLY=1` | blokuje wszystkie zapisy (instancja publiczna) |
 | `POZOGA_LLM_PROVIDER`, `POZOGA_LLM_MODEL`, `ANTHROPIC_API_KEY` | briefing Delta: `template` (domyślnie) albo `anthropic`; klucz opcjonalny |
+| `POZOGA_AI_PROVIDER`, `POZOGA_AI_MODEL`, `POZOGA_AI_DAILY_LIMIT` | asystent AI pracy na żywo: `offline` (domyślnie, reguły bez modelu) albo `anthropic` (Claude, `claude-opus-5-5`); limit wywołań na dobę (300) |
+| `POZOGA_AI_OBSERVER=api` | obserwator akcji w procesie API, gdy nie działa worker z harmonogramem |
 | `POZOGA_ALLOW_PRIVATE_WEBHOOKS=1` | pozwala na webhooki w sieci prywatnej (domyślnie odrzucane, ochrona przed SSRF) |
 
 ### Konta, role i dziennik zmian
@@ -396,6 +399,54 @@ Radar daje też fałszywe sygnały (mokry śnieg, zamarznięta lub zaorana gleba
 * 49% zalanej powierzchni leży w strefie ISOK Q 1%. Reszta to doliny bez map ISOK, zbiorniki i poldery, a także woda w miejscach, których mapy nie przewidziały.
 * Odtworzenie Delty oznaczyło ≥ wysokie 80% komórek z zalewem przed pierwszą obserwacją satelitarną (mediana wyprzedzenia 5 dni). W którymkolwiek wydaniu było to 87% komórek, w których leży 97% zalanych budynków.
 
+## Praca na żywo z AI: dyżurni i asystent przy jednej akcji
+
+![Ćwiczenie na żywo: karta zdarzenia z propozycjami AI do decyzji, zastęp na miejscu i pasek ćwiczenia](reports/screens/praca_na_zywo.png)
+
+Dyżurni kilku stanowisk prowadzą tę samą akcję jednocześnie, a asystent AI pracuje obok nich: porządkuje meldunki,
+pilnuje braków i proponuje działania. **AI niczego nie wykonuje samo** — każda propozycja czeka na „Przyjmij / Zmień /
+Odrzuć”, a przyjęcie wykonuje ta sama ścieżka co działanie ręczne, z podpisem człowieka w dzienniku zmian
+(„zaproponowało AI, zatwierdził(a) …”).
+
+**Dziennik akcji** (`live.py`, `api/live.py`, zakładka „Akcje” i warstwa na mapie):
+* zgłoszenie kliknięciem na mapie (rodzaj, priorytet, opis; gmina i komenda z PRG), status zgłoszone → w toku → opanowane → zakończone;
+* najbliższe wolne jednostki z czasem dojazdu po grafie drogowym i filtrem sprzętu, dysponowanie i etapy zastępu
+  (zadysponowany → w drodze → na miejscu → powrót) — status jednostki w rejestrze zmienia się razem z etapem;
+* oś czasu z meldunkami zwykłym tekstem; każda zmiana idzie strumieniem zespołu (SSE) do wszystkich otwartych kart i do dziennika zmian.
+
+**Asystent AI** (`ai/`, `api/ai.py`, panel „Asystent”, `Ctrl+J`, przycisk „Zapytaj asystenta” w karcie zdarzenia):
+* **rozmowa** z narzędziami tylko do odczytu — zdarzenia, najbliższe jednostki, sytuacja obszaru, zagrożenia 72 h,
+  ostrzeżenia IMGW, wodowskazy, infrastruktura w pobliżu, zadania; odpowiedź ma odnośniki do obiektów na mapie;
+  jedyne narzędzie „zapisu” tworzy propozycję;
+* **obserwator** co minutę: zgłoszenie bez zastępu po 3 min → najbliższy wolny zastęp; zadysponowanie, które zostawia
+  rejon bez gotowego zastępu → komunikat o luce; ostrzeżenie lub wodowskaz w gminie akcji → wpis; brak meldunku z akcji
+  od 20 min → przypomnienie;
+* **odczyt meldunku**: „potrzebny podnośnik SCD”, „pożar opanowany”, „zastęp na miejscu” → propozycje dysponowania
+  sprzętu, zmiany statusu i etapu (z kluczem: structured outputs, bez klucza: parser regułowy);
+* **szkic meldunku** dla przełożonych z osi czasu — człowiek redaguje i dopisuje;
+* **@AI** w komentarzu do zadania → odpowiedź asystenta w wątku; przy przekazaniu dyżuru — streszczenie zmiany
+  (otwarte akcje, nierozstrzygnięte propozycje, ryzyka 12 h).
+
+**Dwa tryby.** Bez klucza (`POZOGA_AI_PROVIDER=offline`, domyślnie) działają reguły: obserwator, odczyt meldunków
+i odpowiedzi na typowe pytania, oznaczone „bez modelu”. Z kluczem (`anthropic`) odpowiada Claude (Messages API,
+streaming, adaptive thinking, własna pętla narzędzi, prompt caching). Konfiguracja i włączenie: [`docs/wdrozenie.md`](docs/wdrozenie.md).
+
+**Co wysyłamy do API modelu:** pytanie, rolę i obszar konta, treść meldunków (jako dane, nie polecenia) i wyniki
+narzędzi. Bez nazwisk i loginów. Każde wywołanie jest w tabeli `ai_call` (tokeny, czas, koszt szacunkowy); po
+przekroczeniu `POZOGA_AI_DAILY_LIMIT` asystent przechodzi na reguły z komunikatem.
+
+**Ćwiczenie na żywo w demo.** Wersja na Vercel nie ma serwera, więc pokazuje nagrany przebieg
+(Pulpit → „Ćwiczenie na żywo z asystentem AI”, menu trybu albo pasek mapy). Scenariusz
+(`backend/pozoga/live_scenarios/*.json`) przechodzi przez prawdziwy backend z dostawcą `offline`
+(`python -m pozoga.export_static live`, codziennie w potoku demo), a przeglądarka odtwarza zdarzenia z prędkością
+×1 / ×4 / ×8. Decyzje działają lokalnie i zmieniają dalszy ciąg: przyjęty zastęp jedzie i melduje się na miejscu,
+odrzucony — nie. Asystent odpowiada na podpowiadane pytania z zapisu i mówi to wprost.
+
+API: `GET/POST /api/live/incidents`, `GET /api/live/incidents/{id}`, `POST /api/live/incidents/{id}/log|status|dispatch`,
+`POST /api/live/incidents/{id}/units/{unit}`, `GET /api/live/incidents/{id}/nearest`, `POST /api/ai/chat` (SSE),
+`GET /api/ai/proposals`, `POST /api/ai/proposals/{id}/decide`, `POST /api/ai/incidents/{id}/draft`,
+`GET /api/ai/handover/{obszar}`, `GET /api/ai/meta`.
+
 ## Praca zespołowa: przydział, komentarze, Sztab, przekazanie dyżuru
 
 ![Sztab województwa: tablica zadań z wykonawcami, wątek, przekazanie dyżuru i zdarzenia zespołu](reports/screens/sztab.png)
@@ -532,6 +583,13 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Opad obserwowany i doba 0.** Kalibracja mean-field bias poprawia błąd systematyczny radaru, nie jego rozkład przestrzenny (np. zaniżenie w cieniu wiązki daleko od radaru); korekta przy posterunkach działa tylko w ich pobliżu (~10 km). Telemetria IMGW to dane operacyjne bez kontroli jakości (pojedyncze przekłamania); progi doby 0 są eksperckie (kryteria IMGW), a ich skuteczności na interwencjach PSP jeszcze nie znamy.
 * **Praca zespołowa: jeden proces API.** Obecność („kto ma otwartą aplikację”) liczona jest w pamięci procesu API — przy kilku procesach lub instancjach każdy widzi tylko swoich użytkowników. Strumień zdarzeń odpytuje bazę co 2 s (opóźnienie do ~2 s); przy dużej liczbie użytkowników trzeba przejść na LISTEN/NOTIFY lub brokera.
 * **Demo odświeżane codziennie, ale nie całe.** Pożary (ryzyko z modelu, FIRMS, incydenty) zostają ze zrzutu referencyjnego, radar w demo jest niekalibrowany, a aktywność zespołu to ten sam scenariusz kont demo odtwarzany na każdym wydaniu. Jeśli potok zawiedzie, demo zostaje na poprzednim dniu ze znacznikiem „demo nieaktualne”.
+* **Asystent AI: bez weryfikacji na prawdziwym modelu w tym repozytorium.** Pętla Claude jest przetestowana na atrapie
+  klienta (narzędzia, odmowa, limit tokenów), ale nie na żywym API — jakość odpowiedzi z kluczem trzeba ocenić na
+  ćwiczeniach przed użyciem operacyjnym. Tryb `offline` rozumie tylko typowe sformułowania; meldunek nietypowy
+  zostaje surowym wpisem bez propozycji. Dziennik akcji nie jest systemem SWD PSP i nie zastępuje go — to warstwa
+  współpracy i analizy; integracja z SWD to osobny etap.
+* **Ćwiczenie w demo jest nagrane.** Rozgałęzienia obejmują tylko decyzje przewidziane w scenariuszu, a asystent
+  odpowiada tylko na podpowiadane pytania.
 * **Konta: brak SSO i 2FA.** Logowanie hasłem z limitem prób; integracja z katalogiem PSP (LDAP / OIDC) i drugi składnik to osobny etap. Obszar konta ogranicza zapisy, a nie odczyt — każde konto widzi cały kraj. Łańcuch dziennika wykrywa manipulację, ale bez zewnętrznego zapisu skrótów nie chroni przed administratorem bazy.
 * **Pulpit gminy dziedziczy rozdzielczość siatki ~36 km².** Zagrożenia i obiekty liczone są w komórkach H3, których środek leży w gminie; mała gmina (zwykle miejska) bez takiej komórki dostaje komórkę obejmującą jej środek i oznaczenie „wynik przybliżony”. Rekomendacje powstają na poziomie komendy i województwa — gmina widzi ich wycinek, nie osobne rekomendacje gminne.
 * **„Co się zmieniło”** ma dwa warianty: „od poprzedniego wydania” (z archiwum, jednakowy dla wszystkich) i „od mojej wizyty” (w przeglądarce, od ostatniego „Oznacz jako przejrzane” na tym urządzeniu; bez kont). Ćwiczenia i odtworzenia nie są archiwizowane.
