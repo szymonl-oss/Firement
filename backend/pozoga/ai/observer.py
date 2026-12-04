@@ -128,6 +128,11 @@ def run() -> dict:
         queue = calls.observe()["created"]
     except Exception as e:  # noqa: BLE001
         log.exception("obserwator — kolejka zgłoszeń: %s", e)
+    try:
+        from .. import forces_live
+        queue += forces_live.observe()["created"]
+    except Exception as e:  # noqa: BLE001
+        log.exception("obserwator — siły w akcji: %s", e)
     if made or queue:
         log.info("obserwator: %d nowych propozycji (kolejka: %d)", len(made), queue)
     return {"created": len(made) + queue, "expired": expired}

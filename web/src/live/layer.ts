@@ -1,7 +1,8 @@
 /** Warstwa „Akcje”: otwarte zdarzenia dziennika akcji (kolor = status, większy znacznik = pilne, obwódka = zaznaczone). */
 import { PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { latLngToCell } from "h3-js";
-import { CALL_PRIORITY, CALL_RGB, STATUS_RGB, type Call, type Incident, type Proposal, type TacFeature, type Tactical } from "./store";
+import { H3HexagonLayer } from "@deck.gl/geo-layers";
+import { CALL_PRIORITY, CALL_RGB, STATUS_RGB, type Call, type Incident, type Proposal, type Coverage, type TacFeature, type Tactical } from "./store";
 import type { Tip, Pick } from "../map/types";
 
 export function buildLive(incidents: Incident[], o: { on: boolean; selId?: string; tip: Tip; pick: Pick }) {
@@ -162,5 +163,24 @@ export function buildDrawing(d: { type: string; pts: [number, number][] } | null
     new PathLayer({ id: "draw-path", data: [{ path }], getPath: (x: any) => x.path, widthUnits: "pixels", getWidth: 2.5, getColor: [31, 79, 191, 255] }),
     new ScatterplotLayer({ id: "draw-pts", data: d.pts, getPosition: (p: any) => p, radiusUnits: "pixels", getRadius: 5, stroked: true,
       lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: [255, 255, 255, 255], getLineColor: [31, 79, 191, 255] }),
+  ];
+}
+
+/** Pokrycie rejonu (panel „Siły”): komórki komend z zajętymi zastępami — w zasięgu / luka / poza zasięgiem; przesunięcia. */
+export function buildCoverage(cov: Coverage[] | null, moves: { from: [number, number]; to: [number, number]; label: string }[], o: { tip: Tip }) {
+  if (!cov?.length) return [];
+  const cells = cov.flatMap((c) => c.cells);
+  const RGB: Record<string, [number, number, number, number]> = { ok: [22, 130, 60, 60], luka: [200, 32, 47, 120], poza: [120, 128, 138, 50] };
+  return [
+    new H3HexagonLayer({
+      id: "coverage", data: cells, getHexagon: (c: any) => c.h3, filled: true, stroked: true, extruded: false,
+      getFillColor: (c: any) => RGB[c.state], getLineColor: [255, 255, 255, 120], lineWidthMinPixels: 0.5, pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.state === "luka" ? "Luka pokrycia" : x.object.state === "ok" ? "W zasięgu" : "Poza zasięgiem"}</b><br/>` +
+        `dojazd teraz: ${x.object.now ?? "—"} min · przed akcją: ${x.object.base ?? "—"} min<br/>ludność ok. ${x.object.pop}` : null, x),
+    }),
+    new PathLayer({
+      id: "moves", data: moves, getPath: (m: any) => [m.from, m.to], widthUnits: "pixels", getWidth: 3, getColor: [124, 58, 237, 220],
+      pickable: true, onHover: (x: any) => o.tip(x.object ? x.object.label : null, x),
+    }),
   ];
 }

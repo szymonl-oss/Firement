@@ -1093,3 +1093,16 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .tac-water { margin: 4px 0; }
 .tac-water ul { margin: 4px 0; padding-left: 18px; }
 .draw-banner { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* Siły w akcji */
+.cov-row { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; margin: 4px 0; border-left: 3px solid var(--good); background: var(--surface-2); border-radius: 4px; }
+.cov-row.lost { border-left-color: var(--critical); }
+.cov-bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.cov-now { display: block; height: 100%; background: var(--good); border-radius: 3px; }
+.cov-row.lost .cov-now { background: var(--serious); }
+.cov-toggle { display: flex; gap: 6px; align-items: flex-start; margin: 4px 0; color: var(--text-secondary); }
+.board-list { list-style: none; padding: 0; margin: 0; }
+.board-row { display: flex; gap: 8px; justify-content: space-between; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--line); cursor: pointer; border-radius: 4px; }
+.board-row:hover { background: var(--hover); }
+.board-row.rotate { border-left: 3px solid var(--serious); padding-left: 6px; }
+.rot-chip { border-color: var(--serious); color: var(--serious); flex: none; }

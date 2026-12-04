@@ -247,3 +247,4 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
 
 
 from .. import calls as _calls  # noqa: E402,F401 — rejestruje rodzaje propozycji kolejki zgłoszeń
+from .. import forces_live as _forces  # noqa: E402,F401 — przesunięcia i podmiany zastępów

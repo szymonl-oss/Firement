@@ -82,6 +82,27 @@ export const apiTactical: TacticalSource = {
   conditions: (iid, b) => post(`/api/live/incidents/${iid}/conditions`, b),
 };
 
+/** Siły w akcji (live/Forces.tsx). */
+export type BoardUnit = { unit_id: string; unit_name: string; unit_kind: string; status: string; incident_id: number; title: string;
+  inc_kind: string; kppsp_id: string | null; lat: number; lon: number; dispatched_at: string; onscene_at: string | null;
+  since_dispatch: number; on_scene: number | null; rotate: boolean };
+export type Move = { id: number; unit_id: string; unit_name: string; unit_kind: string; to_name: string | null; to_lat: number; to_lon: number;
+  from_lat: number; from_lon: number; kppsp_id: string | null; mode: string; at: string; note: string | null };
+export type Board = { units: BoardUnit[]; routes: { unit_id: string; unit_name: string; unit_kind: string; n: number; active: number }[];
+  moves: Move[]; rotate_min: number; counts: { in_action: number; on_scene: number; rotate: number; routes: number; moves: number } };
+export type Coverage = { kppsp_id: string; name: string; mode: string; pop: number; pop_base: number; pop_now: number; pop_lost: number;
+  threshold_min: number; busy: number; moves?: Move[]; cells: { h3: string; pop: number; base: number | null; now: number | null; state: "ok" | "luka" | "poza" }[] };
+export interface ForcesSource {
+  board(mode: string): Promise<Board>;
+  coverage(mode: string): Promise<Coverage[]>;
+  endMove(id: number): Promise<any>;
+}
+export const apiForces: ForcesSource = {
+  board: (mode) => get(`/api/live/forces?mode=${mode}`),
+  coverage: (mode) => get(`/api/live/coverage?mode=${mode}`),
+  endMove: (id) => post(`/api/live/moves/${id}/end`, {}),
+};
+
 export const CALL_PRIORITY: Record<number, string> = { 1: "P1", 2: "P2", 3: "P3" };
 export const CALL_RGB: Record<number, [number, number, number]> = { 1: [200, 32, 47], 2: [239, 125, 22], 3: [92, 116, 140] };
 
@@ -152,6 +173,8 @@ export interface LiveSource {
   calls?: CallsSource;
   /** mapa taktyczna zdarzenia */
   tactical?: TacticalSource;
+  /** siły w akcji: tablica, pokrycie, przesunięcia */
+  forces?: ForcesSource;
 }
 
 export const apiCalls: CallsSource = {
@@ -177,6 +200,7 @@ export const apiSource: LiveSource = {
   ai: apiAi,
   calls: apiCalls,
   tactical: apiTactical,
+  forces: apiForces,
 };
 
 /** Wskazanie punktu: zwraca funkcję anulowania (np. zamknięcie formularza w trakcie wskazywania). */
@@ -191,6 +215,8 @@ type Ctx = {
   pickShape: PickShape; setPickShape: (f: PickShape) => void;
   /** obraz taktyczny otwartej karty zdarzenia (rysuje go mapa) */
   tac: Tactical | null; setTac: (t: Tactical | null) => void;
+  /** pokrycie rejonu pokazywane na mapie (panel „Siły”) */
+  cov: Coverage[] | null; setCov: (c: Coverage[] | null) => void;
   /** odtwarzacz ćwiczenia (demo) podmienia źródło */
   setSource: (s: LiveSource | null) => void; player: boolean;
   /** ćwiczenie na żywo w demo: id nagrania (odtwarza live/player.tsx) */
@@ -204,7 +230,7 @@ type Ctx = {
 };
 const LiveCtx = createContext<Ctx | null>(null);
 export const useLive = () => useContext(LiveCtx)!;
-export const LIVE_KINDS = new Set(["incident", "incident_log", "dispatch", "proposal", "proposal_decision", "ai", "call", "tactical"]);
+export const LIVE_KINDS = new Set(["incident", "incident_log", "dispatch", "proposal", "proposal_decision", "ai", "call", "tactical", "forces"]);
 
 export function LiveProvider({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
@@ -219,6 +245,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const [pickShape, setPickShapeRaw] = useState<PickShape>(null);
   const setPickShape = useCallback((f: PickShape) => setPickShapeRaw(() => f), []);
   const [tac, setTac] = useState<Tactical | null>(null);
+  const [cov, setCov] = useState<Coverage[] | null>(null);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [calls, setCalls] = useState<Call[]>([]);
   const [askAi, setAskAi] = useState<Ctx["askAi"]>(null);
@@ -239,9 +266,9 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { reload(); }, [reload, source, auth.user?.id]);
   const bump = useCallback(() => { setVersion((v) => v + 1); reload(); }, [reload]);
   useTeamEvents((e) => { if (LIVE_KINDS.has(e.kind) && !custom) bump(); }, [bump, custom]);
-  const value = useMemo(() => ({ available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, pickShape, setPickShape, tac, setTac,
+  const value = useMemo(() => ({ available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, pickShape, setPickShape, tac, setTac, cov, setCov,
     setSource: setCustom, player: !!custom, proposals, calls, askAi, openAi, exercise, startExercise, stopExercise }),
-  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, pickShape, setPickShape, tac, custom, proposals, calls, askAi, openAi,
+  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, pickShape, setPickShape, tac, cov, custom, proposals, calls, askAi, openAi,
     exercise, startExercise, stopExercise]);
   return <LiveCtx.Provider value={value}>{children}</LiveCtx.Provider>;
 }

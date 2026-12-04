@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from pydantic import BaseModel, Field
 
-from .. import auth, live, tactical
+from .. import auth, forces_live, live, tactical
 from . import area as area_api
 from .auth import require_area
 from .ops import _guard_write
@@ -220,5 +220,55 @@ def conditions_set(iid: int, body: ConditionsIn):
     try:
         tactical.set_conditions(iid, u, body.wind_kmh, body.wind_from, body.isi, body.landcover, body.note)
         return tactical.tactical(iid)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+# ------------------------------------------------------------------ siły w akcji
+@router.get("/forces")
+def forces_board(mode: str = "real"):
+    return forces_live.board(auth.current(), area_api.ancestors, mode)
+
+
+@router.get("/coverage")
+def forces_coverage(mode: str = "real", area_id: str | None = None):
+    """Pokrycie komend z zajętymi zastępami: komórki (przed akcją / teraz / luka) i ludność w zasięgu."""
+    return forces_live.coverage_for(auth.current(), area_api.ancestors, mode, area_id)
+
+
+class MoveIn(BaseModel):
+    unit_id: str = Field(..., max_length=60)
+    to_lat: float
+    to_lon: float
+    to_name: str | None = Field(None, max_length=120)
+    mode: str = "real"
+    note: str | None = Field(None, max_length=300)
+
+
+@router.post("/moves")
+def move(body: MoveIn):
+    u = _write()
+    try:
+        loc = live.locate(body.to_lat, body.to_lon)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    require_area(u, loc["area_id"])
+    try:
+        return forces_live.move(body.unit_id, body.to_lat, body.to_lon, u, to_name=body.to_name, kppsp_id=loc["kppsp_id"],
+                                mode=body.mode, note=body.note)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+@router.post("/moves/{mid}/end")
+def move_end(mid: int):
+    u = _write()
+    m = next((x for x in forces_live.moves(None) if x["id"] == mid), None)
+    if m is None:
+        raise HTTPException(404, f"Nie ma aktywnego przesunięcia #{mid}")
+    if m["kppsp_id"]:
+        require_area(u, m["kppsp_id"])
+    try:
+        return forces_live.end_move(mid, u)
     except (ValueError, LookupError) as e:
         _err(e)

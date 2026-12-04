@@ -22,7 +22,7 @@ import { useObserved, buildObserved } from "./layers/observed";
 import { useRadarAccum, buildRadarAccum, hhmm, calText } from "./layers/radar24";
 import type { Selection, Focus } from "./types";
 import { useLive } from "../live/store";
-import { buildCalls, buildDrawing, buildLive, buildTactical } from "../live/layer";
+import { buildCalls, buildCoverage, buildDrawing, buildLive, buildTactical } from "../live/layer";
 import type { Geom } from "../live/store";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
@@ -324,9 +324,12 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const tacL = useMemo(() => buildTactical(sel?.type === "op" && live.tac && String(live.tac.incident_id) === sel.id ? live.tac : null, { tip }),
     [live.tac, sel]);
   const drawL = useMemo(() => buildDrawing(draw), [draw]);
-  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
+  const covL = useMemo(() => buildCoverage(live.cov, (live.cov || []).flatMap((c) => c.moves || []).map((m) => ({
+    from: [m.from_lon, m.from_lat] as [number, number], to: [m.to_lon, m.to_lat] as [number, number],
+    label: `Przesunięcie: ${m.unit_name} → ${m.to_name || ""}` })), { tip }), [live.cov]);
+  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
     ...tacL, ...callsL, ...liveL, ...drawL],
-    [underL, rainL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL]);
+    [underL, rainL, obsL, hzL, covL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;

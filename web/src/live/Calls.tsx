@@ -4,6 +4,7 @@ import { cleanName } from "../ui";
 import { Plus } from "../icons";
 import { ProposalCard } from "./ai";
 import { IncidentList } from "./Incidents";
+import { ForcesBoard } from "./Forces";
 import { CALL_PRIORITY, ago, useLive, type Call, type CallSummary, type Incident } from "./store";
 
 /** Zakładka „Akcje”: zdarzenia, kolejka zgłoszeń masowych i siły w akcji. */
@@ -11,7 +12,7 @@ export function LivePanel({ onPick, onFocus, onPickCall, extra }: {
   onPick: (i: Incident) => void; onFocus: (lat: number, lon: number, zoom?: number) => void; onPickCall: (c: Call) => void;
   extra?: { id: string; label: string; body: React.ReactNode }[];
 }) {
-  const { calls, available, source } = useLive();
+  const { calls, available, source, incidents } = useLive();
   const openCalls = calls.filter((c) => OPEN.has(c.status)).length;
   const [seg, setSeg] = useState<string>(() => sessionStorage.getItem("pozoga.liveSeg") || "inc");
   useEffect(() => { sessionStorage.setItem("pozoga.liveSeg", seg); }, [seg]);
@@ -24,7 +25,10 @@ export function LivePanel({ onPick, onFocus, onPickCall, extra }: {
   const seen = useRef(false);
   useEffect(() => { if (!seen.current && openCalls > 0 && calls.length === openCalls) { seen.current = true; setSeg("calls"); } }, [openCalls]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (!available || !source.calls) return <IncidentList onPick={onPick} onFocus={onFocus} />;
+  const { proposals } = useLive();
+  const nForces = proposals.filter((p) => p.status === "oczekuje" && (p.kind === "przesuniecie" || p.kind === "podmiana")).length;
   const segs: [string, string][] = [["inc", "Zdarzenia"], ["calls", `Zgłoszenia${openCalls ? ` (${openCalls})` : ""}`],
+    ...(source.forces ? [["forces", `Siły${nForces ? ` (${nForces})` : ""}`] as [string, string]] : []),
     ...(extra || []).map((x) => [x.id, x.label] as [string, string])];
   return (
     <>
@@ -33,6 +37,8 @@ export function LivePanel({ onPick, onFocus, onPickCall, extra }: {
           onClick={() => setSeg(id)}>{label}</button>)}
       </div>
       {seg === "calls" ? <CallQueue onPickCall={onPickCall} onPick={onPick} onFocus={onFocus} />
+        : seg === "forces" && source.forces ? <ForcesBoard onFocus={onFocus} onPickIncident={(id, lat, lon) => {
+          const i = incidents.find((x) => x.id === id); if (i) onPick(i); else onFocus(lat, lon, 12); }} />
         : extra?.find((x) => x.id === seg)?.body ?? <IncidentList onPick={onPick} onFocus={onFocus} />}
     </>
   );
