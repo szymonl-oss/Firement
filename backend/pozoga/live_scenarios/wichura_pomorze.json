@@ -1,0 +1,72 @@
+{
+  "id": "wichura-pomorze",
+  "title": "Wichura nad Pomorzem — kolejka zgłoszeń, pożar lasu, pokrycie rejonu",
+  "description": "Wichura nad powiatem kościerskim: do kolejki wpada 27 zgłoszeń (drzewa, linie, dachy, zalania). AI łączy duplikaty i układa trasy zastępów. Od zerwanej linii zapala się las w gminie Lipusz, więc dochodzi mapa taktyczna z rozprzestrzenianiem. AI pilnuje też pokrycia rejonu i proponuje przesunięcia. Decyzje podejmujesz Ty.",
+  "area_id": "kppsp:1331913",
+  "duration_s": 960,
+  "users": {"A": {"login": "dyz.cw2", "name": "Dyżurny SK KP (ćwiczenie)", "area": "woj:22"}},
+  "asks": [200, 560, 900],
+  "questions": [
+    {"q": "Najbliższe wolne zastępy do #1", "incident": 1},
+    {"q": "Obiekty w pobliżu #1", "incident": 1},
+    {"q": "Podsumuj stan akcji #1", "incident": 1},
+    {"q": "Zagrożenia i ostrzeżenia w moim obszarze", "incident": null}
+  ],
+  "steps": [
+    {"t": 0, "calls": [
+      {"text": "Drzewo przewrócone na drogę wojewódzką 214, całkowicie blokuje przejazd, stoją samochody", "lat": 54.1050, "lon": 17.9400, "address": "DW 214 za Kościerzyną (adres fikcyjny)"},
+      {"text": "Zerwana linia energetyczna leży na drodze, iskrzy", "lat": 54.1300, "lon": 18.2100, "address": "Nowa Karczma, ul. Wiatrowa (fikcyjny)"},
+      {"text": "Drzewo spadło na dach domu jednorodzinnego, w środku starsza kobieta", "lat": 54.0783, "lon": 18.2360, "address": "Liniewo, ul. Lipowa 3 (fikcyjny)"},
+      {"text": "Złamany konar zablokował drogę gminną", "lat": 53.9900, "lon": 18.1600, "address": "Stara Kiszewa (fikcyjny)"},
+      {"text": "Zerwany dach z budynku gospodarczego, blacha lata po podwórku", "lat": 53.9180, "lon": 17.9100, "address": "Karsin (fikcyjny)"},
+      {"text": "Drzewo na samochodzie osobowym na parkingu, nikogo w środku", "lat": 54.1240, "lon": 17.9900, "address": "Kościerzyna, parking przy rynku (fikcyjny)"},
+      {"text": "Drzewo leży w poprzek drogi powiatowej", "lat": 54.0150, "lon": 17.7900, "address": "Dziemiany (fikcyjny)"},
+      {"text": "Woda zalewa piwnicę budynku wielorodzinnego po ulewie", "lat": 54.1190, "lon": 17.9720, "address": "Kościerzyna, ul. Ćwiczebna 12 (fikcyjny)"}
+    ]},
+    {"t": 60, "calls": [
+      {"text": "Na 214 za Kościerzyną leży duże drzewo, nie da się przejechać", "lat": 54.1055, "lon": 17.9405, "address": "DW 214 (fikcyjny)"},
+      {"text": "Drzewo oparte o linię energetyczną przy szkole", "lat": 54.1120, "lon": 17.7850, "address": "Lipusz, przy szkole (fikcyjny)"},
+      {"text": "Przewrócony słup i zerwane przewody przy drodze", "lat": 53.9700, "lon": 18.0900, "address": "Konarzyny (fikcyjny)"},
+      {"text": "Gałęzie na jezdni, przejazd utrudniony", "lat": 54.1500, "lon": 18.1700, "address": "Grabówko (fikcyjny)"},
+      {"text": "Drzewo zablokowało wyjazd z osiedla, karetka nie może dojechać do chorego", "lat": 54.1270, "lon": 17.9650, "address": "Kościerzyna, os. Ćwiczebne (fikcyjny)"},
+      {"text": "Uszkodzony dach szkoły, fragmenty pokrycia spadają na chodnik", "lat": 54.0985, "lon": 17.9050, "address": "Kościerzyna-Wybudowanie (fikcyjny)"}
+    ]},
+    {"t": 150, "create": {"kind": "pozar_lasu", "lat": 54.0880, "lon": 17.8000, "priority": 1,
+      "address": "las przy drodze Lipusz–Tuszkowy (fikcyjny)",
+      "note": "Pożar lasu przy zerwanej linii energetycznej, dym widoczny z drogi, silny wiatr z zachodu."}},
+    {"t": 200, "plan": true, "accept": true},
+    {"t": 330, "observe": 1, "key": "first"},
+    {"t": 345, "decide": "first", "accept": true},
+    {"t": 360, "stage": {"incident": 1, "unit": "@first", "stage": "w drodze"}, "requires": "first"},
+    {"t": 380, "tactical": {"incident": 1,
+      "conditions": {"wind_kmh": 55, "wind_from": 270, "isi": 9, "landcover": "las", "note": "wichura — meldunek IMGW"},
+      "features": [
+        {"kind": "pps", "label": "PPS — skrzyżowanie w Tuszkowach", "geom": {"type": "Point", "coordinates": [17.7600, 54.0800]}},
+        {"kind": "strefa", "label": "Strefa zagrożenia — wschód", "geom": {"type": "Polygon", "coordinates": [[[17.795, 54.080], [17.850, 54.078], [17.858, 54.096], [17.800, 54.098], [17.795, 54.080]]]}}
+      ]}},
+    {"t": 420, "calls": [
+      {"text": "Drzewo na drodze krajowej 20, ciężarówka w rowie", "lat": 54.1000, "lon": 17.8600, "address": "DK 20 koło Łubianej (fikcyjny)"},
+      {"text": "Zalana droga pod wiaduktem, auto utknęło w wodzie, kierowca w środku", "lat": 54.1210, "lon": 17.9950, "address": "Kościerzyna, wiadukt (fikcyjny)"},
+      {"text": "U sąsiadki drzewo na dachu, dziura w dachu, pada do środka", "lat": 54.0787, "lon": 18.2365, "address": "Liniewo, ul. Lipowa 5 (fikcyjny)"},
+      {"text": "Drzewo na drodze do Wąglikowic", "lat": 54.0600, "lon": 17.9800, "address": "droga do Wąglikowic (fikcyjny)"},
+      {"text": "Zerwana linia średniego napięcia w lesie przy drodze", "lat": 53.9500, "lon": 17.8700, "address": "Przytarnia (fikcyjny)"},
+      {"text": "Drzewo przewrócone na ogrodzenie i samochód", "lat": 54.0300, "lon": 18.1900, "address": "Stare Polaszki (fikcyjny)"},
+      {"text": "Konar zwisa nad drogą, może spaść na przejeżdżające auta", "lat": 54.1350, "lon": 17.8600, "address": "Korne (fikcyjny)"},
+      {"text": "Powalone drzewa na drodze leśnej, wieś odcięta", "lat": 53.9000, "lon": 17.8600, "address": "Dąbrowa (fikcyjny)"}
+    ]},
+    {"t": 480, "plan": true, "accept": true},
+    {"t": 560, "stage": {"incident": 1, "unit": "@first", "stage": "na miejscu"}, "requires": "first"},
+    {"t": 580, "log": {"incident": 1, "kind": "meldunek",
+      "text": "KDR: pożar lasu ok. 2 ha, ściana ognia przesuwa się na wschód z wiatrem, zagrożone zabudowania kolonii. Potrzebny dodatkowy zastęp z wodą."},
+      "requires": "first", "keys": {"need:GBA": "gba"}},
+    {"t": 640, "forces": true},
+    {"t": 720, "calls": [
+      {"text": "Drzewo na torach przy przejeździe kolejowym", "lat": 54.1150, "lon": 17.9600, "address": "Kościerzyna, przejazd (fikcyjny)"},
+      {"text": "Zerwany dach z wiaty przystankowej", "lat": 54.1650, "lon": 18.1400, "address": "Grabowo Kościerskie (fikcyjny)"},
+      {"text": "Woda w piwnicy domu, pompa nie daje rady", "lat": 53.9900, "lon": 18.1700, "address": "Stara Kiszewa, ul. Polna (fikcyjny)"},
+      {"text": "Drzewo na drodze Lipusz–Kalisz", "lat": 54.0500, "lon": 17.7900, "address": "droga Lipusz–Kalisz (fikcyjny)"},
+      {"text": "Przewrócone drzewo na dom, ludzie zostali w środku i boją się wyjść", "lat": 53.9850, "lon": 18.2550, "address": "Stara Kiszewa-Wybudowanie (fikcyjny)"}
+    ]},
+    {"t": 780, "plan": true}
+  ]
+}

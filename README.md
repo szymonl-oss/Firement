@@ -442,10 +442,67 @@ przekroczeniu `POZOGA_AI_DAILY_LIMIT` asystent przechodzi na reguły z komunikat
 ×1 / ×4 / ×8. Decyzje działają lokalnie i zmieniają dalszy ciąg: przyjęty zastęp jedzie i melduje się na miejscu,
 odrzucony — nie. Asystent odpowiada na podpowiadane pytania z zapisu i mówi to wprost.
 
+**Kolejka zgłoszeń przy zjawiskach masowych** (`calls.py`, `api/calls.py`, panel akcji → „Zgłoszenia”). Przy wichurze
+czy nawalnicy zgłoszeń jest więcej niż zastępów, więc nie każde zgłoszenie staje się od razu zdarzeniem:
+* **szybkie przyjmowanie serią**: jedno zdanie plus punkt na mapie, Enter i od razu następne. AI odczytuje kategorię
+  (drzewo na drodze / na budynku, linia energetyczna, dach, zalanie piwnicy / drogi) i flagi (zagrożenie życia, blokada
+  drogi, linia, budynek). Bez klucza robi to parser regułowy, z kluczem — structured outputs;
+* **priorytet P1–P3 z uzasadnieniem** z kontekstu miejsca: klasa najbliższej drogi (≤ 80 m), szkoła, szpital czy DPS
+  w pobliżu (≤ 700 m), liczba zgłaszających, czas oczekiwania;
+* **duplikaty**: zgłoszenie ≤ 150 m od otwartego, w tej samej grupie kategorii i z ostatnich 12 h, dostaje propozycję
+  „scal” — zgłaszający się sumują, a priorytet rośnie;
+* **planer przydziału** (obserwator co minutę albo przycisk „Zaplanuj przydziały”) układa trasy zastępów: od
+  najpilniejszych, z potrzebnym sprzętem (piła, podnośnik, pompa), do 4 zgłoszeń i 3 h na zastęp, kolejność
+  najbliższego sąsiada. Wynik to jedna propozycja „przydziel” na zastęp, a „Przyjmij wszystkie” zatwierdza je pakietem,
+  każdą osobno w dzienniku. Przyjęcie zamienia pierwsze zgłoszenie trasy w zdarzenie z zadysponowanym zastępem.
+  Po „Załatwione” zastęp rusza do kolejnego. Pilne zgłoszenia bez wolnego zastępu dają komunikat o braku sił;
+* mapa: zgłoszenia w kolorach priorytetu, grupowane przy oddaleniu, i linie tras. Podsumowanie porównuje liczbę zgłoszeń
+  z modelem skutków Delty (spodziewane interwencje wiatrowe komendy na dziś).
+
+**Mapa taktyczna akcji** (`tactical.py`, sekcja w karcie zdarzenia):
+* **rysunek widoczny dla wszystkich dyżurnych**: strefa zagrożenia, sektor, linia obrony, droga ewakuacji, PPS,
+  stanowisko dowodzenia, punkt wody. Klik stawia wierzchołek, Enter lub dwuklik kończy, a Esc anuluje;
+* **analiza strefy**: powierzchnia, ludność i budynki (z siatki, proporcjonalnie do pola), wrażliwe obiekty, drogi,
+  zakłady Seveso, przecięcia z drogą ewakuacji;
+* **pożar lasu**: rozprzestrzenianie po 1, 3 i 6 h (elipsa z wiatru, ISI i paliwa; poglądowo, nie model operacyjny)
+  z tą samą ekspozycją. Warunki biorą się z prognozy albo z meldunku z miejsca („warunki z miejsca” → przelicz);
+* **woda**: punkty czerpania i zbiorniki z OSM w promieniu 3 km; zakłady Seveso w promieniu 2 km;
+* **ostrzeżenia AI**: gdy rozprzestrzenianie dochodzi do zabudowy, obiektów, drogi ewakuacji albo Seveso, obserwator
+  proponuje wpis do osi czasu.
+
+**Siły w akcji** (`forces_live.py`, panel akcji → „Siły”):
+* **kto gdzie**: zastępy w akcji z etapem, czasem od zadysponowania i na miejscu, trasy z kolejki;
+* **czas pracy**: zastęp na miejscu dłużej niż 4 h (`POZOGA_ROTATE_MIN`) dostaje propozycję podmiany najbliższym
+  wolnym zastępem. Gdy zmiana dojedzie, przychodzi propozycja powrotu zluzowanego;
+* **pokrycie rejonu na żywo**: dla każdej komórki komendy najkrótszy dojazd wolnego zastępu KSRG (PSP po grafie
+  drogowym, OSP z odległości, plus czas wyjazdu). Porównanie „przed akcją” i „teraz” pokazuje lukę, czyli ludność,
+  która wypadła poza 15 min. Na mapie komórki są zielone, czerwone albo szare;
+* **przesunięcia (AI)**: przy luce ≥ 2000 osób AI szuka wolnego zastępu, najchętniej z sąsiedniej komendy, którego
+  przestawienie do pustej strażnicy domyka najwięcej luki przy najmniejszej stracie na miejscu wyjazdu i krótkim
+  przejeździe. Przyjęcie zapisuje przesunięcie; zastęp zostaje „gotowy”, tylko stoi gdzie indziej.
+
+**Drugie ćwiczenie w demo: „Wichura nad Pomorzem”.**
+* **Przebieg** (`live_scenarios/wichura_pomorze.json`, powiat kościerski):
+  * 27 zgłoszeń w czterech falach, z dwoma duplikatami;
+  * planer z trasami zastępów;
+  * pożar lasu od zerwanej linii, z warunkami z miejsca, strefą zagrożenia, PPS i ostrzeżeniem AI;
+  * luka pokrycia po wyjeździe JRG i przesunięcie zastępu z sąsiedniej komendy.
+* **Co liczy odtwarzacz w przeglądarce**: kolejkę, trasy, zdarzenia z tras, tablicę „kto gdzie” i pokrycie. Pokrycie
+  pochodzi z nagranej macierzy dojazdów, więc decyzje oglądającego naprawdę zmieniają lukę.
+* **Ograniczenia ćwiczenia**:
+  * przejazd i praca zastępów z kolejki są skrócone 10×;
+  * nowe zgłoszenia przychodzą tylko ze scenariusza;
+  * warunki z miejsca i analizę dorysowanej strefy liczy tylko serwer;
+  * planer pokazuje propozycje nagrane w danej chwili scenariusza.
+
 API: `GET/POST /api/live/incidents`, `GET /api/live/incidents/{id}`, `POST /api/live/incidents/{id}/log|status|dispatch`,
 `POST /api/live/incidents/{id}/units/{unit}`, `GET /api/live/incidents/{id}/nearest`, `POST /api/ai/chat` (SSE),
 `GET /api/ai/proposals`, `POST /api/ai/proposals/{id}/decide`, `POST /api/ai/incidents/{id}/draft`,
-`GET /api/ai/handover/{obszar}`, `GET /api/ai/meta`.
+`GET /api/ai/handover/{obszar}`, `GET /api/ai/meta`, `POST /api/ai/proposals/decide-batch`;
+kolejka: `GET/POST /api/live/calls`, `GET /api/live/calls/meta|summary`, `POST /api/live/calls/{id}/status|assign|done|unassign|merge`,
+`POST /api/live/calls/plan`, `GET /api/live/calls/routes/{unit}`; mapa taktyczna: `GET /api/live/incidents/{id}/tactical`,
+`POST /api/live/incidents/{id}/features|conditions`, `DELETE /api/live/incidents/{id}/features/{fid}`;
+siły: `GET /api/live/forces`, `GET /api/live/coverage`, `POST /api/live/moves`, `POST /api/live/moves/{id}/end`.
 
 ## Praca zespołowa: przydział, komentarze, Sztab, przekazanie dyżuru
 

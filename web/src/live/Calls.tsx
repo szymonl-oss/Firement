@@ -105,7 +105,7 @@ export function CallQueue({ onPickCall, onPick, onFocus }: { onPickCall: (c: Cal
       <div className="live-head">
         <span className="eyebrow">kolejka · nowe {fresh.length} · w terenie {calls.filter((c) => c.status !== "nowe" && OPEN.has(c.status)).length}
           {byStatus ? ` · załatwione ${byStatus["załatwione"]}` : ""}</span>
-        {canWrite && !form && <button className="btn primary small" onClick={() => setForm(true)}><Plus /> Zgłoszenia</button>}
+        {canWrite && !form && source.calls?.create && <button className="btn primary small" onClick={() => setForm(true)}><Plus /> Zgłoszenia</button>}
       </div>
       {sum && sum.model.length > 0 && (
         <div className={`call-model${above.length ? " above" : ""}`}>
@@ -203,7 +203,7 @@ function QuickCalls({ exercise, onClose }: { exercise: boolean; onClose: () => v
     if (text.trim().length < 2) { setErr("Wpisz treść zgłoszenia"); return; }
     setBusy(true); setErr(null);
     try {
-      const c = await source.calls!.create({ text: text.trim(), lat: pt[0], lon: pt[1], address: address || undefined,
+      const c = await source.calls!.create!({ text: text.trim(), lat: pt[0], lon: pt[1], address: address || undefined,
         mode: exercise ? "exercise" : "real" });
       setLast((l) => [c, ...l].slice(0, 3));
       setText(""); setAddress(""); setPt(null); bump();

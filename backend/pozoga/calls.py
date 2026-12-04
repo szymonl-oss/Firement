@@ -86,10 +86,13 @@ RX = {
     "linia": r"lini\w* (?:energetyczn|elektryczn|napowietrzn|średni|niskieg)\w*|przew[óo]d\w*|słup\w*|kabl\w*|iskrz\w*|zerwan\w* lini\w*|pod napięciem",
     "dach": r"dach\w*|poszyci\w*|blach\w*|papa|pap[ęy]|komin\w*|zerwał\w* dach|pokryci\w*",
     "zalanie": r"zalan\w*|zalewa\w*|podtopi\w*|wod[ay] w piwnic\w*|woda w\w*|piwnic\w*|przepust\w*|kałuż\w*|rozlewisk\w*|wylał\w*|nawaln\w*",
-    "droga_txt": r"\bdrog\w*|jezdni\w*|ulic\w*|\bul\.|przejazd\w*|tras\w*|krajow\w*|wojewódzk\w*|\bDK\s?\d+|\bS\d+\b|autostrad\w*|nieprzejezdn\w*",
-    "budynek": r"\bdom\w*|budyn\w*|garaż\w*|samoch[óo]d\w*|aut[oa]\b|autem|pojazd\w*|altan\w*|szkoł\w*|blok\w*|kamienic\w*|ogrodzeni\w*|wiat[ay]\b",
-    "zycie": r"uwięzion\w*|przygniec\w*|zakleszczon\w*|rann\w*|poszkodowan\w*|nieprzytomn\w*|w środku są|ludzie w|osob\w* w (?:aucie|samochodzie|środku)|dziecko|dzieci|zagrożeni\w* życia|krwaw\w*",
-    "blokuje": r"blokuje|zablokowan\w*|nieprzejezdn\w*|cał[ąa] (?:jezdni|drog)\w*|tarasuje|leży na (?:drodze|jezdni|ulicy)|w poprzek",
+    "droga_txt": r"\bdrog\w*|jezdni\w*|ulic\w*|\bul\.|przejazd\w*|przejeźdz\w*|\btor(?:y|ach|ów)\b|tras\w*|krajow\w*|wojewódzk\w*|\bDK\s?\d+|\bS\d+\b|autostrad\w*|nieprzejezdn\w*",
+    "budynek": r"\bdom\w*|budyn\w*|garaż\w*|samoch[óo]d\w*|aut[oa]\b|autem|pojazd\w*|altan\w*|szkoł\w*|\bblok(?:u|i|ach|iem|ów)?\b|kamienic\w*|ogrodzeni\w*|wiat[ay]\b|\bdach\w*",
+    "zycie": r"uwięzion\w*|przygniec\w*|zakleszczon\w*|rann\w*|poszkodowan\w*|nieprzytomn\w*|w środku są|ludzie w|osob\w* w (?:aucie|samochodzie|środku)|dziecko|dzieci|zagrożeni\w* życia|krwaw\w*"
+             r"|(?:kobiet\w*|mężczyzn\w*|osob\w*|ludzie|kierowc\w*|starsz\w*|mieszka[ńn]\w*)[^.,;]{0,25}w środku"
+             r"|(?<!nikogo )w środku[^.,;]{0,15}(?:kobiet\w*|mężczyzn\w*|osob\w*|ludzie|kierowc\w*|starsz\w*)"
+             r"|utknął\w*|utknęł\w*|nie (?:mog\w*|moż\w*) wyjść|boją się wyjść|karetk\w*[^.,;]{0,20}nie (?:może|mogą) dojechać",
+    "blokuje": r"blokuje|zablokowa\w*|zablokował\w*|nie (?:da|można) się przejechać|odcięt\w*|nieprzejezdn\w*|cał[ąa] (?:jezdni|drog)\w*|tarasuje|leży na (?:drodze|jezdni|ulicy)|w poprzek",
 }
 
 

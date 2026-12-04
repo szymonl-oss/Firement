@@ -417,7 +417,7 @@ function LiveStrip() {
     <section className="card live-strip" aria-label="Praca na żywo">
       <span><b>Praca na żywo z asystentem AI</b><span className="muted"> · zgłoszenia, dysponowanie, meldunki i propozycje AI do decyzji.
         W demo — ćwiczenie z nagranym przebiegiem; Twoje decyzje zmieniają jego dalszy ciąg.</span></span>
-      <ExerciseStart />
+      <ExerciseStart all />
     </section>) : null;
   const open = live.incidents.filter((i) => i.status !== "zakończone");
   const pend = live.proposals.filter((p) => p.status === "oczekuje").length;

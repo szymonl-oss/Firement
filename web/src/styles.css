@@ -1106,3 +1106,6 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .board-row:hover { background: var(--hover); }
 .board-row.rotate { border-left: 3px solid var(--serious); padding-left: 6px; }
 .rot-chip { border-color: var(--serious); color: var(--serious); flex: none; }
+
+/* Pulpit: start ćwiczeń na żywo (kilka nagrań) */
+.ex-starts { display: inline-flex; flex-wrap: wrap; gap: 6px; }

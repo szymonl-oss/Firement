@@ -9,6 +9,12 @@ Format: zdarzenia z czasem scenariusza `t` (s). Zdarzenia zależne od decyzji cz
 propozycji) i `dt` (odstęp od jej przyjęcia) — odtwarzacz puszcza je dopiero po przyjęciu propozycji przez
 oglądającego; `unless` — tylko gdy propozycji nie przyjęto. Skutki przyjęcia (dysponowanie, etap, status, wpis)
 odtwarzacz składa sam z parametrów propozycji, więc decyzje oglądającego naprawdę zmieniają przebieg.
+
+Kroki scenariusza: `create`, `observe`, `decide`, `stage`, `log` (dziennik akcji, X5) oraz `calls` (zgłoszenia do
+kolejki), `plan` (planer przydziału; `accept` — nagranie przyjmuje trasy, żeby zastępy były zajęte), `tactical`
+(warunki z miejsca, rysunek), `forces` (obserwator sił: przesunięcia). Nagranie zawiera też obrazy taktyczne zdarzeń,
+macierz dojazdów zastępów do komórek komend (`cover` — odtwarzacz liczy z niej pokrycie po decyzjach oglądającego)
+i stałe kolejki (`settings`).
 """
 from __future__ import annotations
 
@@ -43,6 +49,10 @@ def _shift(sec: float) -> None:
                f"onscene_at = onscene_at - interval '{iv}', returning_at = returning_at - interval '{iv}', "
                f"done_at = done_at - interval '{iv}'")
     db.execute(f"UPDATE ai_proposal SET at = at - interval '{iv}', expires_at = expires_at - interval '{iv}'")
+    for tbl, cols in (("op_call", ("at", "updated_at", "done_at")), ("op_feature", ("at", "removed_at")),
+                      ("op_move", ("at", "ended_at"))):
+        if db.query_rows("SELECT to_regclass(%s) r", (tbl,))[0]["r"]:
+            db.execute(f"UPDATE {tbl} SET " + ", ".join(f"{c} = {c} - interval '{iv}'" for c in cols))
 
 
 def _unit_info(uid: str) -> dict:
@@ -50,6 +60,10 @@ def _unit_info(uid: str) -> dict:
                                                             WHERE e.unit_id = u.id), '{}') equipment
                          FROM ops_unit u WHERE u.id = %s""", (uid,))
     return {"unit_name": r[0]["name"], "unit_kind": r[0]["kind"], "equipment": r[0]["equipment"]} if r else {}
+
+
+def _iso(r: dict) -> dict:
+    return json.loads(json.dumps(r, default=str))
 
 
 def _norm_dedup(d: str | None, iid) -> str | None:
@@ -131,6 +145,7 @@ class Recorder:
 
     # ---------------------------------------------------------------- przebieg
     def run(self) -> dict:
+        from . import calls, forces_live, tactical
         from .ai import observer, reports, store
         scn = self.scn
         ua = scn["users"]["A"]
@@ -159,9 +174,39 @@ class Recorder:
                 for l in inc["log"]:
                     reports.on_log(inc["id"], l["id"])
                 self._diff(t, collect_keys=st.get("keys"))
+                self._tactical(t, inc["id"])
             elif "observe" in st:
-                observer.check_incident(live.get(self.ids[st["observe"]]))
+                inc = live.get(self.ids[st["observe"]])
+                observer.check_incident(inc)
+                tactical.check(inc)
                 self._diff(t, collect_keys={"nodisp": st["key"]} if st.get("key") else None)
+            elif "calls" in st:
+                for c in st["calls"]:
+                    row = calls.create(user, c["text"], c["lat"], c["lon"], c.get("address"), "exercise")
+                    self.events.append({"t": t, "type": "call", "c": _iso(row)})
+                self._diff(t, collect_keys=st.get("keys"))
+            elif "plan" in st:
+                made = calls.plan(None, "exercise")["proposals"]
+                self._diff(t, collect_keys=st.get("keys"))
+                if st.get("accept"):
+                    # nagranie przyjmuje trasy (zastępy zajęte → luka pokrycia dalej); skutki składa odtwarzacz
+                    for p in made:
+                        if p["kind"] == "przydzial":
+                            self.P.decide(p["id"], user, True)
+                    self._diff(t, discard=True)
+            elif "tactical" in st:
+                tc = st["tactical"]
+                iid = self.ids[tc["incident"]]
+                if tc.get("conditions"):
+                    tactical.set_conditions(iid, user, **tc["conditions"])
+                for f in tc.get("features", []):
+                    tactical.add_feature(iid, user, f["kind"], f["geom"], f.get("label"))
+                tactical.check(live.get(iid))
+                self._diff(t, collect_keys=st.get("keys"))
+                self._tactical(t, iid)
+            elif "forces" in st:
+                forces_live.observe()
+                self._diff(t, collect_keys=st.get("keys"))
             elif "decide" in st:
                 pid = self.keys[st["decide"]]
                 self.P.decide(pid, user, bool(st.get("accept", True)))
@@ -198,7 +243,54 @@ class Recorder:
                 "duration_s": scn["duration_s"], "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "provider": providers.provider_name() if providers.model_available() else "offline",
                 "user_name": ua["name"], "keys": self.keys, "events": self.events, "chats": self.chats, "drafts": drafts,
-                "questions": scn.get("questions", [])}
+                "questions": scn.get("questions", []), "cover": self._cover(), "settings": self._settings()}
+
+    def _tactical(self, t: float, iid: int) -> None:
+        from . import tactical
+        try:
+            snap = tactical.tactical(iid)
+        except Exception as e:  # noqa: BLE001 — brak warstw nie zatrzymuje nagrania
+            log.warning("mapa taktyczna #%s: %s", iid, e)
+            return
+        self.events.append({"t": t, "type": "tactical", "iid": iid, "snap": json.loads(json.dumps(snap, default=str))})
+
+    def _settings(self) -> dict:
+        from . import calls, forces_live
+        return {"work_min": calls.WORK_MIN, "incident_kind": calls.INCIDENT_KIND, "rotate_min": forces_live.ROTATE_MIN,
+                "cover_min": forces_live.COVER_MIN, "cover_lost": forces_live.COVER_LOST}
+
+    def _cover(self) -> list[dict]:
+        """Macierz dojazdów zastępów KSRG do komórek komendy (obszar ćwiczenia i komendy z propozycji przesunięcia):
+        odtwarzacz liczy z niej pokrycie „teraz” po decyzjach oglądającego, tak jak serwer."""
+        import numpy as np
+        from . import forces_live as F
+        props = [e["p"] for e in self.events if e["type"] == "proposal" and e["p"]["kind"] == "przesuniecie"]
+        kps = sorted({k for k in [self.scn.get("area_id")] + [p["params"].get("kppsp_id") for p in props]
+                      if k and k.startswith("kppsp:")})
+        out = []
+        for kp in kps:
+            try:
+                cv = F.Cover([kp], "exercise")
+            except LookupError:
+                continue
+            ready = [u["status"] != "wyłączona" for u in cv.units]
+            rows = {}
+            for p in props:
+                q = p["params"]
+                if q.get("kppsp_id") != kp or q["unit_id"] not in cv.idx:
+                    continue
+                u = cv.units[cv.idx[q["unit_id"]]]
+                st = q.get("to_station_id")
+                reach = cv.reach if st is None or any(k[0] == st for k in cv.reach) else {**cv.reach, **F._reach([st], cv.cells)}
+                rows[str(p["id"])] = [round(float(x), 1) for x in F._row(u["kind"], st, q["to_lat"], q["to_lon"], cv.cells, reach,
+                                                                          cv.clat, cv.clon)]
+            out.append({"kppsp_id": kp, "name": F.kp_name(kp),
+                        "cells": [{"h3": c["h3"], "pop": int(c["pop"])} for c in cv.cells],
+                        "units": [{"id": u["id"], "name": u["name"], "kind": u["kind"], "kppsp_id": u["kppsp_id"],
+                                   "lat": round(u["lat"], 5), "lon": round(u["lon"], 5), "ready": r}
+                                  for u, r in zip(cv.units, ready)],
+                        "T": [[round(float(x), 1) for x in row] for row in np.asarray(cv.T)], "moves": rows})
+        return out
 
     def _unit(self, ref: str) -> str:
         if ref.startswith("@"):
@@ -219,6 +311,7 @@ class Recorder:
 
 def record(path: Path) -> dict:
     from psycopg_pool import ConnectionPool
+    from . import calls, forces_live, tactical
     from .ai import store
     from .config import DATABASE_URL
     scn = json.loads(path.read_text(encoding="utf-8"))
@@ -227,7 +320,8 @@ def record(path: Path) -> dict:
     old = db._pool
     pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, open=True, kwargs={"options": f"-c search_path={SCHEMA},public"})
     db._pool = pool
-    flags = [(auth, "_DDL_DONE"), (team, "_DONE"), (live, "_DONE"), (store, "_DONE")]
+    flags = [(auth, "_DDL_DONE"), (team, "_DONE"), (live, "_DONE"), (store, "_DONE"), (calls, "_DONE"), (tactical, "_DONE"),
+             (forces_live, "_DONE")]
     for m, f in flags:
         setattr(m, f, False)
     try:
@@ -246,7 +340,13 @@ def run(out: Path = OUT_DEFAULT, only: list[str] | None = None) -> list[dict]:
     for p in scenarios():
         if only and p.stem not in only and json.loads(p.read_text())["id"] not in only:
             continue
-        rec = record(p)
+        try:
+            rec = record(p)
+        except Exception as e:  # noqa: BLE001 — jeden scenariusz nie wstrzymuje pozostałych (potok demo)
+            log.exception("nagranie %s nie powiodło się: %s", p.stem, e)
+            if only:
+                raise
+            continue
         f = out / "live" / f"{rec['id']}.json"
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(rec, ensure_ascii=False, separators=(",", ":"), default=str), encoding="utf-8")

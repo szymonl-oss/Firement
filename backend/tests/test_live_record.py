@@ -38,3 +38,42 @@ def test_record_scenario(tmp_path, monkeypatch):
     assert not db.query_rows("SELECT 1 FROM pg_namespace WHERE nspname = 'pozoga_live_rec'")
     idx_file = json.loads((tmp_path / "live" / "index.json").read_text())
     assert idx_file[0]["provider"] == "offline"
+
+
+def test_record_wichura(tmp_path, monkeypatch):
+    """Ćwiczenie z kolejką: zgłoszenia, scalenie, trasy, obraz taktyczny pożaru, przesunięcie i macierz pokrycia."""
+    monkeypatch.setenv("POZOGA_AI_PROVIDER", "offline")
+    try:
+        db.query_rows("SELECT 1 FROM ops_unit LIMIT 1")
+        db.query_rows("SELECT 1 FROM station_reach LIMIT 1")
+        from pozoga.api import area
+        area.hierarchy()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"brak bazy lub rejestru sił: {e}")
+    live_record.run(tmp_path, only=["wichura-pomorze"])
+    rec = json.loads((tmp_path / "live" / "wichura-pomorze.json").read_text())
+    ev = rec["events"]
+    assert [e["t"] for e in ev] == sorted(e["t"] for e in ev)
+    calls = [e["c"] for e in ev if e["type"] == "call"]
+    assert len(calls) == 27 and all(c["kppsp_id"] == "kppsp:1331913" for c in calls)
+    assert sum(c["priority"] == 1 for c in calls) >= 3
+    props = [e["p"] for e in ev if e["type"] == "proposal"]
+    kinds = {p["kind"] for p in props}
+    assert {"scalenie", "przydzial", "dysponowanie", "wpis"} <= kinds
+    ids = {c["id"] for c in calls}
+    for p in props:
+        if p["kind"] == "przydzial":
+            assert p["params"]["unit_name"] and set(p["params"]["calls"]) <= ids and len(p["params"]["legs"]) == len(p["params"]["calls"])
+    tac = [e for e in ev if e["type"] == "tactical"]
+    assert tac and len(tac[-1]["snap"]["spread"]) == 3 and tac[-1]["snap"]["conditions"]["wind_kmh"] == 55
+    assert {f["kind"] for f in tac[-1]["snap"]["features"]} == {"pps", "strefa"}
+    cov = {c["kppsp_id"]: c for c in rec["cover"]}
+    assert "kppsp:1331913" in cov
+    for c in cov.values():
+        assert len(c["T"]) == len(c["units"]) and all(len(r) == len(c["cells"]) for r in c["T"])
+    for p in props:
+        if p["kind"] == "przesuniecie":
+            row = cov[p["params"]["kppsp_id"]]["moves"][str(p["id"])]
+            assert len(row) == len(cov[p["params"]["kppsp_id"]]["cells"])
+    assert rec["settings"]["work_min"]["drzewo_droga"] > 0
+    assert not db.query_rows("SELECT 1 FROM pg_namespace WHERE nspname = 'pozoga_live_rec'")

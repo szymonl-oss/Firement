@@ -42,7 +42,8 @@ export type CallSummary = { by_status: Record<string, number>; by_category: Reco
 export type NewCall = { text: string; lat: number; lon: number; address?: string; mode?: string };
 export interface CallsSource {
   list(): Promise<Call[]>;
-  create(b: NewCall): Promise<Call>;
+  /** brak = źródło nie przyjmuje nowych zgłoszeń (ćwiczenie: zgłoszenia ze scenariusza) */
+  create?(b: NewCall): Promise<Call>;
   status(id: number, status: string, note?: string): Promise<Call>;
   done(id: number): Promise<Call>;
   unassign(id: number): Promise<Call>;
@@ -69,7 +70,7 @@ export interface TacticalSource {
   get(iid: number): Promise<Tactical>;
   addFeature(iid: number, b: { kind: string; geom: Geom; label?: string }): Promise<Tactical>;
   removeFeature(iid: number, fid: number): Promise<Tactical>;
-  conditions(iid: number, b: { wind_kmh?: number; wind_from?: number; isi?: number; landcover?: string; note?: string }): Promise<Tactical>;
+  conditions?(iid: number, b: { wind_kmh?: number; wind_from?: number; isi?: number; landcover?: string; note?: string }): Promise<Tactical>;
 }
 export const apiTactical: TacticalSource = {
   get: (iid) => get(`/api/live/incidents/${iid}/tactical`),

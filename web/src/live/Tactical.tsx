@@ -44,7 +44,7 @@ export function TacticalSection({ id, closed }: { id: number; closed: boolean })
   const [label, setLabel] = useState("");
   const [cond, setCond] = useState<{ wind: string; dir: number; isi: string; lc: string; note: string } | null>(null);
   if (!source.tactical) return null;
-  if (err) return <p className="small err">{err}</p>;
+  if (err !== null) return err && source.kind !== "player" ? <p className="small err">{err}</p> : null;
   if (!t) return <p className="small muted">Mapa taktyczna…</p>;
   const write = canWrite && !closed;
   const run = async (f: () => Promise<Tactical>) => {
@@ -63,9 +63,9 @@ export function TacticalSection({ id, closed }: { id: number; closed: boolean })
       <p className="small tac-cond">
         Wiatr <b>{n1(c.wind_kmh)} km/h</b> z {dirName(c.wind_from)} ({Math.round(c.wind_from)}°) · ISI <b>{n1(c.isi)}</b>
         {c.fwi != null ? ` · FWI ${n1(c.fwi)}` : ""} · paliwo: {c.landcover} <span className="muted">— {c.source}{c.date && !c.override ? ` ${c.date}` : ""}</span>
-        {write && !cond && <> {" "}<button className="link small" onClick={() => setCond({ wind: String(c.wind_kmh), dir: Math.round(c.wind_from / 45) * 45 % 360,
+        {write && !cond && source.tactical.conditions && <> {" "}<button className="link small" onClick={() => setCond({ wind: String(c.wind_kmh), dir: Math.round(c.wind_from / 45) * 45 % 360,
           isi: String(c.isi), lc: c.landcover, note: "" })}>warunki z miejsca</button></>}
-        {write && c.override && <> · <button className="link small" disabled={busy} onClick={() => run(() => source.tactical!.conditions(id, {}))}>wróć do prognozy</button></>}
+        {write && c.override && source.tactical.conditions && <> · <button className="link small" disabled={busy} onClick={() => run(() => source.tactical!.conditions!(id, {}))}>wróć do prognozy</button></>}
       </p>
       {cond && (
         <div className="tac-form">
@@ -80,7 +80,7 @@ export function TacticalSection({ id, closed }: { id: number; closed: boolean })
           <div className="row-btns">
             <button className="btn primary small" disabled={busy} onClick={() => {
               const w = parseFloat(cond.wind.replace(",", ".")), i = parseFloat(cond.isi.replace(",", "."));
-              run(() => source.tactical!.conditions(id, { wind_kmh: isNaN(w) ? undefined : w, wind_from: cond.dir, isi: isNaN(i) ? undefined : i,
+              run(() => source.tactical!.conditions!(id, { wind_kmh: isNaN(w) ? undefined : w, wind_from: cond.dir, isi: isNaN(i) ? undefined : i,
                 landcover: cond.lc, note: cond.note || undefined })).then(() => setCond(null));
             }}>Przelicz</button>
             <button className="btn small" onClick={() => setCond(null)}>Anuluj</button>

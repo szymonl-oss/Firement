@@ -1,21 +1,40 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../context";
-import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type Detail, type Dispatch, type Incident, type LiveSource,
-  type LogEntry, type NearUnit, type Proposal } from "./store";
+import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type Board, type Call, type CallSummary, type Coverage,
+  type Detail, type Dispatch, type Incident, type LiveSource, type LogEntry, type Move, type NearUnit, type Proposal, type TacFeature,
+  type Tactical } from "./store";
 
 /** Ćwiczenie na żywo w demo (bez serwera): odtwarzacz nagranego przebiegu (`python -m pozoga.live_record`).
  *  Stan składany od nowa z nagranych zdarzeń do bieżącej chwili ćwiczenia + działania oglądającego. Zdarzenia zależne
  *  od decyzji (`requires`) startują dopiero po przyjęciu propozycji, `unless` — gdy jej nie przyjęto. Skutki przyjęcia
  *  (dysponowanie, etap, status, wpis) odtwarzacz składa z parametrów propozycji — decyzje naprawdę zmieniają przebieg. */
 
-type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal"; iid?: number; requires?: number; dt?: number;
-  unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
-  dispatch?: any; p?: any };
+type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical"; iid?: number; requires?: number;
+  dt?: number; unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
+  dispatch?: any; p?: any; c?: Call; snap?: Tactical };
+/** Macierz dojazdów zastępów KSRG do komórek komendy (z nagrania) — pokrycie „teraz” liczone po decyzjach oglądającego. */
+type CoverRec = { kppsp_id: string; name: string; cells: { h3: string; pop: number }[];
+  units: { id: string; name: string; kind: string; kppsp_id: string | null; lat: number; lon: number; ready: boolean }[];
+  T: number[][]; moves: Record<string, number[]> };
 export type Recording = { id: string; title: string; description: string; area_id?: string; duration_s: number; recorded_at: string;
   provider: string; user_name: string; events: RecEv[]; chats: Record<string, { t: number; events: AiEvent[] }[]>;
-  questions: { q: string; incident: number | null }[] };
-type Local = { s: number; type: "log" | "status" | "dispatch" | "stage" | "create" | "decide"; iid?: number; text?: string;
-  kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean; inc?: any; data?: any };
+  questions: { q: string; incident: number | null }[]; cover?: CoverRec[];
+  settings?: { work_min: Record<string, number>; incident_kind: Record<string, string>; rotate_min: number; cover_min: number; cover_lost: number } };
+type Local = { s: number; type: "log" | "status" | "dispatch" | "stage" | "create" | "decide" | "call_status" | "call_done" | "call_unassign"
+    | "feat_add" | "feat_del" | "move_end";
+  iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
+  inc?: any; data?: any; cid?: number; feat?: TacFeature; fid?: number; mid?: number };
+
+/** Trasy z kolejki w ćwiczeniu: czas przejazdu i pracy zastępu skrócony (inaczej jedno zgłoszenie trwałoby godzinę). */
+export const CALL_SPEEDUP = 10;
+const CALL_INC = 1000;          // zdarzenie z kolejki w ćwiczeniu: id = 1000 + numer zgłoszenia
+const OPEN_CALL = new Set(["nowe", "przydzielone", "w realizacji"]);
+const FEAT_LABEL: Record<string, string> = { strefa: "strefa zagrożenia", sektor: "sektor / odcinek bojowy", linia: "linia obrony",
+  ewakuacja: "droga ewakuacji", pps: "punkt przyjęcia sił (PPS)", sd: "stanowisko dowodzenia", woda: "punkt czerpania wody" };
+type Leg = { cid: number; leg: number; at: number };
+type Route = { unit_id: string; unit_name: string; unit_kind: string; equipment?: Record<string, number>; start?: [number, number];
+  queue: Leg[]; cur: (Leg & { start: number; onscene: number; end: number }) | null; free: number;
+  done: (Leg & { start: number; onscene: number; end: number })[] };
 
 const STAGE_COL: Record<string, keyof Dispatch> = { "zadysponowany": "dispatched_at", "w drodze": "enroute_at", "na miejscu": "onscene_at",
   "powrót": "returning_at", "zakończony": "done_at" };
@@ -133,12 +152,40 @@ class Player {
         else if (l.type === "stage" && setStage(d, l.unit.unit_id, l.stage!, s0)) addLog(d, s0, { kind: "status", text: `${l.unit.unit_name}: ${l.stage}` });
       }
     }
+    // kolejka zgłoszeń, trasy zastępów, przesunięcia — z nagranych zgłoszeń i decyzji oglądającego
+    const { calls, routes, moves } = this.queue(s, props, decisions);
+    for (const r of routes.values()) for (const x of [...r.done, ...(r.cur ? [r.cur] : [])]) {
+      const c = calls.get(x.cid)!;
+      const d = this.callIncident(c, r, x, s);
+      inc.set(d.id, d);
+    }
+    for (const l of this.local) {          // wpisy dyżurnego do zdarzeń z kolejki
+      if (l.s > s || (l.iid ?? 0) < CALL_INC || l.type !== "log") continue;
+      const d = inc.get(l.iid!);
+      if (d) { addLog(d, l.s, { kind: l.kind, text: l.text }); d.log.sort((a, b) => a.at.localeCompare(b.at)); }
+    }
+    // mapa taktyczna: ostatni nagrany obraz + rysunek oglądającego
+    const tac = new Map<number, Tactical>();
+    for (const e of this.rec.events) if (e.type === "tactical" && e.t <= s && inc.has(e.iid!)) tac.set(e.iid!, e.snap!);
     // propozycje: decyzje oglądającego i wygasanie (sytuacja się zmieniła)
     const busy = new Set<string>();
     for (const d of inc.values()) for (const x of d.dispatches) if (x.status !== "zakończony") busy.add(x.unit_id);
+    for (const r of routes.values()) if (r.cur || r.queue.length) busy.add(r.unit_id);
+    const cov = this.coverage(busy, moves);
+    const moved = new Set(moves.map((m) => m.unit_id));
     for (const p of props.values()) {
       const dec = decisions.get(p.id);
       if (dec) { p.status = dec.accept ? "przyjęta" : "odrzucona"; p.decided_by_name = ME; p.decision_note = dec.note || null; continue; }
+      const q = p.params || {};
+      const notNew = (ids: number[]) => { for (const id of ids) { const c = calls.get(+id); if (!c) return "zgłoszenie usunięte";
+        if (c.status !== "nowe") return `zgłoszenie #${id} jest już ${c.status}`; } return null; };
+      const into = p.kind === "scalenie" ? calls.get(+q.into) : undefined;
+      const kp = p.kind === "przesuniecie" ? cov.find((c) => c.kppsp_id === q.kppsp_id) : undefined;
+      const qWhy = p.kind === "scalenie" ? notNew([q.call_id]) || (into && !OPEN_CALL.has(into.status) ? `zgłoszenie #${into.id} jest już ${into.status}` : null)
+        : p.kind === "przydzial" ? notNew(q.calls || []) || (busy.has(q.unit_id) ? `${q.unit_name || q.unit_id} już w akcji` : null)
+        : p.kind === "przesuniecie" ? (busy.has(q.unit_id) ? `${q.unit_name || q.unit_id} już w akcji` : moved.has(q.unit_id) ? "zastęp już przesunięty"
+          : !kp || kp.pop_lost < (this.rec.settings?.cover_lost ?? 2000) ? "brak luki pokrycia w tej chwili ćwiczenia" : null) : null;
+      if (qWhy) { p.status = "wygasła"; p.decision_note = qWhy; continue; }
       const d = p.incident_id ? inc.get(p.incident_id) : undefined;
       const why = !d ? null : d.status === "zakończone" && p.kind !== "komunikat" ? "zdarzenie zakończone"
         : p.kind === "dysponowanie" && busy.has(p.params.unit_id) ? "jednostka już zadysponowana"
@@ -147,12 +194,180 @@ class Player {
         : p.kind === "status_zdarzenia" && d.status === p.params.status ? "status już ustawiony" : null;
       if (why) { p.status = "wygasła"; p.decision_note = why; }
     }
-    return { inc, near, props, busy };
+    return { inc, near, props, busy, calls, routes, moves, tac, cov };
+  }
+
+  /** Kolejka w chwili `s`: zgłoszenia z nagrania, scalenia, przydziały (trasy), „załatwione”, zdjęcia z trasy, przesunięcia.
+   *  Trasa zastępu: kolejne zgłoszenie rusza po zakończeniu poprzedniego; przejazd i praca skrócone CALL_SPEEDUP razy. */
+  queue(s: number, props: Map<number, Proposal>, decisions: Map<number, Local>) {
+    const W = this.rec.settings?.work_min || {};
+    const calls = new Map<number, Call>();
+    for (const e of this.rec.events) if (e.type === "call" && e.t <= s) calls.set(e.c!.id, { ...e.c!, at: this.at(e.t), status: "nowe" });
+    const routes = new Map<string, Route>();
+    const moves: Move[] = [];
+    type Act = { s: number; o: number; f: () => void };
+    const acts: Act[] = [];
+    let o = 0;
+    for (const [pid, d] of decisions) {
+      const p = props.get(pid);
+      if (!d.accept || !p || d.s > s) continue;
+      const q = { ...p.params, ...(d.data || {}) };
+      if (d.data?.unit_id && d.data.unit_id !== p.params.unit_id) {      // „Zmień” — inny zastęp
+        const u = this.rec.cover?.flatMap((c) => c.units).find((x) => x.id === d.data.unit_id);
+        Object.assign(q, { unit_name: u?.name || d.data.unit_id, unit_kind: u?.kind, equipment: undefined, start: u ? [u.lat, u.lon] : q.start });
+      }
+      if (p.kind === "scalenie") acts.push({ s: d.s, o: o++, f: () => {
+        const c = calls.get(+q.call_id), t = calls.get(+q.into);
+        if (!c || !t || c.status !== "nowe" || !OPEN_CALL.has(t.status)) return;
+        c.status = "scalone"; c.duplicate_of = t.id; t.reporters += c.reporters;
+      } });
+      else if (p.kind === "przydzial") acts.push({ s: d.s, o: o++, f: () => {
+        const cs = (q.calls as number[]).map((x) => calls.get(+x)).filter((c): c is Call => !!c && c.status === "nowe");
+        if (!cs.length) return;
+        let r = routes.get(q.unit_id);
+        if (!r) { r = { unit_id: q.unit_id, unit_name: q.unit_name || q.unit_id, unit_kind: q.unit_kind || "OSP", equipment: q.equipment,
+          start: q.start, queue: [], cur: null, free: d.s, done: [] }; routes.set(q.unit_id, r); }
+        const seq0 = r.done.length + (r.cur ? 1 : 0) + r.queue.length;
+        cs.forEach((c, i) => {
+          c.status = "przydzielone"; c.unit_id = r!.unit_id; c.unit_name = r!.unit_name; c.route_seq = seq0 + i + 1;
+          c.unit_lat = r!.start?.[0] ?? null; c.unit_lon = r!.start?.[1] ?? null;
+          r!.queue.push({ cid: c.id, leg: (q.legs || [])[(q.calls as number[]).indexOf(c.id)] ?? 15, at: d.s });
+        });
+      } });
+      else if (p.kind === "przesuniecie") acts.push({ s: d.s, o: o++, f: () => {
+        const u = this.rec.cover?.flatMap((c) => c.units).find((x) => x.id === q.unit_id);
+        moves.push({ id: pid, unit_id: q.unit_id, unit_name: q.unit_name || u?.name || q.unit_id, unit_kind: q.unit_kind || u?.kind || "OSP",
+          to_name: q.to_name, to_lat: q.to_lat, to_lon: q.to_lon, from_lat: u?.lat ?? q.to_lat, from_lon: u?.lon ?? q.to_lon,
+          kppsp_id: q.kppsp_id, mode: "exercise", at: this.at(d.s), note: `z propozycji AI #${pid}` });
+      } });
+    }
+    const advance = (x: number) => {
+      for (const r of routes.values()) {
+        for (;;) {
+          if (r.cur && r.cur.end <= x) {
+            const c = calls.get(r.cur.cid)!;
+            c.status = "załatwione"; c.done_at = this.at(r.cur.end);
+            for (const y of calls.values()) if (y.duplicate_of === c.id && y.status === "scalone") { y.status = "załatwione"; y.done_at = c.done_at; }
+            r.free = r.cur.end; r.done.push(r.cur); r.cur = null;
+          }
+          if (r.cur || !r.queue.length) break;
+          const nx = r.queue[0];
+          const st = Math.max(r.free, nx.at);
+          if (st > x) break;
+          r.queue.shift();
+          const c = calls.get(nx.cid)!;
+          const onscene = st + (nx.leg * 60) / CALL_SPEEDUP;
+          r.cur = { ...nx, start: st, onscene, end: onscene + ((W[c.category] ?? 40) * 60) / CALL_SPEEDUP };
+          c.status = "w realizacji"; c.incident_id = CALL_INC + c.id;
+          for (const y of calls.values()) if (y.duplicate_of === c.id) y.incident_id = c.incident_id;
+        }
+      }
+    };
+    for (const l of this.local) {
+      if (l.s > s) continue;
+      if (l.type === "call_status") acts.push({ s: l.s, o: o++, f: () => {
+        const c = calls.get(l.cid!);
+        if (c && ((l.status === "odrzucone" && c.status === "nowe") || (l.status === "nowe" && c.status === "odrzucone"))) c.status = l.status!;
+      } });
+      else if (l.type === "call_unassign") acts.push({ s: l.s, o: o++, f: () => {
+        const c = calls.get(l.cid!);
+        if (!c || c.status !== "przydzielone") return;
+        const r = routes.get(c.unit_id!);
+        if (r) r.queue = r.queue.filter((x) => x.cid !== c.id);
+        c.status = "nowe"; c.unit_id = null; c.unit_name = null; c.route_seq = null; c.unit_lat = null; c.unit_lon = null;
+      } });
+      else if (l.type === "call_done") acts.push({ s: l.s, o: o++, f: () => {
+        const c = calls.get(l.cid!);
+        const r = c?.unit_id ? routes.get(c.unit_id) : undefined;
+        if (r?.cur?.cid === c!.id) { r.cur.end = Math.min(r.cur.end, l.s); r.cur.onscene = Math.min(r.cur.onscene, l.s); }
+      } });
+      else if (l.type === "move_end") acts.push({ s: l.s, o: o++, f: () => {
+        const i = moves.findIndex((m) => m.id === l.mid);
+        if (i >= 0) moves.splice(i, 1);
+      } });
+    }
+    acts.sort((a, b) => a.s - b.s || a.o - b.o);
+    for (const a of acts) { advance(a.s); a.f(); advance(a.s); }
+    advance(s);
+    return { calls, routes, moves };
+  }
+
+  /** Zdarzenie z kolejki (jak calls.start_next na serwerze): zgłoszenie → zdarzenie z zadysponowanym zastępem trasy. */
+  callIncident(c: Call, r: Route, x: { start: number; onscene: number; end: number; leg: number }, s: number): Detail {
+    const kind = this.rec.settings?.incident_kind?.[c.category] || "wichura";
+    const label = c.category_label.replace(/^./, (y) => y.toUpperCase());
+    const ended = x.end <= s, there = x.onscene <= s;
+    const st = ended ? "zakończony" : there ? "na miejscu" : "w drodze";
+    let n = 0;
+    const lg = (at: number, kind2: string, text: string, who = this.rec.user_name): LogEntry => ({ id: (CALL_INC + c.id) * 100 + n++, at: this.at(at),
+      author_kind: "human", author_name: who, kind: kind2, kind_label: LOG_LABEL[kind2] || kind2, text });
+    const log = [lg(x.start, "zgloszenie", c.text),
+      lg(x.start, "dysponowanie", `Zadysponowano: ${r.unit_name} (dojazd ok. ${Math.round(x.leg)} min). zgłoszenie #${c.id} z kolejki`)];
+    if (there) log.push(lg(x.onscene, "status", `${r.unit_name}: na miejscu`));
+    if (ended) log.push(lg(x.end, "status", "Status: w toku → zakończone (zgłoszenie załatwione)"));
+    return { id: CALL_INC + c.id, kind, kind_label: KINDS[kind] || kind, title: `${label} — ${c.address || c.gmina || "zgłoszenie"} (zgł. #${c.id})`,
+      lat: c.lat, lon: c.lon, h3: undefined, address: c.address ?? null, area_id: c.area_id, kppsp_id: c.kppsp_id ?? null, priority: c.priority,
+      priority_label: PRIORITY[c.priority] || "", status: ended ? "zakończone" : "w toku", mode: "exercise", created_at: this.at(x.start),
+      updated_at: this.at(ended ? x.end : there ? x.onscene : x.start), closed_at: ended ? this.at(x.end) : null, log,
+      dispatches: [{ id: (CALL_INC + c.id) * 10, unit_id: r.unit_id, unit_name: r.unit_name, unit_kind: r.unit_kind, status: st,
+        minutes: Math.round(x.leg), dispatched_at: this.at(x.start), enroute_at: this.at(x.start), onscene_at: there ? this.at(x.onscene) : null,
+        done_at: ended ? this.at(x.end) : null, equipment: r.equipment, note: `zgłoszenie #${c.id} z kolejki` }] } as Detail;
+  }
+
+  /** Pokrycie komend jak forces_live.Cover: najkrótszy dojazd wolnego zastępu; przed akcją vs teraz (zajęte, przesunięte). */
+  coverage(busy: Set<string>, moves: Move[]): Coverage[] {
+    const lim = this.rec.settings?.cover_min ?? 15;
+    const out: Coverage[] = [];
+    for (const k of this.rec.cover || []) {
+      const mv = moves.filter((m) => k.units.some((u) => u.id === m.unit_id));
+      if (!k.units.some((u) => busy.has(u.id) && u.kppsp_id === k.kppsp_id) && !moves.some((m) => m.kppsp_id === k.kppsp_id)) continue;
+      const rows = k.T.map((row, i) => { const m = mv.find((x) => x.unit_id === k.units[i].id); return (m && k.moves[String(m.id)]) || row; });
+      const best = (T: number[][], use: (i: number) => boolean) => k.cells.map((_, j) => {
+        let b = Infinity; T.forEach((row, i) => { if (use(i) && row[j] < b) b = row[j]; }); return b; });
+      const base = best(k.T, (i) => k.units[i].ready || busy.has(k.units[i].id));
+      const now = best(rows, (i) => k.units[i].ready && !busy.has(k.units[i].id));
+      let pop = 0, pb = 0, pn = 0, pl = 0;
+      const cells = k.cells.map((c, j) => {
+        const okb = base[j] <= lim, okn = now[j] <= lim, lost = okb && !okn;
+        pop += c.pop; if (okb) pb += c.pop; if (okn) pn += c.pop; if (lost) pl += c.pop;
+        return { h3: c.h3, pop: c.pop, base: isFinite(base[j]) ? base[j] : null, now: isFinite(now[j]) ? now[j] : null,
+          state: (lost ? "luka" : okn ? "ok" : "poza") as "ok" | "luka" | "poza" };
+      });
+      out.push({ kppsp_id: k.kppsp_id, name: k.name, mode: "exercise", pop, pop_base: pb, pop_now: pn, pop_lost: pl, threshold_min: lim,
+        busy: k.units.filter((u) => busy.has(u.id) && u.kppsp_id === k.kppsp_id).length, cells });
+    }
+    return out;
   }
 
   last: ReturnType<Player["fold"]> | null = null;
   state() { this.last = this.fold(); return this.last; }
   push(l: Omit<Local, "s">) { this.local.push({ ...l, s: this.now() + 0.001 * ++this.seq } as Local); }
+
+  /** Obraz taktyczny z nagrania + rysunek oglądającego (bez analizy stref — tę liczy serwer). */
+  tactical(t: Tactical, iid: number): Tactical {
+    const s = this.now();
+    const del = new Set(this.local.filter((l) => l.type === "feat_del" && l.iid === iid && l.s <= s).map((l) => l.fid));
+    const add = this.local.filter((l) => l.type === "feat_add" && l.iid === iid && l.s <= s).map((l) => l.feat!);
+    return JSON.parse(JSON.stringify({ ...t, features: [...t.features, ...add].filter((f) => !del.has(f.id)) }));
+  }
+
+  /** Tablica „kto gdzie” ze stanu ćwiczenia (jak forces_live.board). */
+  board(): Board {
+    const s = this.state();
+    const now = this.wall0 + this.now() * 1000;
+    const min = (iso?: string | null) => (iso ? Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000)) : null);
+    const rot = this.rec.settings?.rotate_min ?? 240;
+    const units = [...s.inc.values()].filter((d) => d.status !== "zakończone").flatMap((d) => d.dispatches.filter((x) => x.status !== "zakończony")
+      .map((x) => { const on = min(x.onscene_at);
+        return { unit_id: x.unit_id, unit_name: x.unit_name, unit_kind: x.unit_kind, status: x.status, incident_id: d.id, title: d.title,
+          inc_kind: d.kind, kppsp_id: d.kppsp_id ?? null, lat: d.lat, lon: d.lon, dispatched_at: x.dispatched_at, onscene_at: x.onscene_at ?? null,
+          since_dispatch: min(x.dispatched_at) ?? 0, on_scene: on, rotate: on != null && on >= rot }; }));
+    const routes = [...s.routes.values()].filter((r) => r.cur || r.queue.length)
+      .map((r) => ({ unit_id: r.unit_id, unit_name: r.unit_name, unit_kind: r.unit_kind, n: r.queue.length + (r.cur ? 1 : 0), active: r.cur ? 1 : 0 }));
+    return { units, routes, moves: s.moves, rotate_min: rot, counts: { in_action: units.length,
+      on_scene: units.filter((u) => u.status === "na miejscu").length, rotate: units.filter((u) => u.rotate).length, routes: routes.length,
+      moves: s.moves.length } };
+  }
 
   source(): LiveSource {
     const st = () => this.state();
@@ -221,7 +436,14 @@ class Player {
         return det(id);
       },
       log: async (id, text, kind = "meldunek") => { det(id); P.push({ type: "log", iid: id, text, kind }); return det(id); },
-      status: async (id, status) => { det(id); P.push({ type: "status", iid: id, status }); return det(id); },
+      status: async (id, status) => {
+        det(id);
+        if (id >= CALL_INC) {             // zdarzenie z kolejki: zakończenie = zgłoszenie załatwione, zastęp rusza dalej
+          if (status !== "zakończone") throw new Error("W ćwiczeniu zdarzenie z kolejki można tylko zakończyć (zgłoszenie załatwione)");
+          P.push({ type: "call_done", cid: id - CALL_INC });
+        } else P.push({ type: "status", iid: id, status });
+        return det(id);
+      },
       dispatch: async (id, unitId, note) => {
         const s = st();
         const u = s.near.get(id)?.find((x) => x.id === unitId);
@@ -232,6 +454,7 @@ class Player {
       },
       stage: async (id, unitId, stage) => {
         const d = det(id);
+        if (id >= CALL_INC) throw new Error("W ćwiczeniu etapy zastępu z kolejki biegną same (przejazd i praca skrócone)");
         const x = d.dispatches.find((y) => y.unit_id === unitId);
         if (!x) throw new Error("Jednostka nie jest zadysponowana");
         P.push({ type: "stage", iid: id, unit: { unit_id: unitId, unit_name: x.unit_name }, stage });
@@ -241,6 +464,71 @@ class Player {
         const s = st();
         return (s.near.get(id) || []).filter((u) => !s.busy.has(u.id) && (!o.equipment || (u.equipment || {})[o.equipment]))
           .slice(0, o.limit ?? 8);
+      },
+      ...(P.rec.events.some((e) => e.type === "call") ? { calls: {
+        list: async () => [...st().calls.values()].sort((a, b) => b.id - a.id),
+        status: async (id: number, status: string) => {
+          const c = st().calls.get(id);
+          if (!c) throw new Error(`Nie ma zgłoszenia #${id}`);
+          P.push({ type: "call_status", cid: id, status });
+          return st().calls.get(id)!;
+        },
+        done: async (id: number) => {
+          const c = st().calls.get(id);
+          if (c?.status !== "w realizacji") throw new Error(`Zgłoszenie #${id} nie jest w realizacji`);
+          P.push({ type: "call_done", cid: id });
+          return st().calls.get(id)!;
+        },
+        unassign: async (id: number) => {
+          const c = st().calls.get(id);
+          if (c?.status !== "przydzielone") throw new Error("Zdjąć z trasy można tylko zgłoszenie przydzielone (jeszcze nie w realizacji)");
+          P.push({ type: "call_unassign", cid: id });
+          return st().calls.get(id)!;
+        },
+        plan: async () => {           // planer działa na serwerze; w ćwiczeniu — propozycje z nagrania (zaplanowane w tej chwili scenariusza)
+          const s = st();
+          const pend = [...s.props.values()].filter((p) => p.status === "oczekuje" && p.kind === "przydzial");
+          const covered = new Set(pend.flatMap((p) => p.params.calls as number[]));
+          for (const p of s.props.values()) if (p.status === "oczekuje" && p.kind === "scalenie") covered.add(p.params.call_id);
+          return { proposals: pend, unassigned: [...s.calls.values()].filter((c) => c.status === "nowe" && !covered.has(c.id)).length };
+        },
+        summary: async (): Promise<CallSummary> => {
+          const cs = [...st().calls.values()];
+          const by_status: Record<string, number> = { "nowe": 0, "przydzielone": 0, "w realizacji": 0, "załatwione": 0, "scalone": 0, "odrzucone": 0 };
+          const by_category: Record<string, number> = {};
+          for (const c of cs) {
+            by_status[c.status] = (by_status[c.status] || 0) + 1;
+            if (c.status !== "scalone" && c.status !== "odrzucone") by_category[c.category_label] = (by_category[c.category_label] || 0) + 1;
+          }
+          return { by_status, by_category, open: cs.filter((c) => OPEN_CALL.has(c.status)).length, model: [] };
+        },
+      } } : {}),
+      tactical: {
+        get: async (iid: number) => {
+          const s = st();
+          const t = s.tac.get(iid);
+          if (!t) throw new Error("");          // brak obrazu taktycznego w nagraniu (np. zdarzenie z kolejki) — sekcja się nie pokazuje
+          return P.tactical(t, iid);
+        },
+        addFeature: async (iid: number, b: { kind: string; geom: any; label?: string }) => {
+          if (!st().tac.has(iid)) throw new Error("Brak mapy taktycznej dla tego zdarzenia w ćwiczeniu");
+          P.push({ type: "feat_add", iid, feat: { id: 900000 + P.seq, kind: b.kind, kind_label: FEAT_LABEL[b.kind] || b.kind, label: b.label ?? null,
+            geom: b.geom, at: P.at(P.now()), author: ME } });
+          return P.tactical(st().tac.get(iid)!, iid);
+        },
+        removeFeature: async (iid: number, fid: number) => {
+          P.push({ type: "feat_del", iid, fid });
+          return P.tactical(st().tac.get(iid)!, iid);
+        },
+      },
+      forces: {
+        board: async () => P.board(),
+        coverage: async () => st().cov,
+        endMove: async (mid: number) => {
+          if (!st().moves.some((m) => m.id === mid)) throw new Error(`Nie ma aktywnego przesunięcia #${mid}`);
+          P.push({ type: "move_end", mid });
+          return { id: mid, ended: true };
+        },
       },
     };
   }
@@ -290,7 +578,8 @@ export function ExerciseRunner() {
     const h = setInterval(() => {
       const s = p.state();
       const n = [...s.inc.values()].reduce((a, d) => a + d.log.length + d.dispatches.map((x) => x.status).join().length, 0);
-      const k = `${s.inc.size}:${n}:${[...s.props.values()].map((x) => x.status[0]).join("")}`;
+      const k = `${s.inc.size}:${n}:${[...s.props.values()].map((x) => x.status[0]).join("")}:${[...s.calls.values()].map((c) => c.status[0]).join("")}`
+        + `:${s.moves.length}:${s.tac.size}:${p.local.length}`;
       if (k !== sig.current) { sig.current = k; live.bump(); }
       setTick((t) => t + 1);
     }, 500);
@@ -308,7 +597,8 @@ export function ExerciseRunner() {
   return (
     <div className="exercise-bar" role="region" aria-label="Ćwiczenie na żywo">
       <span className="xb-tag">ĆWICZENIE NA ŻYWO</span>
-      <span className="xb-title"><b>{p.rec.title}</b><span className="muted small"> · przebieg nagrany, odpowiedzi asystenta z zapisu</span></span>
+      <span className="xb-title"><b>{p.rec.title}</b><span className="muted small"> · przebieg nagrany, odpowiedzi asystenta z zapisu{p.rec.events.some((e) => e.type === "call")
+        ? ` · praca zastępów z kolejki skrócona ${CALL_SPEEDUP}×` : ""}</span></span>
       <span className="xb-time" title="Czas ćwiczenia / długość scenariusza">{mmss(s)} / {mmss(p.rec.duration_s)}</span>
       <span className="seg xb-speed" role="group" aria-label="Prędkość">
         {[1, 4, 8].map((x) => <button key={x} className={p.speed === x ? "on" : ""} aria-pressed={p.speed === x} onClick={() => { p.setSpeed(x); setTick((t) => t + 1); }}>×{x}</button>)}
@@ -322,11 +612,14 @@ export function ExerciseRunner() {
 }
 
 /** Przycisk startu ćwiczenia (demo). */
-export function ExerciseStart({ className, label }: { className?: string; label?: string }) {
+export function ExerciseStart({ className, label, all }: { className?: string; label?: string; all?: boolean }) {
   const live = useLive();
   const [idx, setIdx] = useState<{ id: string; title: string }[] | null>(null);
   useEffect(() => { exerciseIndex().then(setIdx); }, []);
   if (!idx?.length || live.player) return null;
+  if (all && idx.length > 1) return (
+    <span className="ex-starts">{idx.map((x, i) => <button key={x.id} className={className || `btn small${i ? "" : " primary"}`}
+      onClick={() => live.startExercise(x.id)} title={x.title}>▶ {x.title.split(" — ")[0]}</button>)}</span>);
   return <button className={className || "btn primary small"} onClick={() => live.startExercise(idx[0].id)}
     title={idx[0].title}>{label || "▶ Ćwiczenie na żywo z asystentem AI"}</button>;
 }
