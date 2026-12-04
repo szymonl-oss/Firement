@@ -31,6 +31,9 @@ def ldb(monkeypatch):
     monkeypatch.setattr(live, "_DONE", False)
     from pozoga.ai import store
     monkeypatch.setattr(store, "_DONE", False)          # propozycje AI w schemacie testu (nie w public)
+    from pozoga import casualties, ewidencja
+    monkeypatch.setattr(casualties, "_DONE", False)
+    monkeypatch.setattr(ewidencja, "_DONE", False)
     monkeypatch.setenv("POZOGA_AUTH", "1")
     # własny rejestr sił i dojazdy (cieniuje tabele publiczne)
     db.execute(f"""CREATE TABLE {SCHEMA}.ops_unit (id text PRIMARY KEY, station_id bigint, name text, kind text,
@@ -202,3 +205,48 @@ def test_dysponowanie_wg_wytycznych(ldb):
     assert p["params"]["unit_ids"] == ["psp-1"]
     d = a.post(f"/api/live/incidents/{c['id']}/dispatch", json={"unit_id": "osp-2"}).json()
     assert d["wym"]["osp_warnings"] and "nie dysponować OSP" in d["wym"]["osp_warnings"][0]
+
+
+def test_poszkodowani_i_izz(ldb):
+    a = _client("dyz")
+    db.execute("UPDATE ops_unit SET staff_ready = 6, ksrg = (id <> 'osp-3')")
+    inc = _new(a, kind="mz_drogowe")
+    iid = inc["id"]
+    a.post(f"/api/live/incidents/{iid}/dispatch", json={"unit_id": "psp-1"})
+    # kreator START → kolor; dane osobowe odrzucane
+    r = a.post(f"/api/live/incidents/{iid}/casualties", json={"start": {"walks": False, "breathes": True, "rr_over_30": True}})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["cas"]["items"][0]["code"] == "P1" and d["cas"]["items"][0]["color"] == "czerwony"
+    assert a.post(f"/api/live/incidents/{iid}/casualties", json={"name": "Jan Kowalski"}).status_code == 422
+    a.post(f"/api/live/incidents/{iid}/casualties", json={"color": "czarny", "age": 70, "sex": "M"})
+    a.post(f"/api/live/incidents/{iid}/casualties", json={"color": "żółty", "age": 9, "mdr_ff": True})
+    cid = d["cas"]["items"][0]["id"]
+    d = a.post(f"/api/live/incidents/{iid}/casualties/{cid}", json={"outcome": "zrm", "mdr_ff": True, "age": 30, "sex": "K"}).json()
+    st = d["cas"]["stats"]
+    assert st["p23"]["ranni"]["inne"] == 1 and st["p23"]["smiertelni"]["inne"] == 1 and st["p22"]["w_tym_strazacy"] == 2
+    # poszkodowani zasilają klasę MZ i wiersz wytycznych (3 osoby → „większa liczba osób”)
+    assert d["ewid"]["auto"]["fatalities"] == 1 and d["ewid"]["auto"]["zrm"] == 1 and d["wym"]["row"]["id"] == "MZ-2.3"
+    assert any(t.startswith("Poszkodowany P2") for t in (l["text"] for l in d["log"]))
+    # IzZ: szkic z akcji i meldunku, błędy blokują zatwierdzenie
+    a.post(f"/api/live/incidents/{iid}/log", json={"text": "KDR: kpt. Jan Kowalski, dowódca JRG. Zużyto 2 m3 wody."})
+    rep = a.get(f"/api/live/incidents/{iid}/report").json()
+    assert rep["values"]["p14_jrg_poj"] == 1 and rep["values"]["p14_jrg_os"] == 6 and rep["origin"]["p14_jrg_os"] == "z akcji"
+    assert rep["values"]["p31_kdr"] == "kpt. Jan Kowalski" and rep["origin"]["p31_kdr"] == "z meldunku (AI)"
+    assert rep["values"]["p23"]["smiertelni"]["inne"] == 1 and rep["status"] == "szkic" and rep["errors"]
+    assert a.post(f"/api/live/incidents/{iid}/report/approve").status_code == 400
+    assert a.post(f"/api/live/incidents/{iid}/report", json={"fields": {"p29_przyczyna": "01"}}).json()["errors"]
+    assert a.post(f"/api/live/incidents/{iid}/report", json={"fields": {"p22": 1}}).status_code == 400
+    a.post(f"/api/live/incidents/{iid}/ewid", json={"params": {"object_code": "502"}})
+    rep = a.post(f"/api/live/incidents/{iid}/report", json={"fields": {"p29_przyczyna": "34", "p29_opis": "wymuszenie pierwszeństwa",
+                                                                         "p13_zgloszono": "tel", "p16_dzialania": ["10", "4"]}}).json()
+    assert rep["errors"] == ["pkt 10: brak czasu zakończenia działań (zakończ zdarzenie albo wpisz czas)"]
+    d = a.post(f"/api/live/incidents/{iid}/status", json={"status": "zakończone"}).json()
+    assert "IzZ" in d["log"][-1]["text"]                                   # przypomnienie, zamknięcie nie zablokowane
+    rep = a.post(f"/api/live/incidents/{iid}/report/approve").json()
+    assert rep["status"] == "zatwierdzona" and rep["values"]["p36_sporzadzil"].startswith("kpt. Jan Nowak")
+    csv = a.get(f"/api/live/incidents/{iid}/report.csv")
+    assert csv.status_code == 200 and "Kierował działaniami" in csv.text and "z meldunku (AI)" in csv.text
+    # zmiana po zatwierdzeniu → szkic
+    assert a.post(f"/api/live/incidents/{iid}/report", json={"fields": {"p27_straty": 12}}).json()["status"] == "szkic"
+    assert {"casualty_add", "report_approve"} <= {r["action"] for r in db.query_rows("SELECT action FROM audit_log")}

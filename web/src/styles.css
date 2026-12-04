@@ -1147,3 +1147,48 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .wym-grid li.ok::before { content: "✓ "; color: var(--good); }
 .wym-warn { margin: 0; padding-left: 18px; color: var(--critical); }
 .wym-notes { margin: 0; padding-left: 18px; }
+
+/* poszkodowani (START) */
+.cas, .izz { margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.cas > summary, .izz > summary { cursor: pointer; }
+.cas-body, .izz-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.cas-body p, .izz-body p { margin: 0; }
+.cas-chip { margin-left: 4px; }
+.c-czerwony { --cas: #c8202f; } .c-żółty { --cas: #d9a400; } .c-zielony { --cas: #1f8a4c; } .c-czarny { --cas: #1d1f23; }
+.cas-chip[class*=" c-"], .btn.cas-c { border-color: var(--cas); box-shadow: inset 3px 0 0 var(--cas); }
+.cas-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--cas); vertical-align: middle; }
+.cas-sel[class*=" c-"] { box-shadow: inset 3px 0 0 var(--cas); }
+.cas-table { width: 100%; border-collapse: collapse; }
+.cas-table th { text-align: left; color: var(--text-secondary); font-weight: 500; }
+.cas-table td, .cas-table th { padding: 3px 4px; border-bottom: 1px solid var(--line); }
+.cas-table select, .cas-fields select, .cas-fields input, .izz-field select, .izz-field input, .izz-field textarea {
+  font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--line-strong); border-radius: 4px; padding: 2px 4px; max-width: 100%; }
+.cas-add { border: 1px dashed var(--line-strong); border-radius: 6px; padding: 8px; }
+.cas-q p { margin: 4px 0 8px; }
+.cas-quick { margin-top: 6px; align-items: center; }
+.cas-fields { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 8px; align-items: flex-end; }
+.cas-fields label { display: flex; flex-direction: column; gap: 2px; color: var(--text-secondary); }
+.cas-fields label.chk { flex-direction: row; align-items: center; gap: 6px; }
+.cas-fields input[type=number] { width: 70px; }
+/* Informacja ze zdarzenia */
+.izz-st.ok { border-color: var(--good); color: var(--good); }
+.izz-err { margin: 0; padding-left: 18px; color: var(--critical); }
+.izz-warn { margin: 0; padding-left: 18px; color: var(--text-secondary); }
+.izz-group { border: 0; border-top: 1px solid var(--line); padding: 6px 0 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 10px; }
+.izz-group legend { color: var(--text-secondary); font-weight: 600; padding-right: 6px; }
+.izz-field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.izz-field.t-textarea, .izz-field.t-multi, .izz-field.t-auto { grid-column: 1 / -1; }
+.izz-field.t-bool { flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: 6px; }
+.izz-lbl { color: var(--text-secondary); }
+.izz-o { margin-left: 6px; font-size: 10.5px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--line-strong); color: var(--text-tertiary); }
+.izz-o.o-ai { border-color: var(--accent, #2b5cd6); color: var(--accent, #2b5cd6); }
+.izz-o.o-man { border-color: var(--text-secondary); color: var(--text-secondary); }
+.izz-auto { color: var(--text-primary); }
+.izz-multi summary { cursor: pointer; }
+.izz-multi-list { max-height: 200px; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 4px 0; }
+.izz-multi-list label.chk { display: flex; gap: 6px; align-items: flex-start; }
+.izz-print h1 { font-size: 20px; margin: 4px 0; } .izz-print h2 { font-size: 13px; margin: 14px 0 4px; text-transform: uppercase; letter-spacing: .04em; }
+.izz-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+.izz-table col.c-pkt { width: 32px; } .izz-table col.c-lbl { width: 34%; } .izz-table col.c-org { width: 110px; }
+.izz-table td { border-bottom: 1px solid #ddd; padding: 3px 6px; vertical-align: top; }
+.izz-pkt { color: #666; } .izz-val { font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; } .izz-org { color: #888; font-size: 10.5px; }

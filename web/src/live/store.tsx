@@ -30,7 +30,23 @@ export type LogEntry = { id: number; at: string; author_kind: string; author_nam
 export type Dispatch = { id: number; unit_id: string; unit_name: string; unit_kind: string; status: string; minutes: number | null;
   dispatched_at: string; enroute_at?: string | null; onscene_at?: string | null; returning_at?: string | null; done_at?: string | null;
   equipment?: Record<string, number>; note?: string | null; staff?: number | null; groups?: string[] };
-export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[]; ewid?: Ewid; wym?: Wym };
+export type Casualty = { id: number; code: string; color: string | null; color_label?: string; person: "inna" | "ratownik" | "strazak";
+  child: boolean; age: number | null; sex: "M" | "K" | null; mdr: boolean; mdr_ff: boolean; evacuated: boolean;
+  outcome: "na_miejscu" | "zrm" | "odmowa" | "smierc"; outcome_label?: string; handed_at?: string | null; note?: string | null; created_at?: string };
+type Split = { ratownicy: number; w_tym_strazacy: number; inne: number; w_tym_dzieci: number };
+export type CasStats = { total: number; colors: Record<string, number>; unsorted: number;
+  p22: { na_terenie: number; w_tym_strazacy: number; przekazano: number; ewakuowano: number };
+  p23: { ranni: Split; smiertelni: Split }; p24: { code: string; age: number | null; sex: string | null; rodzaj: string; person: string }[];
+  to_hand: string[] };
+export type CasualtyIn = Partial<Omit<Casualty, "id" | "code" | "color_label" | "outcome_label" | "handed_at" | "created_at">> & {
+  start?: Record<string, boolean | null> };
+export type Report = { incident_id: number; status: "szkic" | "zatwierdzona"; values: Record<string, any>; origin: Record<string, string>;
+  manual: Record<string, any>; errors: string[]; warnings: string[]; category: string | null; approved_at: string | null;
+  updated_at: string | null; title: string; kind_label: string };
+export type ReportSource = { get(id: number): Promise<Report>; save(id: number, fields: Record<string, any>): Promise<Report>;
+  approve(id: number): Promise<Report>; csv?(id: number): string };
+export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[]; ewid?: Ewid; wym?: Wym;
+  cas?: { items: Casualty[]; stats: CasStats } };
 export type EwidIn = { category?: string; subtype?: string | null; mz_types?: string[]; af_type?: string | null; flags?: string[];
   params?: Record<string, any> };
 export type NearUnit = { id: string; name: string; kind: string; status: string; minutes: number | null; lat: number; lon: number;
@@ -181,6 +197,10 @@ export interface LiveSource {
   ewid?(id: number, b: EwidIn): Promise<Detail>;
   /** dobór sił wg ramowych wytycznych → propozycja do decyzji */
   proposeWg?(id: number): Promise<unknown>;
+  /** poszkodowani: karty P1… (START, MDR, ZRM) */
+  casualty?(id: number, b: CasualtyIn, cid?: number): Promise<Detail>;
+  /** Informacja ze zdarzenia (IzZ) */
+  report?: ReportSource;
   /** kolejka zgłoszeń masowych (brak = źródło jej nie obsługuje) */
   calls?: CallsSource;
   /** mapa taktyczna zdarzenia */
@@ -211,6 +231,13 @@ export const apiSource: LiveSource = {
   nearest: (id, o = {}) => get(`/api/live/incidents/${id}/nearest?limit=${o.limit ?? 8}${o.equipment ? `&equipment=${o.equipment}` : ""}`),
   ewid: (id, b) => post(`/api/live/incidents/${id}/ewid`, b),
   proposeWg: (id) => post(`/api/live/incidents/${id}/requirements/propose`, {}),
+  casualty: (id, b, cid) => post(`/api/live/incidents/${id}/casualties${cid ? `/${cid}` : ""}`, b),
+  report: {
+    get: (id) => get(`/api/live/incidents/${id}/report`),
+    save: (id, fields) => post(`/api/live/incidents/${id}/report`, { fields }),
+    approve: (id) => post(`/api/live/incidents/${id}/report/approve`, {}),
+    csv: (id) => `/api/live/incidents/${id}/report.csv`,
+  },
   ai: apiAi,
   calls: apiCalls,
   tactical: apiTactical,

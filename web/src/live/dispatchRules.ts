@@ -117,9 +117,9 @@ function ospWarnings(req: Req, units: U[]) {
 }
 
 /** Wymagania i braki (odtwarzacz): zastępy bez obsady w nagraniu → ratownicy nieznani (nie liczą się do braków). */
-export function evaluate(kind: string, ewid: { category: string | null; params: Record<string, any> } | undefined,
+export function evaluate(kind: string, ewid: { category: string | null; params: Record<string, any>; auto?: Record<string, any> } | undefined,
   dispatches: { status: string; unit_name?: string; unit_kind?: string; equipment?: Record<string, number>; staff?: number | null; groups?: string[] }[]): Wym {
-  const params = ewid?.params || {};
+  const params = { ...(ewid?.auto || {}), ...Object.fromEntries(Object.entries(ewid?.params || {}).filter(([, v]) => v != null && v !== "")) };
   const m = match(kind, ewid?.category, params);
   const out: Wym = { row: null, why: m.why, auto: m.auto, candidates: m.candidates, ok: null, circ: params.circ || [] };
   if (!m.row) return out;

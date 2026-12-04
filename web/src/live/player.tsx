@@ -2,16 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../context";
 import { ewidLocal, type Ewid } from "./psp";
 import { evaluate as wymLocal } from "./dispatchRules";
+import { casApply, casStats } from "./Casualties";
 import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type Board, type Call, type CallSummary, type Coverage,
   type Detail, type Dispatch, type EwidIn, type Incident, type LiveSource, type LogEntry, type Move, type NearUnit, type Proposal, type TacFeature,
-  type Tactical } from "./store";
+  type Tactical, type Casualty } from "./store";
 
 /** Ćwiczenie na żywo w demo (bez serwera): odtwarzacz nagranego przebiegu (`python -m pozoga.live_record`).
  *  Stan składany od nowa z nagranych zdarzeń do bieżącej chwili ćwiczenia + działania oglądającego. Zdarzenia zależne
  *  od decyzji (`requires`) startują dopiero po przyjęciu propozycji, `unless` — gdy jej nie przyjęto. Skutki przyjęcia
  *  (dysponowanie, etap, status, wpis) odtwarzacz składa z parametrów propozycji — decyzje naprawdę zmieniają przebieg. */
 
-type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid"; iid?: number; requires?: number;
+type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid" | "cas"; iid?: number; requires?: number;
   dt?: number; unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
   dispatch?: any; p?: any; c?: Call; snap?: Tactical; data?: any };
 /** Macierz dojazdów zastępów KSRG do komórek komendy (z nagrania) — pokrycie „teraz” liczone po decyzjach oglądającego. */
@@ -23,7 +24,7 @@ export type Recording = { id: string; title: string; description: string; area_i
   questions: { q: string; incident: number | null }[]; cover?: CoverRec[];
   settings?: { work_min: Record<string, number>; incident_kind: Record<string, string>; rotate_min: number; cover_min: number; cover_lost: number } };
 type Local = { s: number; type: "log" | "status" | "dispatch" | "stage" | "create" | "decide" | "call_status" | "call_done" | "call_unassign"
-    | "feat_add" | "feat_del" | "move_end" | "ewid";
+    | "feat_add" | "feat_del" | "move_end" | "ewid" | "cas";
   iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
   inc?: any; data?: any; cid?: number; feat?: TacFeature; fid?: number; mid?: number };
 
@@ -211,8 +212,16 @@ class Player {
         mz_types: category === "MZ" ? x.b.mz_types ?? cur.mz_types : [], af_type: category === "AF" ? x.b.af_type ?? cur.af_type : null,
         flags: x.b.flags ?? cur.flags, params });
     }
+    // poszkodowani: nagrana migawka kart (ostatnia ≤ teraz) + zmiany oglądającego
+    const cas = new Map<number, Casualty[]>();
+    for (const e of this.rec.events) if (e.type === "cas" && e.t <= s && e.iid != null) cas.set(e.iid, e.data.items);
+    for (const l of this.local) if (l.type === "cas" && l.s <= s && l.iid != null) cas.set(l.iid, l.data.items);
     for (const d of inc.values()) {
-      d.ewid = ewidLocal(d.kind, ew.get(d.id), d.dispatches);
+      const items = cas.get(d.id) || [];
+      d.cas = { items, stats: casStats(items) };
+      const extra = items.length ? { persons: items.length, fatalities: items.filter((x) => x.outcome === "smierc").length || undefined,
+        zrm: items.filter((x) => x.outcome === "zrm" || x.outcome === "odmowa").length || undefined } : {};
+      d.ewid = ewidLocal(d.kind, ew.get(d.id), d.dispatches, Object.fromEntries(Object.entries(extra).filter(([, v]) => v != null)));
       d.category = d.ewid.category; d.category_label = d.ewid.label;
       d.wym = wymLocal(d.kind, d.ewid, d.dispatches);
     }
@@ -490,6 +499,19 @@ class Player {
         const after = det(id);
         P.push({ type: "log", iid: id, kind: "uwaga",
           text: `Ewidencja: ${after.ewid?.label || ""}${after.ewid?.size ? ` → ${after.ewid.size.class} (${after.ewid.size.why})` : ""}` });
+        return det(id);
+      },
+      casualty: async (id, b, cid) => {
+        const d = det(id);
+        if (d.status === "zakończone") throw new Error("Zdarzenie jest zakończone");
+        if (Object.keys(b).some((k) => !["color", "person", "child", "age", "sex", "mdr", "mdr_ff", "evacuated", "outcome", "note", "start"].includes(k)))
+          throw new Error("Bez danych osobowych — tylko pola karty poszkodowanego");
+        const items = [...(d.cas?.items || [])];
+        let c;
+        if (cid) { const i = items.findIndex((x) => x.id === cid); if (i < 0) throw new Error("Nie ma takiej karty"); c = items[i] = casApply(items[i], b, cid, items[i].code); }
+        else { c = casApply(null, b, 900000 + items.length + 1, `P${items.length + 1}`); items.push(c); }
+        P.push({ type: "cas", iid: id, data: { items } });
+        P.push({ type: "log", iid: id, kind: "uwaga", text: `Poszkodowany ${c.code}${c.color ? `, ${c.color}` : ""}${c.outcome !== "na_miejscu" ? `, ${c.outcome === "smierc" ? "ofiara śmiertelna" : "przekazany ZRM"}` : ""}` });
         return det(id);
       },
       nearest: async (id, o = {}) => {

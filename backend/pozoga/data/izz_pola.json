@@ -1,0 +1,310 @@
+{
+ "zrodlo": "Zasady ewidencjonowania zdarzeń w SWD PSP (obowiązujące od 1.01.2024), część III — pkt 1–36 IzZ; wybór pól.",
+ "pola": [
+  {
+   "k": "p2_coords",
+   "pkt": "2",
+   "label": "Współrzędne geograficzne",
+   "type": "auto"
+  },
+  {
+   "k": "p4_rodzaj",
+   "pkt": "4",
+   "label": "Rodzaj zdarzenia",
+   "type": "auto"
+  },
+  {
+   "k": "p4_wielkosc",
+   "pkt": "4",
+   "label": "Wielkość zdarzenia (klasa)",
+   "type": "auto"
+  },
+  {
+   "k": "p5_miejsce",
+   "pkt": "5",
+   "label": "Miejsce zdarzenia",
+   "type": "text"
+  },
+  {
+   "k": "p8_kod",
+   "pkt": "8",
+   "label": "Kod obiektu",
+   "type": "auto"
+  },
+  {
+   "k": "p10_zauwazenie",
+   "pkt": "10",
+   "label": "Zauważenie",
+   "type": "time"
+  },
+  {
+   "k": "p10_zgloszono",
+   "pkt": "10",
+   "label": "Zgłoszono do podmiotu ratowniczego",
+   "type": "time"
+  },
+  {
+   "k": "p10_przybycie",
+   "pkt": "10",
+   "label": "Przybycie pierwszego podmiotu ratowniczego",
+   "type": "time"
+  },
+  {
+   "k": "p10_lokalizacja",
+   "pkt": "10",
+   "label": "Lokalizacja",
+   "type": "time"
+  },
+  {
+   "k": "p10_zakonczenie",
+   "pkt": "10",
+   "label": "Zakończenie działań ratowniczych",
+   "type": "time"
+  },
+  {
+   "k": "p10_dojazd_km",
+   "pkt": "10",
+   "label": "Dojazd pierwszego podmiotu (km)",
+   "type": "num"
+  },
+  {
+   "k": "p12_zauwazyl",
+   "pkt": "12",
+   "label": "Zauważenie zdarzenia przez",
+   "type": "select",
+   "opts": {
+    "instalacja": "instalację wykrywania",
+    "pracownicy": "pracowników lub mieszkańców",
+    "samoloty": "samoloty",
+    "nadzor": "nadzór w obiekcie",
+    "postronni": "osoby postronne"
+   }
+  },
+  {
+   "k": "p13_zgloszono",
+   "pkt": "13",
+   "label": "Zgłoszono zdarzenie",
+   "type": "select",
+   "opts": {
+    "tel": "telefonicznie",
+    "radio": "przez radio",
+    "monitoring": "monitoring",
+    "inny": "w inny sposób (także CPR)"
+   }
+  },
+  {
+   "k": "p14_jrg_poj",
+   "pkt": "14",
+   "label": "JRG — pojazdy",
+   "type": "num"
+  },
+  {
+   "k": "p14_jrg_os",
+   "pkt": "14",
+   "label": "JRG — osoby",
+   "type": "num"
+  },
+  {
+   "k": "p14_ospk_poj",
+   "pkt": "14",
+   "label": "OSP ksrg — pojazdy",
+   "type": "num"
+  },
+  {
+   "k": "p14_ospk_os",
+   "pkt": "14",
+   "label": "OSP ksrg — osoby",
+   "type": "num"
+  },
+  {
+   "k": "p14_ospi_poj",
+   "pkt": "14",
+   "label": "OSP inne — pojazdy",
+   "type": "num"
+  },
+  {
+   "k": "p14_ospi_os",
+   "pkt": "14",
+   "label": "OSP inne — osoby",
+   "type": "num"
+  },
+  {
+   "k": "p16_dzialania",
+   "pkt": "16",
+   "label": "Rodzaj prowadzonych działań ratowniczych",
+   "type": "multi",
+   "opts": "dzialania"
+  },
+  {
+   "k": "p17_sprzet",
+   "pkt": "17",
+   "label": "Działania prowadzono z użyciem sprzętu",
+   "type": "multi",
+   "opts": "sprzet"
+  },
+  {
+   "k": "p18_miejsce",
+   "pkt": "18",
+   "label": "Miejsce prowadzenia działań",
+   "type": "multi",
+   "opts": "miejsce"
+  },
+  {
+   "k": "p19_prady_wody",
+   "pkt": "19",
+   "label": "Podano prądów wody (jednocześnie)",
+   "type": "num"
+  },
+  {
+   "k": "p19_prady_piany",
+   "pkt": "19",
+   "label": "Podano prądów piany",
+   "type": "num"
+  },
+  {
+   "k": "p19_prady_proszku",
+   "pkt": "19",
+   "label": "Podano prądów proszku",
+   "type": "num"
+  },
+  {
+   "k": "p19_woda_m3",
+   "pkt": "19",
+   "label": "Zużyto wody (m³)",
+   "type": "num"
+  },
+  {
+   "k": "p19_hydranty",
+   "pkt": "19",
+   "label": "Korzystano z hydrantów zewnętrznych",
+   "type": "bool"
+  },
+  {
+   "k": "p19_zb_nat",
+   "pkt": "19",
+   "label": "Korzystano ze zbiorników naturalnych",
+   "type": "bool"
+  },
+  {
+   "k": "p19_zb_szt",
+   "pkt": "19",
+   "label": "Korzystano ze zbiorników sztucznych",
+   "type": "bool"
+  },
+  {
+   "k": "p20_un",
+   "pkt": "20",
+   "label": "Nr ONZ substancji",
+   "type": "text"
+  },
+  {
+   "k": "p21_wybuchy",
+   "pkt": "21",
+   "label": "Wybuchy",
+   "type": "bool"
+  },
+  {
+   "k": "p22",
+   "pkt": "22",
+   "label": "Medyczne działania ratownicze",
+   "type": "auto"
+  },
+  {
+   "k": "p23",
+   "pkt": "23",
+   "label": "Wypadki z ludźmi",
+   "type": "auto"
+  },
+  {
+   "k": "p24",
+   "pkt": "24",
+   "label": "Poszkodowani (P1, P2…)",
+   "type": "auto"
+  },
+  {
+   "k": "p25_m2",
+   "pkt": "25",
+   "label": "Wielkość zdarzenia (m²)",
+   "type": "num"
+  },
+  {
+   "k": "p25_ha",
+   "pkt": "25",
+   "label": "Wielkość zdarzenia (ha)",
+   "type": "num"
+  },
+  {
+   "k": "p26_dl",
+   "pkt": "26",
+   "label": "Wielkość obiektu — dł. (m)",
+   "type": "num"
+  },
+  {
+   "k": "p26_sz",
+   "pkt": "26",
+   "label": "szer. (m)",
+   "type": "num"
+  },
+  {
+   "k": "p26_wys",
+   "pkt": "26",
+   "label": "wys. (m)",
+   "type": "num"
+  },
+  {
+   "k": "p27_straty",
+   "pkt": "27",
+   "label": "Straty (tys. zł)",
+   "type": "num"
+  },
+  {
+   "k": "p28_uratowane",
+   "pkt": "28",
+   "label": "Uratowane mienie (tys. zł)",
+   "type": "num"
+  },
+  {
+   "k": "p29_przyczyna",
+   "pkt": "29",
+   "label": "Przypuszczalna przyczyna (kod)",
+   "type": "select",
+   "opts": "przyczyny"
+  },
+  {
+   "k": "p29_opis",
+   "pkt": "29",
+   "label": "Przyczyna — opis",
+   "type": "text"
+  },
+  {
+   "k": "p31_kdr",
+   "pkt": "31",
+   "label": "Kierował działaniami (stopień, nazwisko, funkcja)",
+   "type": "text"
+  },
+  {
+   "k": "p31_czas",
+   "pkt": "31",
+   "label": "Przejęcie kierowania",
+   "type": "time"
+  },
+  {
+   "k": "p32_koord",
+   "pkt": "32",
+   "label": "Koordynacja MDR (osoba lub nr ZRM)",
+   "type": "text"
+  },
+  {
+   "k": "p33_opis",
+   "pkt": "33",
+   "label": "Dane opisowe (przebieg działań)",
+   "type": "textarea"
+  },
+  {
+   "k": "p36_sporzadzil",
+   "pkt": "36",
+   "label": "Informację sporządził",
+   "type": "auto"
+  }
+ ]
+}

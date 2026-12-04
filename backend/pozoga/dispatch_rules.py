@@ -213,7 +213,8 @@ def _osp_violations(req: dict, units: list[dict]) -> list[str]:
 
 def evaluate(inc: dict, disp: list[dict], ewid: dict) -> dict:
     """Wymagania i braki dla zdarzenia (bez zapisu). `disp` — wiersze live.dispatches (z obsadą i grupami)."""
-    params = {**(ewid.get("params") or {})}
+    # parametry ręczne mają pierwszeństwo przed wyliczonymi z akcji (np. liczba poszkodowanych z kart)
+    params = {**(ewid.get("auto") or {}), **(ewid.get("params") or {})}
     m = match(inc["kind"], ewid.get("category"), params)
     out = {"row": None, "why": m["why"], "auto": m["auto"], "candidates": m["candidates"], "ok": None,
            "circ": params.get("circ") or []}

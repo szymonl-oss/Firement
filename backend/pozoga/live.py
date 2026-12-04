@@ -244,6 +244,11 @@ def detail(iid: int) -> dict:
     ewid = psp_block(inc, disp)
     out = {**inc, "log": log(iid), "dispatches": disp, "ewid": ewid}
     try:
+        rows = _casualties.list_(iid)
+        out["cas"] = {"items": rows, "stats": _casualties.stats(rows)}
+    except Exception as e:  # noqa: BLE001
+        log_.warning("poszkodowani #%s: %s", iid, e)
+    try:
         from . import dispatch_rules
         out["wym"] = dispatch_rules.evaluate(inc, disp, ewid)
     except Exception as e:  # noqa: BLE001 — wymagania to podpowiedź, nie mogą zablokować karty
@@ -477,3 +482,7 @@ def nearest_units(lat: float, lon: float, limit: int = 8, only_ready: bool = Tru
                              (lon, lat, *p, lon, lat, limit + len(busy) + 5))
         rows = [{**r, "estimated": True} for r in rows if r["id"] not in busy]
     return rows[:limit]
+
+
+from . import casualties as _casualties  # noqa: E402,F401 — poszkodowani zasilają ewidencję (PSP_AUTO)
+from . import ewidencja as _ewidencja  # noqa: E402,F401 — przypomnienie o IzZ przy zamknięciu

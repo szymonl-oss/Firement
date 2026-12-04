@@ -3,7 +3,8 @@ Zmiany rozchodzą się strumieniem zespołu (`/api/team/stream`). Zapis tylko pr
 from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
-from pydantic import BaseModel, Field
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import auth, forces_live, live, tactical
 from . import area as area_api
@@ -138,6 +139,104 @@ def requirements_propose(iid: int):
         raise HTTPException(409, "Wymagania spełnione — nic do dobrania" if w.get("ok") else
                             (w.get("why") if not w.get("row") else "Brak wolnych jednostek, które domknęłyby braki (albo propozycja już czeka)"))
     return p
+
+
+class CasualtyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")       # bez danych osobowych: nieznane pola (np. nazwisko) → 422
+    color: str | None = None
+    person: str | None = None
+    child: bool | None = None
+    age: int | None = None
+    sex: str | None = None
+    mdr: bool | None = None
+    mdr_ff: bool | None = None
+    evacuated: bool | None = None
+    outcome: str | None = None
+    note: str | None = Field(None, max_length=300)
+    start: dict | None = None          # odpowiedzi kreatora START → kolor
+
+
+def _cas_body(body: CasualtyIn) -> dict:
+    from .. import casualties
+    b = body.model_dump(exclude_unset=True)
+    st = b.pop("start", None)
+    if st:
+        b["color"] = casualties.start(**st)["color"]
+    return b
+
+
+@router.post("/incidents/{iid}/casualties")
+def casualty_add(iid: int, body: CasualtyIn):
+    """Poszkodowany (P1, P2… — bez danych osobowych): kolor START, MDR, ewakuacja, przekazanie ZRM."""
+    from .. import casualties
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        casualties.add(iid, u, _cas_body(body))
+    except (ValueError, LookupError, TypeError) as e:
+        _err(e if not isinstance(e, TypeError) else ValueError(str(e)))
+    return live.detail(iid)
+
+
+@router.post("/incidents/{iid}/casualties/{cid}")
+def casualty_update(iid: int, cid: int, body: CasualtyIn):
+    from .. import casualties
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        casualties.update(iid, cid, u, _cas_body(body))
+    except (ValueError, LookupError, TypeError) as e:
+        _err(e if not isinstance(e, TypeError) else ValueError(str(e)))
+    return live.detail(iid)
+
+
+@router.get("/incidents/{iid}/report")
+def report(iid: int):
+    """Informacja ze zdarzenia: pola wg Zasad ewidencjonowania SWD PSP, pochodzenie, walidacja, stan."""
+    from .. import ewidencja
+    _inc(iid)
+    return ewidencja.get(iid)
+
+
+class ReportIn(BaseModel):
+    fields: dict
+
+
+@router.post("/incidents/{iid}/report")
+def report_save(iid: int, body: ReportIn):
+    from .. import ewidencja
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        return ewidencja.save(iid, u, body.fields)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+@router.post("/incidents/{iid}/report/approve")
+def report_approve(iid: int):
+    from .. import ewidencja
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        return ewidencja.approve(iid, u)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+@router.get("/incidents/{iid}/report.csv")
+def report_csv(iid: int):
+    import csv
+    import io
+    from .. import ewidencja
+    _inc(iid)
+    r = ewidencja.get(iid)
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=["pkt", "pole", "wartosc", "pochodzenie"], delimiter=";")
+    w.writeheader()
+    w.writerows(ewidencja.export_rows(r))
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="izz-{iid}.csv"'})
 
 
 class StatusIn(BaseModel):
