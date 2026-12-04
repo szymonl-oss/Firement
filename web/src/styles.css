@@ -931,3 +931,8 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .map-note.map-banner .link { padding: 0; flex-shrink: 0; font-weight: 600; }
 .chip-ico { display: inline-flex; align-items: center; gap: 3px; } .ev-icon { display: inline-flex; color: var(--text-tertiary); }
 .map-note.map-banner span { white-space: normal; overflow: visible; }
+
+/* Analityka → Zima: trafność */
+.winter-card .lead-line { font-size: 15px; margin: 4px 0 8px; }
+.winter-card .seg { margin: 8px 0; }
+.winter-card tr.total td { border-top: 1px solid var(--border-strong, var(--border)); font-weight: 600; }

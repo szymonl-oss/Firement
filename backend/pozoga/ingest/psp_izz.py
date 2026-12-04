@@ -4,6 +4,14 @@ Nie przechowujemy surowych meldunków: plik jest pobierany równolegle kawałkam
 agregowany do liczby zdarzeń na **gminę TERYT (6 cyfr) × dobę × kategorię** i kasowany. Separator `;` lub `,` (zależnie od rocznika). Kategorie:
 * `wind` — MZ silne wiatry, `flood` — MZ przybory wód, `snow` — MZ opady śniegu, `rain` — MZ opady deszczu,
 * `forest_fire` — pożar lasu (dowolny z F_POZ_LAS_1..4), `fire` — wszystkie pożary (RODZAJ = P), `mz` — wszystkie MZ.
+* skutki zimowe (etap W; słownik ustalony z rozkładów OBIEKT_KOD / PRZYCZYNA_KOD dla każdej flagi, zob. README):
+  * `road` — MZ drogowe (F_MZ_RODZ_10; w 2025 r. 82% z obiektem 504 „Drogowe – samochody osobowe”, 80% z przyczyną
+    „niezachowanie zasad bezpieczeństwa ruchu”),
+  * `heating` — pożary z przyczyną 13–20 (wady i nieprawidłowa eksploatacja urządzeń ogrzewczych: elektrycznych, na paliwo
+    stałe — w tym pożary sadzy w przewodach kominowych — ciekłe i gazowe),
+  * `co` — MZ chemiczne (F_MZ_RODZ_5) w budynkach mieszkalnych (OBIEKT_KOD 2xx): w praktyce wyjazdy do czadu i ulatniającego
+    się gazu (przyczyny: instalacje gazowe, urządzenia ogrzewcze); kategorii „tlenek węgla” w meldunku nie ma,
+  * `ice` — MZ na wodzie (F_MZ_RODZ_13, obiekty 811/812: zbiorniki, cieki, akweny) w miesiącach XI–III.
 Data = DATA_ZAU (zauważenie). Fałszywe alarmy (RODZAJ AF) pomijamy.
 Wynik: `psp_daily (teryt6, date, kind, n)` + kopia `data/psp/izz_{rok}.parquet`.
 """
@@ -34,7 +42,12 @@ BASE = "https://api.dane.gov.pl/media/resources/"
 OUT = DATA_DIR / "psp"
 PARTS = 16
 MZ = {1: "wind", 2: "flood", 3: "snow", 4: "rain"}
-COLS = ["RODZAJ", "TERYT", "DATA_ZAU"] + [f"F_POZ_LAS_{i}" for i in range(1, 5)] + [f"F_MZ_RODZ_{i}" for i in MZ]
+MZ_ROAD, MZ_CHEM, MZ_WATER = 10, 5, 13
+HEATING_CAUSES = {str(c) for c in range(13, 21)}       # PRZYCZYNA_KOD pożarów: urządzenia ogrzewcze (13–20)
+WINTER_MONTHS = {"11", "12", "01", "02", "03"}
+KINDS = ["fire", "mz", "forest_fire", *MZ.values(), "road", "heating", "co", "ice"]
+COLS = (["RODZAJ", "TERYT", "DATA_ZAU", "OBIEKT_KOD_1", "PRZYCZYNA_KOD"] + [f"F_POZ_LAS_{i}" for i in range(1, 5)]
+        + [f"F_MZ_RODZ_{i}" for i in [*MZ, MZ_ROAD, MZ_CHEM, MZ_WATER]])
 
 DDL = """
 CREATE TABLE IF NOT EXISTS psp_daily (teryt6 text, date date, kind text, n int, PRIMARY KEY (teryt6, date, kind));
@@ -68,6 +81,20 @@ def download(year: int) -> Path:
     return dst
 
 
+def categorize(ch: pd.DataFrame) -> dict[str, pd.Series]:
+    """Maski skutków zimowych dla kawałka meldunków (kolumny jak w COLS, wartości tekstowe)."""
+    mz = ch.RODZAJ == "MZ"
+    obj = ch.OBIEKT_KOD_1.fillna("").str.strip()
+    cause = ch.PRZYCZYNA_KOD.fillna("").str.strip().str.replace(r"\.0$", "", regex=True)
+    month = ch.DATA_ZAU.str[5:7]
+    return {
+        "road": mz & ch[f"F_MZ_RODZ_{MZ_ROAD}"].eq("Y"),
+        "heating": (ch.RODZAJ == "P") & cause.isin(HEATING_CAUSES),
+        "co": mz & ch[f"F_MZ_RODZ_{MZ_CHEM}"].eq("Y") & obj.str.startswith("2"),
+        "ice": mz & ch[f"F_MZ_RODZ_{MZ_WATER}"].eq("Y") & month.isin(WINTER_MONTHS),
+    }
+
+
 def aggregate(path: Path) -> pd.DataFrame:
     out = []
     with open(path, "rb") as f:
@@ -82,6 +109,7 @@ def aggregate(path: Path) -> pd.DataFrame:
                  "forest_fire": (ch.RODZAJ == "P") & ch[[f"F_POZ_LAS_{i}" for i in range(1, 5)]].eq("Y").any(axis=1)}
         for i, k in MZ.items():
             kinds[k] = (ch.RODZAJ == "MZ") & ch[f"F_MZ_RODZ_{i}"].eq("Y")
+        kinds.update(categorize(ch))
         for k, m in kinds.items():
             g = ch[m].groupby(["teryt6", "date"]).size().rename("n").reset_index()
             out.append(g.assign(kind=k))
@@ -95,7 +123,7 @@ def run(years: list[int]) -> int:
     db.execute(DDL)
     for y in years:
         pq = OUT / f"izz_{y}.parquet"
-        if not pq.exists():
+        if not pq.exists() or not {"road", "heating", "co"} <= set(pd.read_parquet(pq, columns=["kind"]).kind.unique()):
             src = download(y)
             log.info("PSP %s: pobrano %.0f MB, agreguję", y, src.stat().st_size / 1e6)
             aggregate(src).to_parquet(pq)

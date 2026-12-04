@@ -206,3 +206,24 @@ export function shortUnit(name?: string | null): string {
 
 /** Nazwa osoby bez dopisku „(konto demo)” — konta demo oznacza już znacznik „Demo” w nagłówku. Działa też na zdaniach. */
 export const cleanName = (n?: string | null) => (n ?? "").replace(/\s*\(konto demo\)/g, "");
+
+/** Zima: mechanizmy zjawiska „cold” z powodów (jak engine.cold_mech): gołoledź, śnieg, mróz — w kolejności wystąpienia. */
+const MECH_KEYS: [string, string][] = [["marzn", "gołoledź"], ["gołoledź", "gołoledź"], ["oblodzen", "gołoledź"], ["śnieg", "śnieg"],
+  ["zawiej", "śnieg"], ["zamie", "śnieg"], ["tmin", "mróz"], ["mróz", "mróz"], ["mroź", "mróz"]];
+export function coldMechs(reasons?: string[] | null): string[] {
+  const out: string[] = [];
+  for (const r of reasons || []) {
+    const t = r.toLowerCase();
+    const m = MECH_KEYS.find(([k]) => t.includes(k))?.[1];
+    if (m && !out.includes(m)) out.push(m);
+  }
+  return out;
+}
+/** Nazwa zjawiska do nagłówka: zima z mechanizmem („Gołoledź”, „Śnieg i mróz”), pozostałe bez zmian. */
+export function hazardLabel(h: { hazard: string; name: string; reasons?: string[] }): string {
+  if (h.hazard !== "cold") return h.name;
+  const m = coldMechs(h.reasons);
+  if (!m.length) return h.name;
+  const s = m.length > 1 ? `${m.slice(0, -1).join(", ")} i ${m[m.length - 1]}` : m[0];
+  return s[0].toUpperCase() + s.slice(1);
+}

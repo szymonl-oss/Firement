@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { get, post, send, STATIC, fmt, hexToRgb, RISK_COLORS, csrfHeaders } from "./api";
 import { useAuth } from "./auth";
-import { AreaBackLink, LevelChip, ProbBar } from "./ui";
+import { AreaBackLink, LevelChip, ProbBar, coldMechs } from "./ui";
 
 /** Panele Delty (komórka, jednostka, siły, rejestr, dziennik decyzji, ocena odtworzenia, nowcast) — używane przez mapę sytuacyjną. */
 
@@ -51,6 +51,7 @@ export function CellView({ h3, scenario, onClose, onUnit, onInfra }: { h3: strin
               <div className="eyebrow">{day}</div>
               {hs.map((h: any) => (
                 <div key={h.hazard} className="small"><LevelChip level={h.level} hazard={h.hazard} />
+                  {h.hazard === "cold" && coldMechs(h.reasons).length > 0 && <b> {coldMechs(h.reasons).join(", ")}:</b>}
                   {h.prob != null && <> <ProbBar p={h.prob} /></>} {h.reasons.join("; ")}</div>
               ))}
             </div>

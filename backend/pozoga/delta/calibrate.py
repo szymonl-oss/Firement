@@ -15,7 +15,8 @@ skutkami. Tu „zdarzeniem” jest dzień, w którym straż pożarna faktycznie 
   a potem przenosimy go na skalę prognozy modelu dopasowaniem kwantyli (prognoza w węźle ≠ pomiar punktowy: ten sam
   percentyl rozkładu prognoz z archiwum przebiegów, IX 2024 – II 2025, w węzłach najbliższych stacjom).
 
-Upał i mróz nie mają kategorii skutków w meldunkach PSP — ich progi zostają eksperckie. Pożary: osobno, rzetelność
+Upał nie ma kategorii skutków w meldunkach PSP — jego progi zostają eksperckie. Mróz i gołoledź: delta/winter_eval.py
+(nadwyżka pożarów od ogrzewania + czadu oraz zdarzeń drogowych ponad normę miesiąca). Pożary: osobno, rzetelność
 klas ryzyka modelu wobec interwencji „pożar lasu” (powiat × doba).
 Wynik: `delta_calibration`, `delta_fire_reliability`, plik `delta/thresholds.json` (silnik czyta progi poziomów 2–3,
 gdy `apply` = true; poziomy 1 i 4 zostają, z zachowaniem monotoniczności).
@@ -52,8 +53,12 @@ MIN_EVENTS = 15
 
 
 # indeksy kolumn w plikach s_t (od pola 52 przesunięte o 1 względem s_t_format.txt — sprawdzone na danych)
-SYNOP_COLS = {0: "nsp", 2: "y", 3: "m", 4: "d", 5: "h", 27: "porw", 28: "s_porw", 48: "p6", 49: "s_p6",
-              73: "pork", 74: "s_pork", 97: "hss", 98: "s_hss"}
+SYNOP_COLS = {0: "nsp", 2: "y", 3: "m", 4: "d", 5: "h", 27: "porw", 28: "s_porw", 29: "temp", 48: "p6", 49: "s_p6",
+              52: "ww", 65: "sgrn", 73: "pork", 74: "s_pork", 87: "tmin12", 95: "pksn", 96: "s_pksn", 97: "hss", 98: "s_hss"}
+# zjawiska zimowe w depeszy: pogoda bieżąca (ww, tabela WMO 4677) i stan gruntu (E/E', tabela 0901/0975)
+WW_FREEZING = {24, 56, 57, 66, 67, 79}      # mżawka/deszcz marznący, ziarna lodowe
+WW_BLOWING = {36, 37, 38, 39}               # zamieć / zawieja śnieżna
+SGRN_GLAZE = {5, 10}                        # gołoledź na gruncie / grunt pokryty lodem
 
 
 def synop_daily(years=range(2021, 2026)) -> pd.DataFrame:
@@ -75,11 +80,12 @@ def synop_daily(years=range(2021, 2026)) -> pd.DataFrame:
                         continue
                     frames.append(df)
     raw = pd.concat(frames, ignore_index=True)
-    for c in ("porw", "pork", "p6", "hss"):
+    for c in ("porw", "pork", "p6", "hss", "temp", "tmin12", "pksn", "ww", "sgrn"):
         raw[c] = pd.to_numeric(raw[c], errors="coerce")
     raw.loc[raw.s_p6 == "9", "p6"] = 0.0          # 9 = brak zjawiska
     raw.loc[raw.s_p6 == "8", "p6"] = np.nan       # 8 = brak pomiaru
     raw.loc[raw.s_hss == "9", "hss"] = 0.0
+    raw.loc[raw.s_pksn == "9", "pksn"] = 0.0
     raw.loc[raw.s_porw == "8", "porw"] = np.nan
     raw.loc[raw.s_pork == "8", "pork"] = np.nan
     ts = pd.to_datetime(raw.y + "-" + raw.m + "-" + raw.d + " " + raw.h + ":00", utc=True, errors="coerce")
@@ -90,7 +96,18 @@ def synop_daily(years=range(2021, 2026)) -> pd.DataFrame:
     pr = raw[raw.ts.dt.hour.isin([0, 6, 12, 18])].assign(pday=lambda x: (x.ts - pd.Timedelta(hours=1)).dt.date)
     precip = pr.groupby(["wmo", "pday"])["p6"].agg(lambda s: s.sum(min_count=3)).rename_axis(["wmo", "date"])
     snow = raw.groupby(["wmo", "date"])["hss"].max()
-    out = pd.DataFrame({"gust_max": gust, "precip": precip, "snow": snow}).reset_index()
+    # zima: Tmin doby (min. z Tmin 12 h i z terminów), pokrywa śnieżna o 06 UTC (997 → 0, 998 nieciągła → 0,5 cm),
+    # flagi gołoledzi (opad marznący albo lód na gruncie) i zamieci (w dowolnym terminie doby)
+    g = raw.groupby(["wmo", "date"])
+    tmin = pd.concat([g.tmin12.min(), g.temp.min()], axis=1).min(axis=1)
+    tmin[(tmin < -45) | (tmin > 40)] = np.nan
+    pk = raw[raw.ts.dt.hour == 6].set_index(["wmo", "date"]).pksn.replace({997: 0.0, 998: 0.5, 999: np.nan})
+    pk = pk[~pk.index.duplicated()]
+    golo = (raw.ww.isin(WW_FREEZING) | raw.sgrn.isin(SGRN_GLAZE)).groupby([raw.wmo, raw.date]).any()
+    blow = raw.ww.isin(WW_BLOWING).groupby([raw.wmo, raw.date]).any()
+    out = pd.DataFrame({"gust_max": gust, "precip": precip, "snow": snow, "tmin": tmin, "snow_depth": pk,
+                        "glaze": golo, "blowing": blow}).reset_index()
+    out[["glaze", "blowing"]] = out[["glaze", "blowing"]].fillna(False).astype(bool)
     out.loc[out.snow > 150, "snow"] = np.nan
     out.loc[out.gust_max > 160, "gust_max"] = np.nan    # błędy depesz (rekordy nizinne ~140 km/h)
     return out
@@ -170,17 +187,23 @@ def run(apply: bool | None = None) -> pd.DataFrame:
                          "pod_best": bs["pod"] if ok else None, "far_best": bs["far"] if ok else None,
                          "pod_current": cur["pod"], "far_current": cur["far"],
                          "impact": f"{label} ≥ {rate:g}/100 tys. mieszk./dobę", "period": period})
+    # zima (etap W): mróz i gołoledź na skutkach z meldunków KSRG — delta/winter_eval.py
+    from . import winter_eval
+    win = winter_eval.calibrate(syn_all, reg)
+    rows += win["rows"]
     out = pd.DataFrame(rows)
     db.execute("DELETE FROM delta_calibration")
     db.upsert_df(out, "delta_calibration", key=["hazard", "variable", "level"])
     log.info("Kalibracja (%s):\n%s", period, out[["variable", "level", "current", "station_best", "proposed", "events",
                                                    "csi_current", "csi_best", "pod_best", "far_best"]].round(3).to_string())
     fire_reliability()
-    write_thresholds(out, apply)
+    res = write_thresholds(out, apply, cold={"tmin": win["tmin"], "freezing": win["freezing"]})
+    snow_new = res["levels"]["snow"] if res.get("apply") else engine.SNOW
+    winter_eval.run_eval(win, snow_new, list(engine.SNOW))
     return out
 
 
-def write_thresholds(out: pd.DataFrame, apply: bool | None) -> dict:
+def write_thresholds(out: pd.DataFrame, apply: bool | None, cold: dict | None = None) -> dict:
     """Progi poziomów 2–3 z kalibracji (gdy CSI wyraźnie lepsze), monotoniczne z poziomami 1 i 4."""
     prev = json.loads(PATH.read_text()) if PATH.exists() else {}
     res = {"apply": prev.get("apply", False) if apply is None else apply, "source": "delta/calibrate.py", "levels": {}}
@@ -194,6 +217,8 @@ def write_thresholds(out: pd.DataFrame, apply: bool | None) -> dict:
         t[3] = max(t[3], t[2] + (base[3] - base[2]) * 0.5)
         t[0] = min(t[0], t[1] - (base[1] - base[0]) * 0.5)
         res["levels"][var] = [round(v, 1) for v in t]
+    if cold is not None or "cold" in prev:
+        res["cold"] = cold if cold is not None else prev["cold"]   # zima: Tmin 1–4 i reguła opadów marznących
     PATH.write_text(json.dumps(res, ensure_ascii=False, indent=1))
     return res
 

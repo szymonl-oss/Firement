@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { get, fmt, RISK_COLORS, RISK_NAMES } from "./api";
 import { useApp } from "./context";
-import { EnsembleCard, GfmCard, ImpactCard, RainObsCard } from "./ImpactQuality";
+import { EnsembleCard, GfmCard, ImpactCard, RainObsCard, WinterCard } from "./ImpactQuality";
 
 const HZ: Record<string, string> = { wind: "wichury i burze", flood: "opad / podtopienia", cold: "śnieg", heat: "upał", wildfire: "pożary" };
 const VAR: Record<string, [string, string]> = { gust_max: ["poryw", "km/h"], precip: ["opad dobowy", "mm"], snow: ["świeży śnieg", "cm"] };
@@ -19,7 +19,7 @@ export default function DeltaQuality() {
     get("/api/delta/issues").then(setIssues).catch(() => setIssues([]));
   }, []);
   if (!q) return null;
-  const cal = q.calibration || [];
+  const cal = (q.calibration || []).filter((r: any) => VAR[r.variable]);   // zima (tmin, marznące): karta „Zima: trafność”
   const maxRate = Math.max(...(q.fire || []).map((r: any) => r.rate), 0.001);
   return (
     <div className="cards">
@@ -55,11 +55,12 @@ export default function DeltaQuality() {
             })}</tbody>
           </table>
         )}
-        <p className="muted small">Upał i mróz nie mają kategorii skutków w meldunkach PSP — ich progi zostają eksperckie.
+        <p className="muted small">Mróz, gołoledź i śnieg: osobna karta „Zima: trafność” (skutki z meldunków KSRG). Upał nie ma kategorii skutków — jego progi zostają eksperckie.
           Poziom „bardzo wysokie” zostaje ekspercki (za mało zdarzeń). Niższy próg = więcej sygnałów: wykrywalność rośnie kosztem
           fałszywych alarmów (FAR ~0,6–0,75 — regionalne skutki a pomiar w jednym punkcie).</p>
       </div>
 
+      <WinterCard q={q} />
       <ImpactCard q={q} />
       <EnsembleCard q={q} />
       <RainObsCard q={q} />

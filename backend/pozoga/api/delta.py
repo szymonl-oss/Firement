@@ -92,8 +92,18 @@ def quality():
     skill = db.query_rows("SELECT * FROM delta_skill_monthly ORDER BY month DESC, hazard, lead, level")
     return {"calibration": cal, "fire": fire, "skill": skill, "calibrated": engine.CALIBRATED,
             "impact": _impact_summary(), "ensemble": _ensemble_info(), "gfm": _gfm_validation(), "rain_obs": _rain_obs_info(),
+            "winter": _winter_eval(),
             "thresholds": {"gust_max": engine.GUST, "precip": engine.PRECIP, "snow": engine.SNOW},
             "expert": {"gust_max": engine.GUST_DEFAULT, "precip": engine.PRECIP_DEFAULT, "snow": engine.SNOW_DEFAULT}}
+
+
+def _winter_eval() -> dict | None:
+    """Zima na skutkach (delta/winter_eval.py → winter_eval.json): ocena reguł przed/po, zdarzenia, progi w użyciu."""
+    from ..delta import winter_eval
+    w = winter_eval.load()
+    if not w or not w.get("eval"):
+        return None
+    return {**w, "tmin": engine.TMIN, "tmin_expert": engine.TMIN_DEFAULT, "freezing": engine.FREEZING_RULE}
 
 
 def _impact_summary() -> dict:
@@ -408,7 +418,11 @@ def _warnings(d0: date, scenario: str = "") -> dict:
             continue
         here = [w for w in ws if a in (w["areas"] or [])]
         hz = [engine.warning_hazard(w["event"]) for w in here]
-        lv = max(engine.warning_level(w["source"], w["level"], w["event"]) for w in here)
+        # poziom obszaru tylko ze zdarzeń przypisanych do zjawiska (mgła, przymrozki: na liście, bez koloru na mapie)
+        lvs = [engine.warning_level(w["source"], w["level"], w["event"]) for w, h in zip(here, hz) if h]
+        if not lvs:
+            continue
+        lv = max(lvs)
         feats.append({"type": "Feature", "geometry": json.loads(by[a]["g"]),
                       "properties": {"id": a, "name": by[a]["name"], "level": lv, "hazards": sorted({h for h in hz if h}),
                                      "events": sorted({w["event"] for w in here})}})

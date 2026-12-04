@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { get, STATIC, fmt, RISK_NAMES, people } from "./api";
 import { useApp, modeInfo } from "./context";
-import { AreaBreadcrumb, AreaPicker, LevelChip, LevelDot, LEVEL_NAMES, cleanName } from "./ui";
+import { AreaBreadcrumb, AreaPicker, LevelChip, LevelDot, LEVEL_NAMES, cleanName, hazardLabel } from "./ui";
 import { Diamond, Down, HzIcon, Plus, Print, Star, Up } from "./icons";
 import { RecCard } from "./RecCard";
 import Meldunek from "./Meldunek";
@@ -259,7 +259,7 @@ function Situation({ d }: { d: any }) {
   const hot = hz.filter((h: any) => h.level >= 2);
   const calm = hz.filter((h: any) => h.level < 2);
   const top = hot[0];
-  const head = top ? `${top.name}: ${LEVEL_NAMES[top.level]} ${top.when === "dziś" ? "od dziś" : `od ${top.when}`}` : "Bez istotnych zagrożeń w najbliższych 3 dobach";
+  const head = top ? `${hazardLabel(top)}: ${LEVEL_NAMES[top.level]} ${top.when === "dziś" ? "od dziś" : `od ${top.when}`}` : "Bez istotnych zagrożeń w najbliższych 3 dobach";
   return (
     <section className="status-card situation">
       <h1><LevelDot level={top ? top.level : 1} />{head}</h1>
@@ -271,7 +271,7 @@ function Situation({ d }: { d: any }) {
           {hot.map((h: any) => (
             <button key={h.hazard} className={`hz-tile tint-${h.level}`} onClick={() => go("mapa", { params: { hz: h.hazard } })}
               title={h.reasons?.join("; ") || ""}>
-              <span className="hz-name"><HzIcon hazard={h.hazard} /> {h.name}</span>
+              <span className="hz-name"><HzIcon hazard={h.hazard} /> {hazardLabel(h)}</span>
               <LevelChip level={h.level} label={`${LEVEL_NAMES[h.level]}, od ${h.when}`} />
               {h.reasons?.[0] && <span className="small hz-why">{sentence(h.reasons[0])}</span>}
               {(h.level >= 3 ? h.people_3plus : h.people_2plus) > 0 && <span className="small muted">{people(h.level >= 3 ? h.people_3plus : h.people_2plus).replace("~", "ok. ")}</span>}

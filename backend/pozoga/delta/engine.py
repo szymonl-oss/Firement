@@ -50,27 +50,60 @@ WARN_KEYS = [("wiatr", "wind"), ("burz", "wind"), ("trąb", "wind"), ("upał", "
 # progi z prognozy pogody (poziomy 1..4)
 GUST_DEFAULT = [55, 70, 90, 110]  # km/h — progi eksperckie (punkt wyjścia kalibracji)
 TMAX = [30, 33, 35, 37]           # °C
-TMIN = [-10, -15, -20, -25]       # °C (≤)
+TMIN_DEFAULT = [-10, -15, -20, -25]  # °C (≤) — eksperckie; skalibrowane w thresholds.json („cold”)
 SNOW_DEFAULT = [5, 10, 20, 30]    # cm/dobę
 PRECIP_DEFAULT = [20, 30, 50, 80]  # mm/dobę (podtopienia lokalne)
 
 
+def _thresholds_json() -> dict:
+    import pathlib
+    try:
+        js = json.loads(pathlib.Path(__file__).with_name("thresholds.json").read_text())
+        return js if js.get("apply") else {}
+    except (OSError, ValueError):
+        return {}
+
+
 def _calibrated() -> tuple[list[float], list[float], list[float], bool]:
     """Progi skalibrowane na interwencjach PSP (delta/calibrate.py → thresholds.json, gdy apply = true)."""
-    import pathlib
-    p = pathlib.Path(__file__).with_name("thresholds.json")
     try:
-        js = json.loads(p.read_text())
-        if js.get("apply"):
-            lv = js["levels"]
-            return lv["gust_max"], lv["precip"], lv["snow"], True
-    except (OSError, ValueError, KeyError):
-        pass
-    return GUST_DEFAULT, PRECIP_DEFAULT, SNOW_DEFAULT, False
+        lv = _thresholds_json()["levels"]
+        return lv["gust_max"], lv["precip"], lv["snow"], True
+    except KeyError:
+        return GUST_DEFAULT, PRECIP_DEFAULT, SNOW_DEFAULT, False
+
+
+def _cold() -> tuple[list[float], dict]:
+    """Zima (etap W): progi Tmin i reguła opadów marznących skalibrowane na skutkach (calibrate.py, sekcja „cold”)."""
+    c = _thresholds_json().get("cold", {})
+    fr = {**FREEZING_DEFAULT, **c.get("freezing", {})}
+    return c.get("tmin", TMIN_DEFAULT), fr
 
 
 GUST, PRECIP, SNOW, CALIBRATED = _calibrated()
 FREEZING = {56, 57, 66, 67}       # mżawka/deszcz marznący
+# opady marznące z kodu pogody: poziom bazowy i podwyższony przy opadzie ≥ precip_hi mm/dobę (domyślnie jak dotąd: 2)
+FREEZING_DEFAULT = {"level": 2, "precip_hi": None, "level_hi": 2}
+TMIN, FREEZING_RULE = _cold()
+# mechanizmy zjawiska „cold” — z treści powodu (prognoza, ostrzeżenie); kolejność ma znaczenie
+COLD_MECH = {"golo": "gołoledź", "snieg": "śnieg", "mroz": "mróz"}
+_MECH_KEYS = [("marzn", "golo"), ("gołoledź", "golo"), ("oblodzen", "golo"), ("śnieg", "snieg"), ("zawiej", "snieg"),
+              ("zamie", "snieg"), ("tmin", "mroz"), ("mróz", "mroz"), ("mroź", "mroz")]
+
+
+def cold_mech(text: str) -> str | None:
+    t = (text or "").lower()
+    return next((m for k, m in _MECH_KEYS if k in t), None)
+
+
+def freezing_level(precip: float | None) -> int:
+    r = FREEZING_RULE
+    if r.get("precip_hi") is not None and precip is not None and precip == precip and precip >= r["precip_hi"]:
+        return int(r["level_hi"])
+    return int(r["level"])
+
+
+ICE_TMIN, ICE_DAYS = -5.0, 3      # ≥ 3 doby z Tmin ≤ −5 °C → lód na zbiornikach (cienki, nienośny): ratownictwo lodowe
 REACH_MIN = 30                    # zasięg dla bilansu sprzętu
 RESERVE_MIN = 90                  # zasięg odwodów (przesunięcia prewencyjne)
 ISOK_RING = 3                     # pierścienie r6 wokół wodowskazu przeszukiwane po strefy ISOK (~20 km)
@@ -85,10 +118,21 @@ def _lvl(x: float | None, th: list[float], reverse: bool = False) -> int:
 
 def warning_hazard(event: str) -> str | None:
     e = event.lower()
+    if "przymroz" in e or "mgł" in e:     # przymrozki (rolnictwo) i mgła — bez zjawiska w silniku, tylko na liście
+        return None
     for k, hz in WARN_KEYS:
         if k in e:
             return hz
     return None
+
+
+def confirm_warning(hz: str, lvl: int, mech: str | None, fc_level: int, label: str) -> tuple[int, str]:
+    """Zimowe ostrzeżenie 1. stopnia (poziom Delty 2) → „umiarkowane” tylko, gdy prognoza w komórce pokazuje ten sam
+    mechanizm na poziomie ≥ 1 (szansa ≥ 10% albo wartość ponad próg „niskie”); inaczej „niskie” z adnotacją.
+    Stopnie 2–3 i pozostałe zjawiska bez zmian."""
+    if hz == "cold" and lvl == 2 and mech and fc_level < 1:
+        return 1, label + " — bez potwierdzenia w prognozie"
+    return lvl, label
 
 
 def warning_level(source: str, level: int, event: str) -> int:
@@ -237,6 +281,8 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
     days = [d0 + timedelta(days=k) for k in range(HORIZON)]
     rec: dict[tuple[str, int, str], tuple[int, list[str]]] = {}
     prob: dict[tuple[str, int, str], float] = {}      # P(≥ umiarkowane) z prognozy zespołowej / modelu skutków
+    cold_fc: dict[tuple[str, int, str], int] = {}     # (h3, dzień, mechanizm) → poziom zimowy z prognozy (potwierdzenia)
+    frost_days: dict[str, int] = {}                   # h3 → liczba dób z Tmin ≤ ICE_TMIN w horyzoncie (lód na zbiornikach)
 
     def add(h, k, hz, lvl, why, p=None):
         if lvl <= 0:
@@ -293,10 +339,17 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
             add(r.h3, r.k, "heat", t, why, pt)
             c, why, pc = level_of("tmin", r.tmin, TMIN, ep, "Tmin {x:.0f} °C", "Tmin ≤ {t:.0f} °C", reverse=True)
             add(r.h3, r.k, "cold", c, why, pc)
+            cold_fc[(r.h3, r.k, "mroz")] = max(c, cold_fc.get((r.h3, r.k, "mroz"), 0))
+            if r.tmin is not None and r.tmin == r.tmin and r.tmin <= ICE_TMIN:
+                frost_days[r.h3] = frost_days.get(r.h3, 0) + 1
             s, why, ps = level_of("snow", r.snow, SNOW, ep, "opad śniegu {x:.0f} cm", "śnieg ≥ {t:.0f} cm")
             add(r.h3, r.k, "cold", s, why, ps)
+            cold_fc[(r.h3, r.k, "snieg")] = max(s, cold_fc.get((r.h3, r.k, "snieg"), 0))
             if r.wcode in FREEZING:
-                add(r.h3, r.k, "cold", 2, "opady marznące (gołoledź)")
+                fl = freezing_level(r.precip)
+                cold_fc[(r.h3, r.k, "golo")] = max(fl, cold_fc.get((r.h3, r.k, "golo"), 0))
+                add(r.h3, r.k, "cold", fl, "opady marznące (gołoledź)" + (
+                    f", opad {r.precip:.0f} mm" if fl > FREEZING_RULE["level"] else ""))
             p, why, pp = level_of("precip", r.precip, PRECIP, ep, "opad {x:.0f} mm/dobę", "opad ≥ {t:.0f} mm/dobę")
             if p and r.zone_km2 >= ZONE_MIN_KM2:
                 add(r.h3, r.k, "flood", p, why + " w komórce ze strefą zalewową ISOK", pp)
@@ -411,13 +464,14 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
         src = "ostrzeżenie syntetyczne" if str(r.id).startswith("x:") else "ostrzeżenie IMGW"
         ev = r.event.removeprefix(sc.TAG)
         lab = f"{src}: {ev}" + (f" (st. {r.level})" if r.level and r.level > 0 else "")
+        mech = cold_mech(r.event) if hz == "cold" and lvl == 2 else None
         for a in r.areas or []:
             hs_cells = by_pow.get(a) or by_woj.get(a) or []
             if (hz == "flood" or "susza" in r.event.lower()) and a.startswith("woj:"):
                 hs_cells = [c for c in hs_cells if c in near_river]  # wezbrania: doliny rzek
             for c in hs_cells:
                 for k in ks:
-                    add(c, k, hz, lvl, lab)
+                    add(c, k, hz, *confirm_warning(hz, lvl, mech, cold_fc.get((c, k, mech), 0) if mech else 0, lab))
 
     # zalew obserwowany z satelity (GFM / Sentinel-1) — stan rzeczywisty: dziś i jutro. Radar daje też fałszywe sygnały
     # (mokry śnieg, zamarznięta lub świeżo zaorana gleba), więc pełny poziom tylko z potwierdzeniem hydrologicznym:
@@ -447,6 +501,7 @@ def hazard_grid(d0: date | None = None, scenario: "sc.Scenario | None" = None) -
                       columns=["h3", "day", "hazard", "level", "reasons", "prob"])
     hz.attrs["impact"] = pd.DataFrame(imp_rows)
     hz.attrs["observed"] = (oday, obs_conf)
+    hz.attrs["ice_cells"] = {h for h, n in frost_days.items() if n >= ICE_DAYS}
     if hz.empty:
         hz["score"] = []
         return cells, hz
@@ -476,6 +531,40 @@ ACTIONS = {
     "cold": ["Gotowość SLRt do zdarzeń drogowych (gołoledź); agregaty prądotwórcze na awarie zasilania",
              "Wsparcie służb gminnych w pomocy osobom narażonym na wychłodzenie"],
 }
+# zima: działania i bilans sprzętu według dominującego mechanizmu (gołoledź / śnieg / mróz)
+COLD_ACTIONS = {
+    "golo": ["Gotowość SLRt i zestawów do zdarzeń drogowych; wzmocniona obsada stanowiska kierowania w godzinach szczytu",
+             "Uzgodnij z zarządcami dróg (GDDKiA, ZDW, ZDP) posypywanie odcinków o dużym ruchu, podjazdów i mostów",
+             "Komunikat dla kierowców i pieszych o gołoledzi (gminy, media lokalne, RCB)"],
+    "snieg": ["Z nadzorem budowlanym i właścicielami: kontrola obciążenia dachów hal i obiektów wielkopowierzchniowych",
+              "Piły i zestawy do usuwania drzew łamanych pod śniegiem; uzgodnienie z OSD awarii linii nN/SN",
+              "Odśnieżenie dojazdów do remiz, szpitali i DPS; łańcuchy i pojazdy terenowe w gotowości"],
+    "mroz": ["Z gminą i OPS: noclegownie, ogrzewalnie, patrole do osób w pustostanach i altanach",
+             "Komunikat o czadzie i pożarach sadzy: przeglądy przewodów kominowych, czujniki tlenku węgla",
+             "Agregaty i nagrzewnice na awarie ogrzewania w obiektach wrażliwych (DPS, szpitale)"],
+}
+COLD_REQUIRE = {"golo": {"SLRt": 1}, "snieg": {"PIL": 2, "AGR": 1}, "mroz": {"AGR": 1}}
+
+
+def dominant_mech(reasons) -> str | None:
+    """Najczęstszy mechanizm zimowy w powodach (remis: gołoledź > śnieg > mróz)."""
+    n: dict[str, int] = {}
+    for x in reasons:
+        m = cold_mech(x)
+        if m:
+            n[m] = n.get(m, 0) + 1
+    return max(COLD_MECH, key=lambda m: (n.get(m, 0), -list(COLD_MECH).index(m))) if n else None
+
+
+def _fast_roads_km(cells_h3: list[str]) -> float:
+    try:
+        r = db.query_rows("""SELECT coalesce(sum(c.km), 0) km FROM infra_line_cell c JOIN infra i USING (id)
+                             WHERE c.h3 = ANY(%s) AND i.kind IN ('autostrada', 'droga_ekspresowa')""", (cells_h3,))
+        return float(r[0]["km"])
+    except Exception:  # noqa: BLE001 — brak tabel infra
+        return 0.0
+
+
 # minimalny bilans sprzętu w zasięgu 30 min dla obszaru z poziomem 3+ (2: połowa, w górę)
 REQUIRE = {"wildfire": {"GCBA": 2, "GBA": 4}, "flood": {"PNP": 2, "SRw": 1}, "wind": {"PIL": 4, "SLRt": 1, "AGR": 1},
            "heat": {"GBA": 3}, "cold": {"SLRt": 1, "AGR": 1}}
@@ -564,21 +653,37 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
                               "p2": round(float(pk.p2), 2) if pk.ens else None, "p3": round(float(pk.p3), 2) if pk.ens else None,
                               "day": int(pk.day), "ens": bool(pk.ens)}
             evidence["spodziewane_interwencje"] = int(round(float(pk.n)))
+        # zima: mechanizm dominujący w najwyższym poziomie → tytuł, działania, sprzęt
+        mech = dominant_mech(x for rs in worst.reasons for x in rs) if hazard == "cold" else None
+        what = COLD_MECH[mech] if mech else HAZARDS[hazard].lower()
+        actions = list(COLD_ACTIONS[mech]) if mech else ACTIONS[hazard]
+        if mech:
+            base["mech"], base["mech_name"] = mech, COLD_MECH[mech]
+            if mech == "golo":
+                km = _fast_roads_km(cells_hz)
+                if km >= 1:
+                    evidence["km_autostrad_i_ekspresowych"] = round(km)
+                    actions.append(f"W strefie ~{km:.0f} km autostrad i dróg ekspresowych: uzgodnij z GDDKiA / koncesjonariuszem "
+                                   "gotowość pługopiaskarek i miejsca postoju dla zatrzymanych pojazdów")
+        ice_here = hazard == "cold" and bool(hz.attrs.get("ice_cells", set()) & set(cells_hz))
+        if ice_here:
+            actions = actions + ["Ratownictwo lodowe: ≥ 3 doby z Tmin ≤ −5 °C — lód na zbiornikach cienki i nienośny; "
+                                 "sanie lodowe i kombinezony w gotowości, komunikat dla szkół i gmin"]
         # poziom dominuje; ekspozycja (budynki) i zasięg strefy różnicują w obrębie poziomu
         prio = mx * 10 + min(5.9, 1.2 * math.log10(1 + expo)) + min(3.9, 0.45 * math.sqrt(len(cells_hz)))
 
         # 1. gotowość
         if mx >= 3 or (mx == 2 and expo >= (1000 if hazard == "flood" else 3000)):
             out.append({**base, "kind": "gotowość", "priority": round(prio, 1),
-                        "title": f"Podnieś gotowość: {HAZARDS[hazard].lower()} — {LEVELS[mx]} ({_when(first)})",
-                        "actions": ACTIONS[hazard], "reasons": reasons, "evidence": evidence, "units": []})
+                        "title": f"Podnieś gotowość: {what} — {LEVELS[mx]} ({_when(first)})",
+                        "actions": actions, "reasons": reasons, "evidence": evidence, "units": []})
 
         # 2. bilans sprzętu i propozycja przesunięcia
         # wymagania rosną z wielkością strefy: +100% na każde 8 komórek ≥ wysokie (maks. ×3)
         mult = min(3, 1 + n3 // 8)
         if base.get("impact"):          # model skutków: +1 zestaw na każde ~20 spodziewanych interwencji
             mult = min(3, max(mult, 1 + int(base["impact"]["n"] // 20)))
-        req = {t: (n * mult if mx >= 3 else max(1, n // 2)) for t, n in REQUIRE[hazard].items()}
+        req = {t: (n * mult if mx >= 3 else max(1, n // 2)) for t, n in (COLD_REQUIRE[mech] if mech else REQUIRE[hazard]).items()}
         eq = _equipment_reach(cells_hz[:60])
         near = eq[eq.minutes <= REACH_MIN]
         have = near.groupby("type")["count"].sum().to_dict() if not near.empty else {}
@@ -593,7 +698,7 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
             cand_all.append(cand.assign(deficit=did, home_kp=cand.home.map(ex.kppsp_id)))
             title_eq = ", ".join(f"{t} ×{n}" for t, n in missing.items())
             equip_recs[did] = {**base, "kind": "sprzęt", "priority": round(prio - 2 + len(missing), 1),
-                               "title": f"Brak w zasięgu {REACH_MIN} min: {title_eq} — {HAZARDS[hazard].lower()}",
+                               "title": f"Brak w zasięgu {REACH_MIN} min: {title_eq} — {what}",
                                "reasons": reasons + [f"gotowe w {REACH_MIN} min: " + (", ".join(f"{t} {have.get(t, 0)}" for t in req) or "brak")],
                                "evidence": {**evidence, "wymagane": req, "dostępne_30_min": {t: int(have.get(t, 0)) for t in req}}}
 
@@ -622,10 +727,11 @@ def recommend(cells: pd.DataFrame, hz: pd.DataFrame, d0: date, scenario: str = "
         if hazard == "flood" and fa:   # przy zalanych drogach — dojazd z korektą
             gap = gap.assign(t_psp=[fa[c][0] if c in fa else t for c, t in zip(gap.h3, gap.t_psp)])
         gap = gap[((gap.t_psp.isna()) | (gap.t_psp > 20)) & ((gap.t_osp.isna()) | (gap.t_osp > 15))]
-        if len(gap) and mx >= 2:
+        # zima przy poziomie umiarkowanym: długi dojazd nie wymaga decyzji (mróz, gołoledź są rozległe) — tylko ≥ wysokie
+        if len(gap) and mx >= (3 if hazard == "cold" else 2):
             gb = int(gap[bcol].sum())
             out.append({**base, "kind": "luka pokrycia", "priority": round(prio - 3 + min(2, len(gap) / 5), 1),
-                        "title": f"Luka pokrycia ({HAZARDS[hazard].lower()}): {len(gap)} kom. poza 20 min PSP i 15 min OSP",
+                        "title": f"Luka pokrycia ({what}): {len(gap)} kom. poza 20 min PSP i 15 min OSP",
                         "actions": [f"Prewencyjne przesunięcie zastępu bliżej strefy: {place(gap.sort_values(bcol).h3.iloc[-1])}",
                                     "Zadysponowanie OSP KSRG z gotowością w remizie (skrócenie czasu wyjazdu)"],
                         "reasons": reasons + [f"mediana dojazdu PSP {gap.t_psp.median():.0f} min" if gap.t_psp.notna().any()
@@ -694,10 +800,10 @@ def merge_regional(recs: list[dict], names: dict) -> list[dict]:
     for r in recs:
         lv = max(2, r["level"])
         if lv in MERGE_MIN and r["kind"] in ("gotowość", "luka pokrycia"):
-            groups.setdefault((r["woj_id"], r["hazard"], r["kind"], lv), []).append(r)
+            groups.setdefault((r["woj_id"], r["hazard"], r["kind"], lv, r.get("mech")), []).append(r)
         else:
             keep.append(r)
-    for (woj, hazard, kind, lv), g in groups.items():
+    for (woj, hazard, kind, lv, mech), g in groups.items():
         if len(g) < MERGE_MIN[lv]:
             keep += g
             continue
@@ -717,7 +823,7 @@ def merge_regional(recs: list[dict], names: dict) -> list[dict]:
                      # szerszy zasięg = wyżej w rankingu (różnicuje województwa o tym samym poziomie)
                      "priority": round(top["priority"] + 1 + min(3.0, math.log10(len(g)) * 2)
                                        + min(1.0, math.log10(1 + sum(_bld(r) for r in g)) / 6), 1),
-                     "title": f"{what}: {HAZARDS[hazard].lower()} — {LEVELS[top['level']]} w {len(g)} powiatach ({_when(min(r['day'] for r in g))})",
+                     "title": f"{what}: {COLD_MECH[mech] if mech else HAZARDS[hazard].lower()} — {LEVELS[top['level']]} w {len(g)} powiatach ({_when(min(r['day'] for r in g))})",
                      "actions": top["actions"] + ([f"Komendy: {', '.join(areas[:8])}" + (" …" if len(areas) > 8 else "")]),
                      "evidence": ev, "cells": sorted({c for r in g for c in r["cells"]})[:400],
                      "people": sum(r.get("people") or 0 for r in g),

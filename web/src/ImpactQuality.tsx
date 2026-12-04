@@ -176,3 +176,66 @@ export function RainObsCard({ q }: { q: any }) {
     </div>
   );
 }
+
+/** Zima na skutkach: trzy mechanizmy (gołoledź, mróz, śnieg), reguła dawna i nowa, szerokość „umiarkowanego” w spokojne dni. */
+const MECH_NAME: Record<string, string> = { golo: "gołoledź", mroz: "mróz", snieg: "śnieg", cold: "zima łącznie" };
+const pct = (x: any) => x == null ? "—" : `${Math.round(+x * 100)}%`;
+const c2 = (x: any) => x == null ? "—" : (+x).toFixed(2).replace(".", ",");
+export function WinterCard({ q }: { q: any }) {
+  const w = q.winter;
+  const [src, setSrc] = React.useState<"pomiary" | "prognoza">("pomiary");
+  if (!w?.eval?.length) return null;
+  const rows = w.eval.filter((r: any) => r.source === src && r.level === 2);
+  const get_ = (mech: string, rule: string) => rows.find((r: any) => r.mech === mech && r.rule === rule);
+  const all = (rule: string, s: string) => w.eval.find((r: any) => r.source === s && r.mech === "cold" && r.level === 2 && r.rule === rule);
+  const hasFc = w.eval.some((r: any) => r.source === "prognoza");
+  const o = all("dawna", src), n = all("nowa", src);
+  const fr = w.freezing || {};
+  return (
+    <div className="card wide winter-card">
+      <h3>Zima: trafność</h3>
+      {o && n && <p className="lead-line">W dni bez nadwyżki skutków poziom „umiarkowane” obejmował dawniej <b>{pct(o.pofd)}</b>{" "}
+        województw, teraz <b>{pct(n.pofd)}</b>; trafność łączna (CSI) {c2(o.csi)} → <b>{c2(n.csi)}</b>.</p>}
+      <p className="muted small">
+        Skutek zimowy = dzień, w którym straż w województwie miała wyraźnie więcej pracy niż zwykle w tym miesiącu
+        (nadwyżka ponad medianę województwa i miesiąca, meldunki KSRG XI–III 2021–2025): gołoledź — zdarzenia drogowe, mróz — pożary od
+        ogrzewania i sadzy oraz wyjazdy do czadu, śnieg — miejscowe zagrożenia „opady śniegu”.
+      </p>
+      {hasFc && (
+        <div className="seg small" role="group" aria-label="Źródło pogody">
+          <button className={src === "pomiary" ? "on" : ""} aria-pressed={src === "pomiary"} onClick={() => setSrc("pomiary")}>pomiary IMGW, 5 zim</button>
+          <button className={src === "prognoza" ? "on" : ""} aria-pressed={src === "prognoza"} onClick={() => setSrc("prognoza")}>prognoza na jutro, zima 2024/25</button>
+        </div>
+      )}
+      <table className="table small">
+        <thead><tr><th>mechanizm</th><th>dni ze skutkami</th>
+          <th title="Critical Success Index: trafienia / (trafienia + chybienia + fałszywe alarmy), poziom ≥ umiarkowane">CSI dawna → nowa</th>
+          <th title="wykrywalność (POD) i odsetek fałszywych alarmów (FAR), reguła nowa">POD · FAR</th>
+          <th title="udział województwo-dni z poziomem ≥ umiarkowane wśród dni bez nadwyżki skutków">„umiarkowane” w spokojne dni</th></tr></thead>
+        <tbody>{["golo", "mroz", "snieg", "cold"].map((m) => {
+          const a = get_(m, "dawna"), b = get_(m, "nowa");
+          if (!a || !b) return null;
+          return (
+            <tr key={m} className={m === "cold" ? "total" : ""}>
+              <td>{MECH_NAME[m]}</td><td>{fmt(b.events)}</td>
+              <td>{c2(a.csi)} → <b>{c2(b.csi)}</b></td><td>{c2(b.pod)} · {c2(b.far)}</td>
+              <td>{pct(a.pofd)} → <b>{pct(b.pofd)}</b></td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <p className="small">
+        Progi w użyciu: Tmin ≤ {w.tmin.slice(0, 3).map((t: number) => `${fmt(t)}`).join(" / ")} °C (niskie / umiarkowane / wysokie; dawniej
+        {" "}{w.tmin_expert.slice(0, 3).join(" / ")} °C). Opady marznące z prognozy: {fr.precip_hi != null
+          ? <>samo „marznące” → niskie, z opadem ≥ {fmt(fr.precip_hi)} mm → umiarkowane</> : <>umiarkowane (jak dotąd)</>}.
+        {" "}Ostrzeżenie zimowe IMGW 1. stopnia daje „umiarkowane” tylko tam, gdzie prognoza pokazuje to samo zjawisko; gdzie indziej — „niskie”
+        z adnotacją „bez potwierdzenia w prognozie”.
+      </p>
+      <p className="muted small">
+        Zastrzeżenia: ostrzeżeń IMGW nie da się ocenić wstecz (brak ich archiwum), więc regułę potwierdzenia sprawdzamy tylko na
+        prognozach. Gołoledź w pomiarach to opad marznący lub lód na gruncie w depeszy synoptycznej — zjawisko lokalne, a skutki liczone
+        dla całego województwa (pogoda: średnia lub udział stacji w województwie). Archiwum prognoz obejmuje jedną, łagodną zimę.
+      </p>
+    </div>
+  );
+}
