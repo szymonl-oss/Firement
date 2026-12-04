@@ -13,3 +13,8 @@ web/public/data/.DS_Store
 /web/node_modules
 web/public/data/demo-source.json
 web/.demo-data-*/
+# artefakty `uv build` / pip
+backend/build/
+backend/*.egg-info/
+# nagranie ćwiczenia na żywo — generuje potok demo-daily (export_static live), trafia do paczki demo
+web/public/data/live/
