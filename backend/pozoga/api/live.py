@@ -105,6 +105,26 @@ def add_log(iid: int, body: LogIn, bg: BackgroundTasks):
     return live.detail(iid)
 
 
+class EwidIn(BaseModel):
+    category: str | None = None
+    subtype: str | None = Field(None, max_length=4)
+    mz_types: list[str] | None = None
+    af_type: str | None = None
+    flags: list[str] | None = None
+    params: dict | None = None
+
+
+@router.post("/incidents/{iid}/ewid")
+def ewid(iid: int, body: EwidIn):
+    """Ewidencja PSP: rodzaj P/MZ/AF, podrodzaj, rodzaje MZ, flagi, parametry wielkości (powierzchnia, prądy, ofiary…)."""
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        return live.set_psp(iid, u, body.category, body.subtype, body.mz_types, body.af_type, body.flags, body.params)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
 class StatusIn(BaseModel):
     status: str
     note: str | None = Field(None, max_length=500)

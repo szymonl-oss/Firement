@@ -4,6 +4,7 @@ import { Close } from "../icons";
 import { STATUS, STAGES, PRIORITY, useLive, useIncident, ago, hm, type Detail, type NearUnit } from "./store";
 import { ProposalList, ReportDraft } from "./ai";
 import { TacticalSection } from "./Tactical";
+import { EwidSection, SizeChip } from "./Ewid";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -41,6 +42,7 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       <div className="inc-meta small">
         <span className={`chip inc-st st-${d.status.replace(" ", "-")}`}>{d.status}</span>
         <span className="chip">{PRIORITY[d.priority]}</span>
+        <SizeChip e={d.ewid} />
         <span className="muted">zgłoszone {hm(d.created_at)} ({ago(d.created_at)}){d.address ? ` · ${d.address}` : ""}</span>
       </div>
       {canWrite && !closed && (
@@ -56,6 +58,7 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
         <ReportDraft id={id} />
       </div>
       {extra?.(d)}
+      <EwidSection d={d} act={act} busy={busy} closed={closed} />
 
       <h3>Zastępy ({d.dispatches.filter((x) => x.status !== "zakończony").length} w akcji)</h3>
       {!d.dispatches.length && <p className="small muted">Nikt nie jest zadysponowany.</p>}

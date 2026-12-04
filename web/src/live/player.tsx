@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useApp } from "../context";
+import { ewidLocal, type Ewid } from "./psp";
 import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type Board, type Call, type CallSummary, type Coverage,
-  type Detail, type Dispatch, type Incident, type LiveSource, type LogEntry, type Move, type NearUnit, type Proposal, type TacFeature,
+  type Detail, type Dispatch, type EwidIn, type Incident, type LiveSource, type LogEntry, type Move, type NearUnit, type Proposal, type TacFeature,
   type Tactical } from "./store";
 
 /** Ćwiczenie na żywo w demo (bez serwera): odtwarzacz nagranego przebiegu (`python -m pozoga.live_record`).
@@ -9,9 +10,9 @@ import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type B
  *  od decyzji (`requires`) startują dopiero po przyjęciu propozycji, `unless` — gdy jej nie przyjęto. Skutki przyjęcia
  *  (dysponowanie, etap, status, wpis) odtwarzacz składa z parametrów propozycji — decyzje naprawdę zmieniają przebieg. */
 
-type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical"; iid?: number; requires?: number;
+type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid"; iid?: number; requires?: number;
   dt?: number; unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
-  dispatch?: any; p?: any; c?: Call; snap?: Tactical };
+  dispatch?: any; p?: any; c?: Call; snap?: Tactical; data?: any };
 /** Macierz dojazdów zastępów KSRG do komórek komendy (z nagrania) — pokrycie „teraz” liczone po decyzjach oglądającego. */
 type CoverRec = { kppsp_id: string; name: string; cells: { h3: string; pop: number }[];
   units: { id: string; name: string; kind: string; kppsp_id: string | null; lat: number; lon: number; ready: boolean }[];
@@ -21,7 +22,7 @@ export type Recording = { id: string; title: string; description: string; area_i
   questions: { q: string; incident: number | null }[]; cover?: CoverRec[];
   settings?: { work_min: Record<string, number>; incident_kind: Record<string, string>; rotate_min: number; cover_min: number; cover_lost: number } };
 type Local = { s: number; type: "log" | "status" | "dispatch" | "stage" | "create" | "decide" | "call_status" | "call_done" | "call_unassign"
-    | "feat_add" | "feat_del" | "move_end";
+    | "feat_add" | "feat_del" | "move_end" | "ewid";
   iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
   inc?: any; data?: any; cid?: number; feat?: TacFeature; fid?: number; mid?: number };
 
@@ -193,6 +194,25 @@ class Player {
         : p.kind === "etap" && (() => { const x = d.dispatches.find((y) => y.unit_id === p.params.unit_id); return !x || STAGES.indexOf(x.status) >= STAGES.indexOf(p.params.stage); })() ? "etap już zmieniony"
         : p.kind === "status_zdarzenia" && d.status === p.params.status ? "status już ustawiony" : null;
       if (why) { p.status = "wygasła"; p.decision_note = why; }
+    }
+    // ewidencja PSP: nagrane zmiany + zmiany oglądającego, potem rodzaj i wielkość jak na serwerze
+    const ew = new Map<number, Partial<Ewid>>();
+    const ewItems = [...this.rec.events.filter((e) => e.type === "ewid" && e.t <= s).map((e) => ({ s: e.t, iid: e.iid!, b: e.data as EwidIn })),
+      ...this.local.filter((l) => l.type === "ewid" && l.s <= s).map((l) => ({ s: l.s, iid: l.iid!, b: l.data as EwidIn }))].sort((a, b) => a.s - b.s);
+    for (const x of ewItems) {
+      const d = inc.get(x.iid);
+      if (!d) continue;
+      const cur = ewidLocal(d.kind, ew.get(x.iid), []);
+      const params = { ...cur.params };
+      for (const [k, v] of Object.entries(x.b.params || {})) { if (v == null || v === "") delete params[k]; else params[k] = v; }
+      const category = x.b.category ?? cur.category;
+      ew.set(x.iid, { category, subtype: x.b.subtype !== undefined ? x.b.subtype : category === cur.category ? cur.subtype : null,
+        mz_types: category === "MZ" ? x.b.mz_types ?? cur.mz_types : [], af_type: category === "AF" ? x.b.af_type ?? cur.af_type : null,
+        flags: x.b.flags ?? cur.flags, params });
+    }
+    for (const d of inc.values()) {
+      d.ewid = ewidLocal(d.kind, ew.get(d.id), d.dispatches);
+      d.category = d.ewid.category; d.category_label = d.ewid.label;
     }
     return { inc, near, props, busy, calls, routes, moves, tac, cov };
   }
@@ -458,6 +478,16 @@ class Player {
         const x = d.dispatches.find((y) => y.unit_id === unitId);
         if (!x) throw new Error("Jednostka nie jest zadysponowana");
         P.push({ type: "stage", iid: id, unit: { unit_id: unitId, unit_name: x.unit_name }, stage });
+        return det(id);
+      },
+      ewid: async (id, b) => {
+        const d = det(id);
+        if ((b.category ?? d.ewid?.category) === "AF" && !(b.af_type ?? d.ewid?.af_type)) throw new Error("Alarm fałszywy wymaga podtypu");
+        if (Object.values(b.params || {}).some((v) => typeof v === "number" && v < 0)) throw new Error("Wartość ujemna");
+        P.push({ type: "ewid", iid: id, data: b });
+        const after = det(id);
+        P.push({ type: "log", iid: id, kind: "uwaga",
+          text: `Ewidencja: ${after.ewid?.label || ""}${after.ewid?.size ? ` → ${after.ewid.size.class} (${after.ewid.size.why})` : ""}` });
         return det(id);
       },
       nearest: async (id, o = {}) => {

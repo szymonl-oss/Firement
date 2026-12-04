@@ -138,3 +138,32 @@ def test_validation(ldb):
     assert a.post("/api/live/incidents", json={"kind": "inne", "lat": 50.06, "lon": 19.94}).status_code == 403  # Kraków
     assert a.post("/api/live/incidents", json={"kind": "inne", "lat": 60.0, "lon": 18.0}).status_code == 400
     assert a.get("/api/live/incidents/999").status_code == 404
+
+
+def test_ewidencja_psp(ldb):
+    a = _client("dyz")
+    inc = _new(a, kind="mz_drogowe")
+    iid = inc["id"]
+    assert inc["category"] == "MZ" and inc["ewid"]["mz_types"] == ["k"] and inc["ewid"]["size"] is None
+    # zastępy jednocześnie liczone z dysponowania → MZ/L
+    a.post(f"/api/live/incidents/{iid}/dispatch", json={"unit_id": "psp-1"})
+    d = a.post(f"/api/live/incidents/{iid}/dispatch", json={"unit_id": "osp-2"}).json()
+    assert d["ewid"]["auto"]["zastepy"] == 2 and d["ewid"]["size"]["class"] == "MZ/L"
+    # ręczne parametry: 4 osoby zabrane przez ZRM → MZ/Ś; dodatkowy rodzaj „medyczne”
+    r = a.post(f"/api/live/incidents/{iid}/ewid", json={"mz_types": ["k", "j"], "params": {"zrm": 4}})
+    assert r.status_code == 200, r.text
+    e = r.json()["ewid"]
+    assert e["size"]["class"] == "MZ/Ś" and "ZRM" in e["size"]["why"] and e["label"].endswith("w transporcie drogowym, medyczne")
+    assert r.json()["log"][-1]["text"].startswith("Ewidencja:") and "MZ/Ś" in r.json()["log"][-1]["text"]
+    # AF wymaga podtypu; zmiana na AF czyści rodzaje MZ
+    assert a.post(f"/api/live/incidents/{iid}/ewid", json={"category": "AF"}).status_code == 400
+    af = a.post(f"/api/live/incidents/{iid}/ewid", json={"category": "AF", "af_type": "dobra_wiara"}).json()
+    assert af["ewid"]["mz_types"] == [] and af["ewid"]["size"] is None and af["category_label"] == "AF · w dobrej wierze"
+    assert a.post(f"/api/live/incidents/{iid}/ewid", json={"params": {"zrm": -1}}).status_code == 400
+    assert a.post(f"/api/live/incidents/{iid}/ewid", json={"params": {"x": 1}}).status_code == 400
+    # pożar: powierzchnia → P/Ś
+    f = _new(a, kind="pozar_budynku")
+    p = a.post(f"/api/live/incidents/{f['id']}/ewid", json={"params": {"area_m2": 120, "object_code": "208"}}).json()
+    assert p["ewid"]["size"]["class"] == "P/Ś" and p["ewid"]["params"]["object_code"] == "208"
+    assert _client("krk").post(f"/api/live/incidents/{iid}/ewid", json={"params": {"zrm": 1}}).status_code == 403
+    assert "incident_psp" in {r["action"] for r in db.query_rows("SELECT action FROM audit_log")}

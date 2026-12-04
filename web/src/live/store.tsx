@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { STATIC, get, post, csrfHeaders } from "../api";
 import { useAuth } from "../auth";
 import { useTeamEvents } from "../team";
+import type { Ewid } from "./psp";
 
 /** Dziennik akcji na żywo po stronie przeglądarki: lista zdarzeń, szczegóły, zapis (zgłoszenie, meldunek, dysponowanie).
  *  Źródło danych jest wymienne: API (instancja z kontami — zmiany przychodzą strumieniem zespołu) albo odtwarzacz
@@ -9,7 +10,9 @@ import { useTeamEvents } from "../team";
 
 export const KINDS: Record<string, string> = { pozar_budynku: "pożar budynku", pozar_lasu: "pożar lasu / traw",
   mz_drogowe: "zdarzenie drogowe", podtopienie: "podtopienie / powódź", wichura: "wichura / drzewa",
-  chemiczne: "zagrożenie chemiczne", inne: "inne" };
+  chemiczne: "zagrożenie chemiczne", co_gaz: "tlenek węgla / ulatnianie gazu", budowlane: "katastrofa budowlana",
+  woda_lod: "ratownictwo wodne / lodowe", poszukiwania: "poszukiwanie osób zaginionych", medyczne: "zdarzenie medyczne (IZRM)",
+  cbrne: "CBRNE / przesyłka / ładunek", inne: "inne" };
 export const STATUS = ["zgłoszone", "w toku", "opanowane", "zakończone"];
 export const STAGES = ["zadysponowany", "w drodze", "na miejscu", "powrót", "zakończony"];
 export const PRIORITY: Record<number, string> = { 1: "pilne", 2: "zwykłe", 3: "niskie" };
@@ -19,13 +22,16 @@ export const STATUS_RGB: Record<string, [number, number, number]> = { "zgłoszon
 export type Incident = { id: number; kind: string; kind_label: string; title: string; lat: number; lon: number; h3?: string;
   address?: string | null; area_id: string | null; kppsp_id?: string | null; woj_id?: string | null; priority: number;
   priority_label: string; status: string; mode: string; created_at: string; updated_at: string; closed_at?: string | null;
-  units_active?: number; last_log_at?: string | null; created_by_name?: string | null };
+  units_active?: number; last_log_at?: string | null; created_by_name?: string | null; category?: string | null;
+  category_label?: string };
 export type LogEntry = { id: number; at: string; author_kind: string; author_name: string; kind: string; kind_label: string;
   text: string; data?: any };
 export type Dispatch = { id: number; unit_id: string; unit_name: string; unit_kind: string; status: string; minutes: number | null;
   dispatched_at: string; enroute_at?: string | null; onscene_at?: string | null; returning_at?: string | null; done_at?: string | null;
   equipment?: Record<string, number>; note?: string | null };
-export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[] };
+export type Detail = Incident & { log: LogEntry[]; dispatches: Dispatch[]; ewid?: Ewid };
+export type EwidIn = { category?: string; subtype?: string | null; mz_types?: string[]; af_type?: string | null; flags?: string[];
+  params?: Record<string, any> };
 export type NearUnit = { id: string; name: string; kind: string; status: string; minutes: number | null; lat: number; lon: number;
   equipment: Record<string, number>; estimated?: boolean };
 export type NewIncident = { kind: string; lat: number; lon: number; title?: string; address?: string; note?: string;
@@ -170,6 +176,8 @@ export interface LiveSource {
   dispatch(id: number, unitId: string, note?: string): Promise<Detail>;
   stage(id: number, unitId: string, stage: string): Promise<Detail>;
   nearest(id: number, o?: { equipment?: string; limit?: number }): Promise<NearUnit[]>;
+  /** ewidencja PSP: rodzaj P/MZ/AF, podrodzaj, rodzaje MZ, flagi, parametry wielkości */
+  ewid?(id: number, b: EwidIn): Promise<Detail>;
   /** kolejka zgłoszeń masowych (brak = źródło jej nie obsługuje) */
   calls?: CallsSource;
   /** mapa taktyczna zdarzenia */
@@ -198,6 +206,7 @@ export const apiSource: LiveSource = {
   dispatch: (id, unit_id, note) => post(`/api/live/incidents/${id}/dispatch`, { unit_id, note }),
   stage: (id, unitId, stage) => post(`/api/live/incidents/${id}/units/${encodeURIComponent(unitId)}`, { stage }),
   nearest: (id, o = {}) => get(`/api/live/incidents/${id}/nearest?limit=${o.limit ?? 8}${o.equipment ? `&equipment=${o.equipment}` : ""}`),
+  ewid: (id, b) => post(`/api/live/incidents/${id}/ewid`, b),
   ai: apiAi,
   calls: apiCalls,
   tactical: apiTactical,

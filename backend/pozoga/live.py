@@ -16,12 +16,14 @@ from datetime import datetime, timezone
 
 import h3
 
-from . import auth, db, team
+from . import auth, db, psp_dict, team
 from .config import H3_GRID
 
 KINDS = {"pozar_budynku": "pożar budynku", "pozar_lasu": "pożar lasu / traw", "mz_drogowe": "zdarzenie drogowe",
          "podtopienie": "podtopienie / powódź", "wichura": "wichura / drzewa", "chemiczne": "zagrożenie chemiczne",
-         "inne": "inne"}
+         "co_gaz": "tlenek węgla / ulatnianie gazu", "budowlane": "katastrofa budowlana", "woda_lod": "ratownictwo wodne / lodowe",
+         "poszukiwania": "poszukiwanie osób zaginionych", "medyczne": "zdarzenie medyczne (IZRM)",
+         "cbrne": "CBRNE / przesyłka / ładunek", "inne": "inne"}
 STATUS = ("zgłoszone", "w toku", "opanowane", "zakończone")
 OPEN = ("zgłoszone", "w toku", "opanowane")
 PRIORITY = {1: "pilne", 2: "zwykłe", 3: "niskie"}
@@ -48,6 +50,13 @@ CREATE TABLE IF NOT EXISTS op_dispatch (id bigserial PRIMARY KEY, incident_id bi
   unit_id text NOT NULL, status text NOT NULL DEFAULT 'zadysponowany', minutes real, by_user int, note text,
   dispatched_at timestamptz NOT NULL DEFAULT now(), enroute_at timestamptz, onscene_at timestamptz,
   returning_at timestamptz, done_at timestamptz, UNIQUE (incident_id, unit_id));
+-- ewidencja PSP (Zasady ewidencjonowania SWD PSP 2024): rodzaj P/MZ/AF, podrodzaj, rodzaje MZ, flagi, parametry wielkości
+ALTER TABLE op_incident ADD COLUMN IF NOT EXISTS category text;
+ALTER TABLE op_incident ADD COLUMN IF NOT EXISTS subtype text;
+ALTER TABLE op_incident ADD COLUMN IF NOT EXISTS mz_types text[];
+ALTER TABLE op_incident ADD COLUMN IF NOT EXISTS af_type text;
+ALTER TABLE op_incident ADD COLUMN IF NOT EXISTS flags text[];
+ALTER TABLE op_incident ADD COLUMN IF NOT EXISTS psp jsonb;
 """
 _DONE = False
 
@@ -86,7 +95,105 @@ def locate(lat: float, lon: float) -> dict:
 # ------------------------------------------------------------------ odczyt
 def _row(r: dict) -> dict:
     return {**{k: _iso(v) for k, v in r.items()}, "kind_label": KINDS.get(r["kind"], r["kind"]),
-            "priority_label": PRIORITY.get(r["priority"], str(r["priority"]))}
+            "priority_label": PRIORITY.get(r["priority"], str(r["priority"])),
+            "category_label": psp_dict.label(r.get("category"), r.get("subtype"), r.get("mz_types"), r.get("af_type"))}
+
+
+# ------------------------------------------------------------------ ewidencja PSP: rodzaj, wielkość
+PSP_PARAMS = {"area_m2": float, "volume_m3": float, "area_ha": float, "streams": int, "forest_type": str,
+              "fatalities": int, "zrm": int, "zastepy": int, "sgr": int, "battalion": bool, "limited": bool,
+              "object_code": str, "floors": int, "persons": int}
+PSP_AUTO: list = []      # dodatkowe wartości wyliczane z akcji: fn(iid, dispatches) -> dict (np. poszkodowani → ofiary, ZRM)
+
+
+def concurrent_units(disp: list[dict]) -> int:
+    """Największa liczba zastępów jednocześnie w działaniach (od przybycia — albo zadysponowania — do powrotu)."""
+    ev = []
+    for d in disp:
+        a = d.get("onscene_at") or d.get("dispatched_at")
+        b = d.get("returning_at") or d.get("done_at")
+        if a:
+            ev.append((str(a), 1))
+            if b:
+                ev.append((str(b), -1))
+    n = top = 0
+    for _, x in sorted(ev, key=lambda e: (e[0], e[1])):
+        n += x
+        top = max(top, n)
+    return top
+
+
+def psp_block(inc: dict, disp: list[dict]) -> dict:
+    """Ewidencja zdarzenia: rodzaj, podrodzaj, rodzaje MZ, flagi, parametry (ręczne + wyliczone) i wielkość."""
+    manual = dict(inc.get("psp") or {})
+    auto = {"zastepy": concurrent_units(disp)} if disp else {}
+    for f in PSP_AUTO:
+        try:
+            auto.update({k: v for k, v in (f(inc["id"], disp) or {}).items() if v is not None})
+        except Exception:  # noqa: BLE001 — dodatek nie może zablokować karty
+            pass
+    params = {**auto, **{k: v for k, v in manual.items() if v not in (None, "")}}
+    dflt = psp_dict.defaults(inc["kind"]) if not inc.get("category") else {}
+    cat = inc.get("category") or dflt.get("category")
+    sub = inc.get("subtype") if inc.get("category") else dflt.get("subtype")
+    mz = (inc.get("mz_types") or []) if inc.get("category") else dflt.get("mz_types", [])
+    size = psp_dict.size_class(cat, params)
+    return {"category": cat, "subtype": sub, "mz_types": mz, "af_type": inc.get("af_type"),
+            "flags": (inc.get("flags") or []) if inc.get("category") else dflt.get("flags", []), "params": manual, "auto": auto,
+            "size": size, "label": psp_dict.label(cat, sub, mz, inc.get("af_type"))}
+
+
+def set_psp(iid: int, user: dict | None, category: str | None = None, subtype: str | None = None,
+            mz_types: list[str] | None = None, af_type: str | None = None, flags: list[str] | None = None,
+            params: dict | None = None) -> dict:
+    """Zmiana ewidencji: rodzaj/podrodzaj/rodzaje MZ/flagi/parametry wielkości. Pola pominięte (None) bez zmian;
+    zmiana rodzaju z AF czyści podtyp AF, a na P/AF czyści rodzaje MZ."""
+    ensure()
+    inc = get(iid)
+    if not inc.get("category"):                       # zdarzenie sprzed ewidencji: domyślne z rodzaju
+        d0 = psp_dict.defaults(inc["kind"])
+        inc = {**inc, "category": d0["category"], "subtype": d0["subtype"], "mz_types": d0["mz_types"], "flags": d0["flags"]}
+    cat = category or inc["category"]
+    sub = subtype if subtype is not None else (inc.get("subtype") if cat == inc.get("category") else None)
+    mz = mz_types if mz_types is not None else (inc.get("mz_types") or [])
+    if cat != "MZ":
+        mz = []
+    af = af_type if af_type is not None else (inc.get("af_type") if cat == "AF" else None)
+    if cat != "AF":
+        af = None
+    fl = flags if flags is not None else (inc.get("flags") or [])
+    new = dict(inc.get("psp") or {})
+    for k, v in (params or {}).items():
+        if k not in PSP_PARAMS:
+            raise ValueError(f"nieznany parametr: {k}")
+        if v in (None, ""):
+            new.pop(k, None)
+            continue
+        try:
+            v = PSP_PARAMS[k](v)
+        except (TypeError, ValueError) as e:
+            raise ValueError(f"{k}: zła wartość") from e
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v < 0:
+            raise ValueError(f"{k}: wartość ujemna")
+        new[k] = v
+    psp_dict.validate(cat, sub or None, mz, af, fl, new.get("object_code"))
+    db.execute("""UPDATE op_incident SET category = %s, subtype = %s, mz_types = %s, af_type = %s, flags = %s,
+                  psp = %s::jsonb, updated_at = now() WHERE id = %s""",
+               (cat, sub or None, mz, af, fl, json.dumps(new, ensure_ascii=False), iid))
+    after = get(iid)
+    size = psp_block(after, dispatches(iid))["size"]
+    changed = []
+    if (cat, sub, af) != (inc.get("category"), inc.get("subtype"), inc.get("af_type")) or mz != (inc.get("mz_types") or []):
+        changed.append(after["category_label"])
+    if params:
+        changed.append(", ".join(f"{k}={v}" for k, v in params.items()))
+    txt = "Ewidencja: " + ("; ".join(changed) or "bez zmian") + (f" → {size['class']} ({size['why']})" if size else "")
+    add_log(iid, user, txt, "uwaga", {"psp": {"category": cat, "subtype": sub, "mz_types": mz, "af_type": af,
+                                               "flags": fl, "params": new}}, emit=False)
+    team.emit("incident", f"#{iid} {inc['title']} — {txt}", inc["area_id"], "incident", str(iid), user)
+    auth.audit("incident_psp", "incident", str(iid), {"category": cat, "subtype": sub, "mz_types": mz, "af_type": af,
+                                                      "flags": fl, "params": params}, inc["area_id"], user=user)
+    return detail(iid)
 
 
 def get(iid: int) -> dict:
@@ -116,7 +223,8 @@ def dispatches(iid: int) -> list[dict]:
 
 def detail(iid: int) -> dict:
     inc = get(iid)
-    return {**inc, "log": log(iid), "dispatches": dispatches(iid)}
+    disp = dispatches(iid)
+    return {**inc, "log": log(iid), "dispatches": disp, "ewid": psp_block(inc, disp)}
 
 
 def visible(inc: dict, user: dict | None, ancestors) -> bool:
@@ -178,11 +286,14 @@ def create(user: dict | None, kind: str, lat: float, lon: float, title: str | No
         raise ValueError("tryb: real | exercise")
     loc = locate(lat, lon)
     title = (title or "").strip() or f"{KINDS[kind].capitalize()} — {loc['gmina'] or 'brak gminy'}"
+    dflt = psp_dict.defaults(kind)
+    psp0 = {"object_code": dflt["object_code"]} if dflt["object_code"] else {}
     r = db.query_rows("""INSERT INTO op_incident (kind, title, lat, lon, h3, address, area_id, kppsp_id, woj_id, priority,
-                                                  mode, created_by)
-                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+                                                  mode, created_by, category, subtype, mz_types, flags, psp)
+                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb) RETURNING id""",
                       (kind, title[:200], lat, lon, loc["h3"], address, loc["area_id"], loc["kppsp_id"], loc["woj_id"],
-                       int(priority), mode, (user or {}).get("id")))[0]
+                       int(priority), mode, (user or {}).get("id"), dflt["category"], dflt["subtype"], dflt["mz_types"],
+                       dflt["flags"], json.dumps(psp0)))[0]
     iid = r["id"]
     db.execute("""INSERT INTO op_log (incident_id, author_id, kind, text, data) VALUES (%s, %s, 'zgloszenie', %s, %s::jsonb)""",
                (iid, (user or {}).get("id"), (note or title).strip()[:4000],
