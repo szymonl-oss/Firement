@@ -1,0 +1,166 @@
+"""API dziennika akcji na żywo: zgłoszenia, meldunki, dysponowanie, najbliższe jednostki.
+Zmiany rozchodzą się strumieniem zespołu (`/api/team/stream`). Zapis tylko przy kontach (POZOGA_AUTH=1)."""
+from __future__ import annotations
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from pydantic import BaseModel, Field
+
+from .. import auth, live
+from . import area as area_api
+from .auth import require_area
+from .ops import _guard_write
+
+router = APIRouter(prefix="/api/live")
+HOOKS: list = []          # wywołania po nowym meldunku (asystent AI: odczyt meldunku → propozycja), fn(iid, log_id)
+
+
+def _write(perm: str = "live") -> dict:
+    u = _guard_write(perm)
+    if u is None:
+        raise HTTPException(403, "Dziennik akcji wymaga kont (POZOGA_AUTH=1)")
+    return u
+
+
+def _inc(iid: int, u: dict | None = None, write: bool = False) -> dict:
+    try:
+        inc = live.get(iid)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    cur = u if u is not None else auth.current()
+    if cur is not None and not auth.in_area(cur["area_id"], inc["area_id"], area_api.ancestors):
+        raise HTTPException(403, "Zdarzenie spoza obszaru Twojego konta" + (" — tylko odczyt" if write else ""))
+    return inc
+
+
+def _err(e: Exception):
+    if isinstance(e, LookupError):
+        raise HTTPException(404, str(e)) from e
+    raise HTTPException(400, str(e)) from e
+
+
+@router.get("/meta")
+def meta():
+    return {"kinds": live.KINDS, "status": live.STATUS, "stages": list(live.DISPATCH), "priority": live.PRIORITY,
+            "log_kinds": live.LOG_KINDS}
+
+
+@router.get("/incidents")
+def incidents(mode: str | None = None, closed: bool = False):
+    return live.list_open(auth.current(), area_api.ancestors, mode, include_closed=closed)
+
+
+class IncidentIn(BaseModel):
+    kind: str
+    lat: float
+    lon: float
+    title: str | None = Field(None, max_length=200)
+    address: str | None = Field(None, max_length=300)
+    note: str | None = Field(None, max_length=4000)
+    priority: int = Field(2, ge=1, le=3)
+    mode: str = "real"
+
+
+@router.post("/incidents")
+def create(body: IncidentIn, bg: BackgroundTasks):
+    u = _write()
+    try:
+        loc = live.locate(body.lat, body.lon)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    require_area(u, loc["area_id"])
+    try:
+        inc = live.create(u, body.kind, body.lat, body.lon, body.title, body.address, body.note, body.priority, body.mode)
+    except (ValueError, LookupError) as e:
+        _err(e)
+    for h in HOOKS:
+        bg.add_task(h, inc["id"], inc["log"][0]["id"] if inc["log"] else None)
+    return inc
+
+
+@router.get("/incidents/{iid}")
+def detail(iid: int):
+    _inc(iid)
+    return live.detail(iid)
+
+
+class LogIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    kind: str = "meldunek"
+
+
+@router.post("/incidents/{iid}/log")
+def add_log(iid: int, body: LogIn, bg: BackgroundTasks):
+    u = _write()
+    _inc(iid, u, write=True)
+    if body.kind not in ("meldunek", "uwaga"):
+        raise HTTPException(400, "Ręcznie: meldunek albo uwaga")
+    try:
+        r = live.add_log(iid, u, body.text, body.kind)
+    except (ValueError, LookupError) as e:
+        _err(e)
+    auth.audit("incident_log", "incident", str(iid), {"kind": body.kind, "text": body.text[:500]},
+               live.get(iid)["area_id"], user=u)
+    for h in HOOKS:
+        bg.add_task(h, iid, r["id"])
+    return live.detail(iid)
+
+
+class StatusIn(BaseModel):
+    status: str
+    note: str | None = Field(None, max_length=500)
+
+
+@router.post("/incidents/{iid}/status")
+def status(iid: int, body: StatusIn):
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        return live.set_status(iid, body.status, u, body.note)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+class DispatchIn(BaseModel):
+    unit_id: str
+    note: str | None = Field(None, max_length=500)
+
+
+@router.post("/incidents/{iid}/dispatch")
+def dispatch(iid: int, body: DispatchIn):
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        return live.dispatch(iid, body.unit_id, u, body.note)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+class StageIn(BaseModel):
+    stage: str
+
+
+@router.post("/incidents/{iid}/units/{unit_id}")
+def stage(iid: int, unit_id: str, body: StageIn):
+    u = _write()
+    _inc(iid, u, write=True)
+    try:
+        return live.dispatch_status(iid, unit_id, body.stage, u)
+    except (ValueError, LookupError) as e:
+        _err(e)
+
+
+@router.get("/incidents/{iid}/nearest")
+def nearest_for(iid: int, equipment: str | None = None, kind: str | None = None, limit: int = 8):
+    inc = _inc(iid)
+    return live.nearest_units(inc["lat"], inc["lon"], min(limit, 30), kind=kind, equipment=equipment, mode=inc["mode"])
+
+
+@router.get("/nearest")
+def nearest(lat: float, lon: float, equipment: str | None = None, kind: str | None = None, limit: int = 8,
+            mode: str = "real"):
+    return live.nearest_units(lat, lon, min(limit, 30), kind=kind, equipment=equipment, mode=mode)
+
+
+@router.get("/locate")
+def locate(lat: float, lon: float):
+    return live.locate(lat, lon)

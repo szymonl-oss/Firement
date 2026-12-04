@@ -20,6 +20,8 @@ import { useRadar, buildRadar } from "./layers/radar";
 import { useObserved, buildObserved } from "./layers/observed";
 import { useRadarAccum, buildRadarAccum, hhmm, calText } from "./layers/radar24";
 import type { Selection, Focus } from "./types";
+import { useLive } from "../live/store";
+import { buildLive } from "../live/layer";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 
@@ -59,6 +61,24 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
   const mapApi = useRef<MapApi | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
+  const live = useLive();
+  const picking = useRef(false);
+  const [pickingPoint, setPickingPoint] = useState(false);
+  useEffect(() => {   // wskazanie punktu na mapie (nowe zgłoszenie): jedno kliknięcie, kursor celownika
+    live.setPickPoint((cb) => {
+      const m = mapApi.current?.map();
+      if (!m) return;
+      picking.current = true; setPickingPoint(true); setRightOpen(true);
+      m.getCanvas().style.cursor = "crosshair";
+      m.once("click", (e: any) => {
+        m.getCanvas().style.cursor = ""; setPickingPoint(false);
+        setTimeout(() => { picking.current = false; }, 0);
+        cb(e.lngLat.lat, e.lngLat.lng);
+      });
+    });
+    return () => live.setPickPoint(null);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  const openLive = live.incidents.filter((i) => i.status !== "zakończone");
 
   const replay = mode ? deltaMeta?.replays?.find((s: any) => s.id === mode) : null;
   const ready = !(replay && !rday);
@@ -178,7 +198,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     if (!html) { el.style.display = "none"; return; }
     el.innerHTML = html; el.style.display = "block"; el.style.left = `${info.x + 12}px`; el.style.top = `${info.y + 12}px`;
   }, []);
-  const pick = useCallback((s: Selection) => { setSel(s); if (s) setRightOpen(true); if (s?.type === "rec") setPanel("recs"); }, []);
+  const pick = useCallback((s: Selection) => {
+    if (picking.current) return;      // klik wskazuje miejsce zgłoszenia — nie zaznacza obiektów pod spodem
+    setSel(s); if (s) setRightOpen(true); if (s?.type === "rec") setPanel("recs"); if (s?.type === "op") setPanel("live");
+  }, []);
   const selRec = sel?.type === "rec" ? recs.find((r) => r.id === sel.id) : null;
   const shownRecs = useMemo(() => recs.filter((r) => hazard === "all" || r.hazard === hazard), [recs, hazard]);
   const selId = sel?.id;
@@ -230,8 +253,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   useEffect(() => { localStorage.setItem("pozoga.rainH", String(rainH)); }, [rainH]);
   const rain = useRadarAccum(on.has("radar24") && ready, !mode && time.kind !== "hist", rainH);
   const rainL = useMemo(() => buildRadarAccum(rain, { on: on.has("radar24") && !mode && time.kind !== "hist", tip, pick }), [rain, on, mode, time.kind]);
-  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL],
-    [underL, rainL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL]);
+  const liveL = useMemo(() => buildLive(live.incidents, { on: live.available, selId: sel?.type === "op" ? sel.id : undefined, tip, pick }),
+    [live.incidents, live.available, sel]);
+  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...obsL, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL, ...liveL],
+    [underL, rainL, obsL, hzL, infraL, fireL, forceL, hotL, radarL, recL, liveL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
@@ -246,6 +271,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
         ) : st ? (
           <>
             <span className="ss-main"><LevelDot level={st.level} /><b>{area.short}:</b> {st.text}</span>
+            {live.available && <button className={`ss-item link${openLive.length ? " ss-live" : ""}`} onClick={() => { setSel(null); setPanel("live"); setRightOpen(true); }}
+              title="Zdarzenia w toku (dziennik akcji na żywo)">akcje <b>{openLive.length}</b></button>}
             <button className="ss-item link" onClick={() => { setPanel("recs"); setRightOpen(true); }} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>
             <button className="ss-item link" onClick={() => { setPanel("fires"); setRightOpen(true); }} title="Aktywne pożary w obszarze">pożary <b>{fmt(status.fires?.active)}</b></button>
             <button className="ss-item link" onClick={() => { setPanel("hot"); setRightOpen(true); }} title="Obiekty krytyczne w strefach zagrożenia ≥ wysokie">zagrożone obiekty <b>{fmt(status.infra?.total)}</b></button>
@@ -267,6 +294,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           {!leftOpen && <button className="map-btn map-btn-left" onClick={() => setLeftOpen(true)}>☰ Warstwy</button>}
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
           <div className="map-notes">
+          {pickingPoint && <div className="map-note map-banner small pick-banner"><b>Kliknij na mapie miejsce zdarzenia.</b></div>}
           {hiddenModerate && <div className="map-note map-banner small">
             <span>Poziom umiarkowany{hiddenModerate.hz.length ? ` (${hiddenModerate.hz.join(", ")})` : ""}: {hiddenModerate.parts} — ukryte, by było widać wysokie.</span>
             <button className="link" onClick={() => setMinLevel(2)}>Pokaż</button></div>}

@@ -13,5 +13,6 @@ import App from "./App";
 import { AppProvider } from "./context";
 import { AuthProvider } from "./auth";
 import { TeamProvider } from "./team";
+import { LiveProvider } from "./live/store";
 
-createRoot(document.getElementById("root")!).render(<AuthProvider><TeamProvider><AppProvider><App /></AppProvider></TeamProvider></AuthProvider>);
+createRoot(document.getElementById("root")!).render(<AuthProvider><TeamProvider><LiveProvider><AppProvider><App /></AppProvider></LiveProvider></TeamProvider></AuthProvider>);

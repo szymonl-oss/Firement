@@ -1,0 +1,140 @@
+"""Dziennik akcji na żywo: zgłoszenie w obszarze konta, widoczność i zapis tylko w obszarze, dysponowanie (status
+jednostki w rejestrze tylko w stanie rzeczywistym), etapy zastępu, zamknięcie zwalnia jednostki, zdarzenia w strumieniu,
+dziennik zmian spójny. Prawdziwy PostgreSQL w osobnym schemacie z własnym rejestrem sił; bez bazy — pomijane."""
+from __future__ import annotations
+
+import pytest
+
+from pozoga import auth, db, live, team
+
+SCHEMA = "pozoga_test_live"
+PW = "tajne-haslo-123"
+KOSCIERZYNA = (54.12, 17.98)          # gmi:2206011, KP PSP Kościerzyna, woj:22
+
+
+@pytest.fixture()
+def ldb(monkeypatch):
+    from psycopg_pool import ConnectionPool
+    from pozoga.config import DATABASE_URL
+    try:
+        with db.conn() as c:
+            c.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; CREATE SCHEMA {SCHEMA}")
+        from pozoga.api import area
+        area.hierarchy()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"brak bazy lub granic: {e}")
+    pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, open=True,
+                          kwargs={"options": f"-c search_path={SCHEMA},public"})
+    monkeypatch.setattr(db, "_pool", pool)
+    monkeypatch.setattr(auth, "_DDL_DONE", False)
+    monkeypatch.setattr(team, "_DONE", False)
+    monkeypatch.setattr(live, "_DONE", False)
+    monkeypatch.setenv("POZOGA_AUTH", "1")
+    # własny rejestr sił i dojazdy (cieniuje tabele publiczne)
+    db.execute(f"""CREATE TABLE {SCHEMA}.ops_unit (id text PRIMARY KEY, station_id bigint, name text, kind text,
+                   ksrg boolean, staff_ready int, status text DEFAULT 'gotowa', status_note text, sample boolean DEFAULT false,
+                   updated_at timestamptz DEFAULT now(), geom geometry(Point, 4326));
+                   CREATE TABLE {SCHEMA}.ops_equipment (unit_id text, type text, count int);
+                   CREATE TABLE {SCHEMA}.station_reach (station_id bigint, h3 text, minutes real)""")
+    cell = live.locate(*KOSCIERZYNA)["h3"]
+    for uid, sid, name, kind, m, eq in (("psp-1", 1, "JRG Kościerzyna", "PSP", 6.5, {"GBA": 2, "SLRt": 1}),
+                                         ("osp-2", 2, "OSP Wąglikowice", "OSP", 9.0, {"GBA": 1}),
+                                         ("osp-3", 3, "OSP Skorzewo", "OSP", 14.2, {"GCBA": 1})):
+        db.execute(f"INSERT INTO {SCHEMA}.ops_unit (id, station_id, name, kind, geom) VALUES (%s, %s, %s, %s, "
+                   "ST_SetSRID(ST_MakePoint(17.98, 54.12), 4326))", (uid, sid, name, kind))
+        db.execute(f"INSERT INTO {SCHEMA}.station_reach VALUES (%s, %s, %s)", (sid, cell, m))
+        for t, n in eq.items():
+            db.execute(f"INSERT INTO {SCHEMA}.ops_equipment VALUES (%s, %s, %s)", (uid, t, n))
+    auth.ensure()
+    auth.create_user("dyz", PW, "dyzurny", "kpt. Jan Nowak", "SK KW PSP Gdańsk", "woj:22")
+    auth.create_user("dyz2", PW, "dyzurny", "mł. kpt. Ewa Lis", "SK KP PSP Kościerzyna", "kppsp:1331913")
+    auth.create_user("krk", PW, "dyzurny", "st. kpt. Adam Wójcik", "SK KW PSP Kraków", "woj:12")
+    auth.create_user("obs", PW, "obserwator", "Anna Obserwator", None, "pl")
+    yield
+    pool.close()
+    monkeypatch.undo()
+    with db.conn() as c:
+        c.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE")
+
+
+def _client(login):
+    from fastapi.testclient import TestClient
+    from pozoga.api.main import app
+    c = TestClient(app)
+    assert c.post("/api/auth/login", json={"login": login, "password": PW}).status_code == 200
+    c.headers["X-Pozoga-CSRF"] = c.cookies.get(auth.CSRF_COOKIE) or ""
+    return c
+
+
+def _unit_status(uid):
+    return db.query_rows("SELECT status FROM ops_unit WHERE id = %s", (uid,))[0]["status"]
+
+
+def _new(c, **kw):
+    body = {"kind": "pozar_budynku", "lat": KOSCIERZYNA[0], "lon": KOSCIERZYNA[1], "note": "Pali się stodoła", **kw}
+    r = c.post("/api/live/incidents", json=body)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_incident_lifecycle(ldb):
+    a, b, krk = _client("dyz"), _client("dyz2"), _client("krk")
+    inc = _new(a, priority=1)
+    iid = inc["id"]
+    assert inc["area_id"] == "gmi:2206011" and inc["kppsp_id"] == "kppsp:1331913" and inc["status"] == "zgłoszone"
+    assert inc["title"].startswith("Pożar budynku") and inc["log"][0]["kind"] == "zgloszenie"
+    # widoczność: obie konta z Pomorza widzą, Kraków nie; Kraków nie może pisać
+    assert [i["id"] for i in b.get("/api/live/incidents").json()] == [iid]
+    assert krk.get("/api/live/incidents").json() == []
+    assert krk.post(f"/api/live/incidents/{iid}/log", json={"text": "x"}).status_code == 403
+    assert _client("obs").post("/api/live/incidents", json={"kind": "inne", "lat": 54.1, "lon": 18.0}).status_code == 403
+    # najbliższe: posortowane po dojeździe
+    near = b.get(f"/api/live/incidents/{iid}/nearest").json()
+    assert [u["id"] for u in near] == ["psp-1", "osp-2", "osp-3"] and near[0]["minutes"] == 6.5
+    assert [u["id"] for u in b.get(f"/api/live/incidents/{iid}/nearest?equipment=GCBA").json()] == ["osp-3"]
+    # dysponowanie → status w rejestrze, zdarzenie w toku, jednostka znika z najbliższych
+    d = b.post(f"/api/live/incidents/{iid}/dispatch", json={"unit_id": "psp-1"}).json()
+    assert d["status"] == "w toku" and d["dispatches"][0]["minutes"] == 6.5 and _unit_status("psp-1") == "w akcji"
+    assert "psp-1" not in [u["id"] for u in b.get(f"/api/live/incidents/{iid}/nearest").json()]
+    assert b.post(f"/api/live/incidents/{iid}/dispatch", json={"unit_id": "psp-1"}).status_code == 400
+    inc2 = _new(a, kind="mz_drogowe")
+    assert a.post(f"/api/live/incidents/{inc2['id']}/dispatch", json={"unit_id": "psp-1"}).status_code == 400
+    # etapy i meldunek
+    s = b.post(f"/api/live/incidents/{iid}/units/psp-1", json={"stage": "na miejscu"}).json()
+    assert s["dispatches"][0]["onscene_at"] and s["dispatches"][0]["status"] == "na miejscu"
+    m = a.post(f"/api/live/incidents/{iid}/log", json={"text": "Pożar opanowany, brak poszkodowanych"}).json()
+    assert m["log"][-1]["text"].startswith("Pożar opanowany") and m["log"][-1]["author_name"] == "kpt. Jan Nowak"
+    assert b.post(f"/api/live/incidents/{iid}/status", json={"status": "zła"}).status_code == 400
+    # zakończenie zwalnia jednostki
+    z = b.post(f"/api/live/incidents/{iid}/status", json={"status": "zakończone"}).json()
+    assert z["closed_at"] and z["dispatches"][0]["status"] == "zakończony" and _unit_status("psp-1") == "gotowa"
+    assert iid not in [i["id"] for i in b.get("/api/live/incidents").json()]
+    assert iid in [i["id"] for i in b.get("/api/live/incidents?closed=1").json()]
+    # strumień: zdarzenia akcji widoczne w obszarze, niewidoczne w Krakowie
+    kinds = [e["kind"] for e in b.get("/api/team/events?limit=100").json()["events"]]
+    assert {"incident", "dispatch", "incident_log"} <= set(kinds)
+    assert not [e for e in krk.get("/api/team/events?limit=100").json()["events"] if e["kind"].startswith(("incident", "dispatch"))]
+    assert auth.verify_chain()["ok"]
+    acts = {r["action"] for r in db.query_rows("SELECT action FROM audit_log")}
+    assert {"incident_create", "incident_dispatch", "incident_unit_stage", "incident_status", "incident_log"} <= acts
+
+
+def test_exercise_does_not_touch_registry(ldb):
+    a = _client("dyz")
+    inc = _new(a, mode="exercise", kind="pozar_lasu")
+    assert "[ĆWICZENIE]" in a.get("/api/team/events?limit=5").json()["events"][-1]["text"]
+    db.execute("UPDATE ops_unit SET status = 'ograniczona' WHERE id = 'osp-2'")
+    d = a.post(f"/api/live/incidents/{inc['id']}/dispatch", json={"unit_id": "osp-2"})
+    assert d.status_code == 200 and _unit_status("osp-2") == "ograniczona"      # ćwiczenie: rejestr nietknięty
+    real = _new(a)
+    assert a.post(f"/api/live/incidents/{real['id']}/dispatch", json={"unit_id": "osp-2"}).status_code == 400
+    assert a.post(f"/api/live/incidents/{real['id']}/dispatch", json={"unit_id": "psp-1"}).status_code == 200
+    assert "osp-2" not in [u["id"] for u in a.get(f"/api/live/incidents/{inc['id']}/nearest").json()]
+
+
+def test_validation(ldb):
+    a = _client("dyz")
+    assert a.post("/api/live/incidents", json={"kind": "x", "lat": 54.1, "lon": 18.0}).status_code == 400
+    assert a.post("/api/live/incidents", json={"kind": "inne", "lat": 50.06, "lon": 19.94}).status_code == 403  # Kraków
+    assert a.post("/api/live/incidents", json={"kind": "inne", "lat": 60.0, "lon": 18.0}).status_code == 400
+    assert a.get("/api/live/incidents/999").status_code == 404

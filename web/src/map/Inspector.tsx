@@ -8,6 +8,9 @@ import { CellView, UnitView, Forces, Journal, Evaluation, NowcastRecs, LIST_LIMI
 import { InfraObjectPanel, HotList, Exposure, type Kind } from "../Infra";
 import ObjectPanel from "../ObjectPanel";
 import type { Selection, Focus } from "./types";
+import { useLive } from "../live/store";
+import { IncidentList } from "../live/Incidents";
+import IncidentCard from "../live/IncidentCard";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
@@ -28,6 +31,7 @@ export default function Inspector(p: {
   const [infraTab, setInfraTab] = useState<"hot" | "exp">("hot");
   const replay = mode ? deltaMeta?.replays?.find((s: any) => s.id === mode) : null;
   const scoped = areaId !== "pl" && !p.whole;
+  const live = useLive();
 
   if (sel && FIRE_TYPES.has(sel.type)) {
     return <ObjectPanel selection={sel} onSelect={setSel} onScenario={p.onScenario} onBurned={p.onBurned}
@@ -35,7 +39,9 @@ export default function Inspector(p: {
   }
   const byKind = Object.fromEntries(p.infraKinds.map((k) => [k.id, k]));
   let body: React.ReactNode;
-  if (sel?.type === "cell") {
+  if (sel?.type === "op") {
+    body = <IncidentCard id={+sel.id} onClose={p.onClose} onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 11 })} />;
+  } else if (sel?.type === "cell") {
     body = <CellView h3={sel.id} scenario={scenario} onClose={p.onClose} onUnit={(id) => setSel({ type: "unit", id })}
       onInfra={(id) => { p.addInfra(id.split(":")[1]); setSel({ type: "infra", id, kind: id.split(":")[1] }); }} />;
   } else if (sel?.type === "unit") {
@@ -52,7 +58,8 @@ export default function Inspector(p: {
     const selRec = sel?.type === "rec" ? p.recs.find((r) => r.id === sel.id) : null;
     const t = tab === "eval" && !replay ? "recs" : tab;
     const nWarn = p.warn?.warnings?.length ?? 0;
-    const tabs: [string, string][] = [["recs", `Zadania (${hzRecs.length})`], ["warn", `Ostrzeżenia (${nWarn})`], ["fires", `Pożary (${p.alerts.length})`],
+    const nLive = live.incidents.filter((i) => i.status !== "zakończone").length;
+    const tabs: [string, string][] = [...(live.available ? [["live", `Akcje (${nLive})`] as [string, string]] : []), ["recs", `Zadania (${hzRecs.length})`], ["warn", `Ostrzeżenia (${nWarn})`], ["fires", `Pożary (${p.alerts.length})`],
       ["hot", `Obiekty (${p.hot.length >= 300 ? "300+" : p.hot.length})`], ["forces", "Siły"], ["brief", "Briefing"], ["log", "Dziennik"],
       ...(replay ? [["eval", "Ocena"] as [string, string]] : [])];
     body = (
@@ -64,7 +71,9 @@ export default function Inspector(p: {
           {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={t === id} className={t === id ? "on" : ""}
             onClick={() => { setTab(id); if (id === "brief") p.wantBrief(); }}>{label}</button>)}
         </div>
-        {t === "eval" ? <Evaluation replay={replay} onPick={() => { const d = replay.days; setRday(d[d.length - 1]); setTime("d0"); setTab("recs"); }} />
+        {t === "live" ? <IncidentList onPick={(i) => setSel({ type: "op", id: String(i.id), lat: i.lat, lon: i.lon })}
+            onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 11 })} />
+        : t === "eval" ? <Evaluation replay={replay} onPick={() => { const d = replay.days; setRday(d[d.length - 1]); setTime("d0"); setTab("recs"); }} />
         : t === "log" ? <Journal scenario={scenario} onPick={(id) => { setSel({ type: "rec", id }); setTab("recs"); setShowAll(true); }} />
         : t === "forces" ? <Forces summary={p.summary?.resources} sample={deltaMeta?.sample_resources} onOpen={p.openRegistry} />
         : t === "warn" ? <WarnList warn={p.warn} />

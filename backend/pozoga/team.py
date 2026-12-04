@@ -31,7 +31,9 @@ CREATE TABLE IF NOT EXISTS shift_handover (id bigserial PRIMARY KEY, area_id tex
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS events_seen_id bigint NOT NULL DEFAULT 0;
 """
 KINDS = {"issue": "nowe wydanie", "reco_status": "decyzja", "assign": "przydział", "comment": "komentarz",
-         "mention": "wzmianka", "unit_status": "siły i środki", "handover": "przekazanie dyżuru", "handover_ack": "przejęcie dyżuru"}
+         "mention": "wzmianka", "unit_status": "siły i środki", "handover": "przekazanie dyżuru", "handover_ack": "przejęcie dyżuru",
+         "incident": "zdarzenie", "incident_log": "meldunek", "dispatch": "dysponowanie", "proposal": "propozycja AI",
+         "proposal_decision": "decyzja o propozycji", "ai": "asystent AI"}
 MENTION = re.compile(r"@([a-z0-9._-]{2,40})", re.I)
 OPEN = ("nowa", "przyjęta")
 _DONE = False
