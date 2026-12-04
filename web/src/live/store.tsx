@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { STATIC, get, post } from "../api";
+import { STATIC, get, post, csrfHeaders } from "../api";
 import { useAuth } from "../auth";
 import { useTeamEvents } from "../team";
 
@@ -31,8 +31,58 @@ export type NearUnit = { id: string; name: string; kind: string; status: string;
 export type NewIncident = { kind: string; lat: number; lon: number; title?: string; address?: string; note?: string;
   priority?: number; mode?: string };
 
+export type Proposal = { id: number; at: string; incident_id: number | null; area_id: string | null; kind: string; kind_label: string;
+  title: string; params: any; reason: string | null; source: string; status: string; decided_by_name?: string | null;
+  decided_at?: string | null; decision_note?: string | null; provider?: string | null };
+export type AiEvent = { type: "start" | "tool" | "text" | "link" | "proposal" | "notice" | "error" | "done"; [k: string]: any };
+export type AiMeta = { provider: string; configured: string; model: string | null; daily_limit: number; used_today: number;
+  over_limit: boolean; note: string };
+export interface AiSource {
+  meta(): Promise<AiMeta>;
+  proposals(incidentId?: number): Promise<Proposal[]>;
+  decide(id: number, b: { accept: boolean; note?: string; unit_id?: string; text?: string }): Promise<Proposal>;
+  chat(b: { text: string; incident_id?: number | null; conversation_id?: number | null }, on: (e: AiEvent) => void): Promise<void>;
+  draft(incidentId: number): Promise<{ text: string; provider: string }>;
+  /** podpowiadane pytania (odtwarzacz ćwiczenia ma odpowiedzi tylko na nie) */
+  suggestions?: (incidentId?: number | null) => string[];
+}
+
+/** Czat: POST + strumień SSE (EventSource obsługuje tylko GET). */
+async function sseChat(body: any, on: (e: AiEvent) => void) {
+  const r = await fetch("/api/ai/chat", { method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...csrfHeaders() }, body: JSON.stringify(body) });
+  if (!r.ok || !r.body) {
+    let msg = `${r.status}`;
+    try { msg = (await r.json()).detail || msg; } catch { /* brak treści */ }
+    throw new Error(msg);
+  }
+  const rd = r.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const block = buf.slice(0, i); buf = buf.slice(i + 2);
+      const data = block.split("\n").find((l) => l.startsWith("data: "));
+      if (data) { try { on(JSON.parse(data.slice(6))); } catch { /* niepełny blok */ } }
+    }
+  }
+}
+
+export const apiAi: AiSource = {
+  meta: () => get("/api/ai/meta"),
+  proposals: (iid) => get(`/api/ai/proposals${iid ? `?incident_id=${iid}` : ""}`),
+  decide: (id, b) => post(`/api/ai/proposals/${id}/decide`, b),
+  chat: sseChat,
+  draft: (iid) => post(`/api/ai/incidents/${iid}/draft`, {}),
+};
+
 export interface LiveSource {
   kind: "api" | "player";
+  ai: AiSource;
   list(closed?: boolean): Promise<Incident[]>;
   detail(id: number): Promise<Detail>;
   create(b: NewIncident): Promise<Detail>;
@@ -53,6 +103,7 @@ export const apiSource: LiveSource = {
   dispatch: (id, unit_id, note) => post(`/api/live/incidents/${id}/dispatch`, { unit_id, note }),
   stage: (id, unitId, stage) => post(`/api/live/incidents/${id}/units/${encodeURIComponent(unitId)}`, { stage }),
   nearest: (id, o = {}) => get(`/api/live/incidents/${id}/nearest?limit=${o.limit ?? 8}${o.equipment ? `&equipment=${o.equipment}` : ""}`),
+  ai: apiAi,
 };
 
 type PickPoint = ((cb: (lat: number, lon: number) => void) => void) | null;
@@ -63,6 +114,10 @@ type Ctx = {
   pickPoint: PickPoint; setPickPoint: (f: PickPoint) => void;
   /** odtwarzacz ćwiczenia (demo) podmienia źródło */
   setSource: (s: LiveSource | null) => void; player: boolean;
+  /** oczekujące propozycje AI w obszarze konta */
+  proposals: Proposal[];
+  /** prośba o otwarcie asystenta (z kontekstem zdarzenia) — obsługuje mapa sytuacyjna */
+  askAi: { incidentId: number | null; text?: string; n: number } | null; openAi: (incidentId: number | null, text?: string) => void;
 };
 const LiveCtx = createContext<Ctx | null>(null);
 export const useLive = () => useContext(LiveCtx)!;
@@ -78,18 +133,23 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
   const [version, setVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pickPoint, setPickPointRaw] = useState<PickPoint>(null);
+  const [proposals, setProposals] = useState<Proposal[]>([]);
+  const [askAi, setAskAi] = useState<Ctx["askAi"]>(null);
+  const openAi = useCallback((incidentId: number | null, text?: string) => setAskAi((a) => ({ incidentId, text, n: (a?.n ?? 0) + 1 })), []);
   const setPickPoint = useCallback((f: PickPoint) => setPickPointRaw(() => f), []);
   const srcRef = useRef(source);
   srcRef.current = source;
   const reload = useCallback(() => {
     if (!available) { setIncidents([]); return; }
     srcRef.current.list(true).then((r) => { setIncidents(r); setError(null); }).catch((e) => setError(String(e?.message || e)));
+    srcRef.current.ai.proposals().then(setProposals).catch(() => setProposals([]));
   }, [available]);
   useEffect(() => { reload(); }, [reload, source, auth.user?.id]);
   const bump = useCallback(() => { setVersion((v) => v + 1); reload(); }, [reload]);
   useTeamEvents((e) => { if (LIVE_KINDS.has(e.kind) && !custom) bump(); }, [bump, custom]);
   const value = useMemo(() => ({ available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint,
-    setSource: setCustom, player: !!custom }), [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, custom]);
+    setSource: setCustom, player: !!custom, proposals, askAi, openAi }),
+  [available, canWrite, source, incidents, version, reload, bump, error, pickPoint, setPickPoint, custom, proposals, askAi, openAi]);
   return <LiveCtx.Provider value={value}>{children}</LiveCtx.Provider>;
 }
 

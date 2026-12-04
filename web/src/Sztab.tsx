@@ -142,8 +142,13 @@ function Handover({ ho, canHand, areaId, me, onDone }: { ho: any; canHand: boole
       {canHand && !form && <button className="btn primary" onClick={() => setForm(true)}>Przekaż dyżur…</button>}
       {canHand && form && (
         <div className="handover-form">
-          <textarea rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)}
+          <textarea rows={note.length > 200 ? 9 : 3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)}
             placeholder="Najważniejsze dla następnej zmiany: co obserwować, co uzgodniono, co czeka" />
+          <div className="form-row"><button className="btn small" type="button" disabled={busy} onClick={() => {
+            setBusy(true);
+            get(`/api/ai/handover/${areaId}`).then((x: any) => setNote((n) => (n ? n + "\n\n" : "") + x.text))
+              .catch((e) => setErr(String(e.message || e))).finally(() => setBusy(false));
+          }}><span className="ai-tag">AI</span> Streszczenie zmiany (akcje, propozycje, ryzyka 12 h)</button></div>
           {d?.open?.length > 0 && <ul className="small handover-open">{d.open.slice(0, 8).map((o: any) => (
             <li key={o.id}>{o.title} — <span className="muted">{o.status}{o.assignee ? `, ${o.assignee}` : ", bez wykonawcy"}</span></li>))}
             {d.open.length > 8 && <li className="muted">… i {d.open.length - 8} kolejnych</li>}</ul>}

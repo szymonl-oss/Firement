@@ -91,6 +91,9 @@ def main():
     s.add_job(lambda: _safe("opad", lambda: opad.update(range(2020, date.today().year + 1))), "cron", day=12, hour=4, id="opad")
     # ocena trafności wydań z archiwum za poprzedni miesiąc (ERA5 ma ~5 dni opóźnienia)
     s.add_job(lambda: _safe("verify", verify.run), "cron", day=6, hour=5, id="verify")
+    # obserwator akcji na żywo: reguły → propozycje AI do decyzji dyżurnego
+    from .ai import observer as ai_observer
+    s.add_job(lambda: _safe("ai_observer", ai_observer.run), "interval", seconds=60, id="ai_observer", max_instances=1)
     log.info("Harmonogram uruchomiony")
     s.start()
 

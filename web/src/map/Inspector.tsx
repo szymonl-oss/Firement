@@ -11,6 +11,7 @@ import type { Selection, Focus } from "./types";
 import { useLive } from "../live/store";
 import { IncidentList } from "../live/Incidents";
 import IncidentCard from "../live/IncidentCard";
+import { Assistant } from "../live/ai";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
@@ -59,7 +60,8 @@ export default function Inspector(p: {
     const t = tab === "eval" && !replay ? "recs" : tab;
     const nWarn = p.warn?.warnings?.length ?? 0;
     const nLive = live.incidents.filter((i) => i.status !== "zakończone").length;
-    const tabs: [string, string][] = [...(live.available ? [["live", `Akcje (${nLive})`] as [string, string]] : []), ["recs", `Zadania (${hzRecs.length})`], ["warn", `Ostrzeżenia (${nWarn})`], ["fires", `Pożary (${p.alerts.length})`],
+    const nProp = live.proposals.filter((x) => x.status === "oczekuje").length;
+    const tabs: [string, string][] = [...(live.available ? [["live", `Akcje (${nLive})`], ["ai", `Asystent${nProp ? ` (${nProp})` : ""}`]] as [string, string][] : []), ["recs", `Zadania (${hzRecs.length})`], ["warn", `Ostrzeżenia (${nWarn})`], ["fires", `Pożary (${p.alerts.length})`],
       ["hot", `Obiekty (${p.hot.length >= 300 ? "300+" : p.hot.length})`], ["forces", "Siły"], ["brief", "Briefing"], ["log", "Dziennik"],
       ...(replay ? [["eval", "Ocena"] as [string, string]] : [])];
     body = (
@@ -71,7 +73,12 @@ export default function Inspector(p: {
           {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={t === id} className={t === id ? "on" : ""}
             onClick={() => { setTab(id); if (id === "brief") p.wantBrief(); }}>{label}</button>)}
         </div>
-        {t === "live" ? <IncidentList onPick={(i) => setSel({ type: "op", id: String(i.id), lat: i.lat, lon: i.lon })}
+        {t === "ai" && live.available ? <Assistant incidentId={live.askAi?.incidentId ?? null}
+            onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 12 })}
+            onPickIncident={(id, lat, lon) => { setSel({ type: "op", id: String(id), lat, lon }); if (lat != null && lon != null) setFocus({ lat, lon, zoom: 11 }); }}
+            onPickUnit={(id, lat, lon) => { setSel({ type: "unit", id }); if (lat != null && lon != null) setFocus({ lat, lon, zoom: 12 }); }}
+            onClearIncident={() => live.openAi(null)} />
+        : t === "live" ? <IncidentList onPick={(i) => setSel({ type: "op", id: String(i.id), lat: i.lat, lon: i.lon })}
             onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 11 })} />
         : t === "eval" ? <Evaluation replay={replay} onPick={() => { const d = replay.days; setRday(d[d.length - 1]); setTime("d0"); setTab("recs"); }} />
         : t === "log" ? <Journal scenario={scenario} onPick={(id) => { setSel({ type: "rec", id }); setTab("recs"); setShowAll(true); }} />

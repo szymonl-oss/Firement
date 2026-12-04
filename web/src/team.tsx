@@ -34,6 +34,8 @@ export function useTeamEvents(fn: (e: TeamEvent) => void, deps: any[] = []) {
   }, deps);   // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+const QUIET = new Set(["incident_log", "proposal"]);
+
 export function TeamProvider({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
   const [inbox, setInbox] = useState<Inbox>(EMPTY);
@@ -59,8 +61,9 @@ export function TeamProvider({ children }: { children: React.ReactNode }) {
       window.dispatchEvent(new CustomEvent(TEAM_EVENT, { detail: ev }));
       setInbox((b) => ({ ...b, events: [ev, ...b.events.filter((x) => x.id !== ev.id)].slice(0, 80),
         unread: b.unread + (ev.actor_id !== me ? 1 : 0) }));
-      if (ev.actor_id !== me || ev.kind === "issue") {   // własnych działań nie ogłaszamy
-        setToasts((t) => [...t.slice(-2), ev]);
+      // własnych działań nie ogłaszamy; meldunki i nowe propozycje AI widać w karcie zdarzenia i na pasku stanu — bez toastów
+      if ((ev.actor_id !== me || ev.kind === "issue") && !QUIET.has(ev.kind)) {
+        setToasts((t) => [...t.slice(-1), ev]);
         setTimeout(() => setToasts((t) => t.filter((x) => x.id !== ev.id)), 7000);
       }
       if (["assign", "reco_status", "mention"].includes(ev.kind)) reload();   // „moje zadania”
@@ -196,7 +199,7 @@ export function RecThread({ r }: { r: any }) {
       {t.comments.length > 0 && (
         <ul className="comments small">
           {t.comments.map((c: any) => (
-            <li key={c.id}><span className="muted">{when(c.at)} · <b>{cleanName(c.display_name) || "—"}</b>{c.unit ? `, ${c.unit}` : ""}</span><br />
+            <li key={c.id} className={c.role === "asystent" ? "c-ai" : ""}><span className="muted">{when(c.at)} · {c.role === "asystent" && <span className="ai-tag">AI</span>}<b>{cleanName(c.display_name) || "—"}</b>{c.unit && c.role !== "asystent" ? `, ${c.unit}` : ""}{c.role === "asystent" ? " · sprawdź przed decyzją" : ""}</span><br />
               {c.body.split(/(@[\w.-]+)/g).map((p: string, i: number) => p.startsWith("@") ? <b key={i} className="mention">{p}</b> : p)}</li>
           ))}
         </ul>
@@ -205,7 +208,7 @@ export function RecThread({ r }: { r: any }) {
         : !canWrite ? <p className="small muted">Komentarze i przydział — w instalacji z kontami.</p>
           : canComment ? (
             <div className="comment-box">
-              <textarea rows={2} maxLength={2000} placeholder="Komentarz dla zespołu; @login powiadamia osobę" value={body}
+              <textarea rows={2} maxLength={2000} placeholder="Komentarz dla zespołu; @login powiadamia osobę, @AI — pyta asystenta" value={body}
                 onChange={(e) => setBody(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && body.trim()) send("comment", { body }, () => setBody("")); }} />
               {hints.length > 0 && (

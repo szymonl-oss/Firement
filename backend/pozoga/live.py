@@ -162,8 +162,8 @@ def add_log(iid: int, user: dict | None, text: str, kind: str = "meldunek", data
                        json.dumps(data, ensure_ascii=False, default=str) if data else None))[0]
     db.execute("UPDATE op_incident SET updated_at = now() WHERE id = %s", (iid,))
     if emit:
-        who = "Asystent AI" if author_kind == "ai" else _who(user)
-        team.emit("incident_log", f"#{iid} {inc['title']} — {LOG_KINDS[kind]} ({who}): {text[:160]}", inc["area_id"],
+        head = "Asystent AI" if author_kind == "ai" else f"{LOG_KINDS[kind]} ({_who(user)})"
+        team.emit("incident_log", f"#{iid} {inc['title']} — {head}: {text[:160]}", inc["area_id"],
                   "incident", str(iid), user)
     return {"id": r["id"], "at": r["at"].isoformat()}
 

@@ -1,0 +1,227 @@
+"""Propozycje AI do akceptacji człowieka.
+
+Zasada: AI tylko proponuje. Przyjęcie wykonuje działanie istniejącą ścieżką (live.dispatch, live.dispatch_status,
+live.set_status, live.add_log, team.emit) jako zatwierdzający człowiek, z jego uprawnieniem i obszarem — a dziennik
+zmian zapisuje „zaproponowało AI, zatwierdził(a) X”. Propozycja wygasa, gdy sytuacja się zmieni (jednostka zajęta,
+etap już zmieniony, zdarzenie zakończone) albo minie jej czas.
+"""
+from __future__ import annotations
+
+import json
+
+from .. import auth, db, live, team
+from . import store
+
+KINDS = {"dysponowanie": "zadysponowanie zastępu", "etap": "etap zastępu", "status_zdarzenia": "status zdarzenia",
+         "wpis": "wpis do osi czasu", "komunikat": "komunikat do zespołu", "przypomnienie": "przypomnienie"}
+STATUS = ("oczekuje", "przyjęta", "odrzucona", "wygasła")
+STAGES = ["zadysponowany", "w drodze", "na miejscu", "powrót", "zakończony"]
+PREV_STAGE = {"w drodze": "zadysponowany", "na miejscu": "w drodze", "powrót": "na miejscu", "zakończony": "powrót"}
+MAX_PER_INCIDENT = 6
+
+
+def _iso(r: dict) -> dict:
+    return {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in r.items()}
+
+
+def _active_dispatch(iid: int, unit_id: str) -> dict | None:
+    r = db.query_rows("SELECT status FROM op_dispatch WHERE incident_id = %s AND unit_id = %s", (iid, unit_id))
+    return r[0] if r else None
+
+
+def check(kind: str, p: dict, incident: dict | None) -> str | None:
+    """Czy propozycja nadal ma sens — zwraca powód wygaśnięcia albo None."""
+    if incident is not None and incident["status"] == "zakończone" and kind not in ("komunikat",):
+        return "zdarzenie zakończone"
+    if kind == "dysponowanie":
+        u = db.query_rows("SELECT name, status FROM ops_unit WHERE id = %s", (p.get("unit_id"),))
+        if not u:
+            return "nieznana jednostka"
+        busy = db.query_rows("""SELECT d.incident_id FROM op_dispatch d JOIN op_incident i ON i.id = d.incident_id
+                                WHERE d.unit_id = %s AND d.status <> 'zakończony' AND i.mode = %s""",
+                             (p["unit_id"], incident["mode"]))
+        if busy:
+            return f"{u[0]['name']} już zadysponowana (#{busy[0]['incident_id']})"
+        if incident["mode"] == "real" and u[0]["status"] != "gotowa":
+            return f"{u[0]['name']}: status „{u[0]['status']}”"
+    elif kind == "etap":
+        d = _active_dispatch(incident["id"], p.get("unit_id"))
+        if not d or STAGES.index(d["status"]) >= STAGES.index(p.get("stage")):
+            return "etap zastępu już się zmienił"
+    elif kind == "status_zdarzenia":
+        if incident["status"] == p.get("status"):
+            return "status już ustawiony"
+    return None
+
+
+def _title(kind: str, p: dict, inc: dict | None) -> str:
+    tag = f"#{inc['id']} " if inc else ""
+    if kind == "dysponowanie":
+        u = db.query_rows("SELECT name FROM ops_unit WHERE id = %s", (p["unit_id"],))
+        m = p.get("minutes")
+        return f"{tag}Zadysponuj: {u[0]['name'] if u else p['unit_id']}" + (f" (dojazd ok. {m:.0f} min)" if m else "")
+    if kind == "etap":
+        u = db.query_rows("SELECT name FROM ops_unit WHERE id = %s", (p["unit_id"],))
+        return f"{tag}{u[0]['name'] if u else p['unit_id']} → {p['stage']}"
+    if kind == "status_zdarzenia":
+        return f"{tag}Zmień status zdarzenia na „{p['status']}”"
+    if kind == "wpis":
+        return f"{tag}Dopisz do osi czasu: {p['text'][:90]}"
+    if kind == "komunikat":
+        return f"Komunikat do zespołu: {p['text'][:90]}"
+    return f"{tag}{p.get('text', 'Przypomnienie')[:110]}"
+
+
+def _validate(kind: str, p: dict, inc: dict | None) -> dict:
+    if kind not in KINDS:
+        raise ValueError(f"rodzaj propozycji: {', '.join(KINDS)}")
+    if kind in ("dysponowanie", "etap", "status_zdarzenia", "wpis", "przypomnienie") and inc is None:
+        raise ValueError("propozycja wymaga zdarzenia")
+    if kind in ("dysponowanie", "etap") and not p.get("unit_id"):
+        raise ValueError("propozycja wymaga jednostki")
+    if kind == "etap" and p.get("stage") not in PREV_STAGE:
+        raise ValueError(f"etap: {', '.join(PREV_STAGE)}")
+    if kind == "status_zdarzenia" and p.get("status") not in live.STATUS:
+        raise ValueError(f"status: {', '.join(live.STATUS)}")
+    if kind in ("wpis", "komunikat", "przypomnienie") and not (p.get("text") or "").strip():
+        raise ValueError("pusty tekst propozycji")
+    if kind == "dysponowanie" and inc is not None and p.get("minutes") is None:
+        st = db.query_rows("SELECT station_id FROM ops_unit WHERE id = %s", (p["unit_id"],))
+        p["minutes"] = live._eta(inc["h3"], st[0]["station_id"]) if st else None
+    return p
+
+
+def create(kind: str, params: dict, reason: str | None = None, *, incident_id: int | None = None,
+           area_id: str | None = None, source: str = "chat", evidence: dict | list | None = None, dedup: str | None = None,
+           ttl_min: int = 30, provider: str | None = None, emit: bool = True) -> dict | None:
+    """Nowa propozycja (albo None, gdy zbędna: duplikat, świeżo odrzucona, nieaktualna, limit na zdarzenie)."""
+    store.ensure()
+    inc = live.get(incident_id) if incident_id else None
+    p = _validate(kind, dict(params or {}), inc)
+    if inc is not None and check(kind, p, inc):
+        return None
+    if dedup:
+        if db.query_rows("""SELECT 1 FROM ai_proposal WHERE dedup = %s AND (status IN ('oczekuje', 'przyjęta')
+                            OR decided_at > now() - interval '60 minutes')""", (dedup,)):
+            return None
+    sig = json.dumps(p, sort_keys=True, ensure_ascii=False, default=str)
+    if db.query_rows("""SELECT 1 FROM ai_proposal WHERE status = 'oczekuje' AND kind = %s AND incident_id IS NOT DISTINCT FROM %s
+                        AND params = %s::jsonb""", (kind, incident_id, sig)):
+        return None
+    if incident_id and db.query_rows("SELECT count(*) n FROM ai_proposal WHERE incident_id = %s AND status = 'oczekuje'",
+                                     (incident_id,))[0]["n"] >= MAX_PER_INCIDENT:
+        return None
+    aid = inc["area_id"] if inc else area_id
+    title = _title(kind, p, inc)
+    r = db.query_rows("""INSERT INTO ai_proposal (incident_id, area_id, kind, title, params, reason, evidence, source, dedup,
+                                                  provider, expires_at)
+                         VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, %s, %s, %s, now() + %s * interval '1 minute')
+                         ON CONFLICT (dedup) WHERE status = 'oczekuje' DO NOTHING RETURNING *""",
+                      (incident_id, aid, kind, title, sig, (reason or "")[:1500] or None,
+                       json.dumps(evidence, ensure_ascii=False, default=str) if evidence else None, source, dedup,
+                       provider, ttl_min))
+    if not r:
+        return None
+    out = _out(r[0])
+    if emit:
+        team.emit("proposal", f"Propozycja AI: {title}", aid, "incident" if incident_id else "proposal",
+                  str(incident_id) if incident_id else str(out["id"]))
+    return out
+
+
+def _out(r: dict) -> dict:
+    x = _iso(r)
+    x["kind_label"] = KINDS.get(r["kind"], r["kind"])
+    return x
+
+
+def get(pid: int) -> dict:
+    store.ensure()
+    r = db.query_rows("""SELECT p.*, u.display_name decided_by_name FROM ai_proposal p LEFT JOIN app_user u ON u.id = p.decided_by
+                         WHERE p.id = %s""", (pid,))
+    if not r:
+        raise LookupError(f"Nie ma propozycji #{pid}")
+    return _out(r[0])
+
+
+def _expire(pid: int, why: str) -> None:
+    db.execute("""UPDATE ai_proposal SET status = 'wygasła', decided_at = now(), decision_note = %s
+                  WHERE id = %s AND status = 'oczekuje'""", (why, pid))
+
+
+def refresh() -> int:
+    """Wygasza nieaktualne propozycje (czas albo zmiana sytuacji). Zwraca liczbę wygaszonych."""
+    store.ensure()
+    n = 0
+    for r in db.query_rows("SELECT * FROM ai_proposal WHERE status = 'oczekuje'"):
+        why = "minął czas" if r["expires_at"] and r["expires_at"] < db.query_rows("SELECT now() t")[0]["t"] else None
+        if not why and r["incident_id"]:
+            try:
+                why = check(r["kind"], r["params"], live.get(r["incident_id"]))
+            except LookupError:
+                why = "zdarzenie usunięte"
+        if why:
+            _expire(r["id"], why)
+            n += 1
+    return n
+
+
+def pending(user: dict | None, ancestors, incident_id: int | None = None, include_decided: bool = False,
+            limit: int = 50) -> list[dict]:
+    refresh()
+    where, p = ["true"], []
+    if not include_decided:
+        where.append("p.status = 'oczekuje'")
+    if incident_id:
+        where.append("p.incident_id = %s")
+        p.append(incident_id)
+    rows = db.query_rows(f"""SELECT p.*, u.display_name decided_by_name FROM ai_proposal p
+                             LEFT JOIN app_user u ON u.id = p.decided_by WHERE {' AND '.join(where)}
+                             ORDER BY (p.status = 'oczekuje') DESC, p.at DESC LIMIT %s""", (*p, limit))
+    return [_out(r) for r in rows if user is None or auth.in_area(user["area_id"], r["area_id"], ancestors)]
+
+
+def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, params: dict | None = None) -> dict:
+    """Decyzja człowieka. Przyjęcie wykonuje działanie (z ewentualną zmianą parametrów — „Zmień”)."""
+    pr = get(pid)
+    if pr["status"] != "oczekuje":
+        raise ValueError(f"Propozycja #{pid} jest już {pr['status']}")
+    inc = live.get(pr["incident_id"]) if pr["incident_id"] else None
+    who = auth.signature(user) or "system"
+    if not accept:
+        db.execute("""UPDATE ai_proposal SET status = 'odrzucona', decided_by = %s, decided_at = now(), decision_note = %s
+                      WHERE id = %s""", ((user or {}).get("id"), (note or "")[:500] or None, pid))
+        team.emit("proposal_decision", f"Odrzucono propozycję AI: {pr['title']} ({who})" + (f" — {note}" if note else ""),
+                  pr["area_id"], "incident" if inc else "proposal", str(inc["id"]) if inc else str(pid), user)
+        auth.audit("ai_proposal_reject", "ai_proposal", str(pid), {"title": pr["title"], "note": note, "source": pr["source"]},
+                   pr["area_id"], user=user)
+        return get(pid)
+    p = dict(pr["params"])
+    if params:
+        p.update({k: v for k, v in params.items() if k in ("unit_id", "text", "status", "stage") and v})
+        p = _validate(pr["kind"], p, inc)
+    why = check(pr["kind"], p, inc) if inc else None
+    if why:
+        _expire(pid, why)
+        raise ValueError(f"Propozycja nieaktualna: {why}")
+    tag = f"z propozycji AI #{pid}"
+    k = pr["kind"]
+    if k == "dysponowanie":
+        live.dispatch(inc["id"], p["unit_id"], user, note=tag)
+    elif k == "etap":
+        live.dispatch_status(inc["id"], p["unit_id"], p["stage"], user)
+    elif k == "status_zdarzenia":
+        live.set_status(inc["id"], p["status"], user, note=tag)
+    elif k == "wpis":
+        live.add_log(inc["id"], user, p["text"], p.get("log_kind") or "uwaga", {"proposal": pid})
+    elif k == "komunikat":
+        team.emit("ai", f"{p['text']} ({who}, {tag})", pr["area_id"], "proposal", str(pid), user)
+    db.execute("""UPDATE ai_proposal SET status = 'przyjęta', decided_by = %s, decided_at = now(), decision_note = %s,
+                  params = %s::jsonb WHERE id = %s""",
+               ((user or {}).get("id"), (note or "")[:500] or None, json.dumps(p, ensure_ascii=False, default=str), pid))
+    team.emit("proposal_decision", f"Przyjęto propozycję AI: {pr['title']} ({who})", pr["area_id"],
+              "incident" if inc else "proposal", str(inc["id"]) if inc else str(pid), user)
+    auth.audit("ai_proposal_accept", "ai_proposal", str(pid),
+               {"title": pr["title"], "kind": k, "params": p, "changed": bool(params), "source": pr["source"],
+                "proposed_by": "Asystent AI", "approved_by": who}, pr["area_id"], user=user)
+    return get(pid)

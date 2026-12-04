@@ -434,6 +434,7 @@ from .auth import router as auth_router  # noqa: E402
 from .ops import router as ops_router  # noqa: E402
 from .team import router as team_router  # noqa: E402
 from .live import router as live_router  # noqa: E402
+from .ai import router as ai_router  # noqa: E402
 
 app.middleware("http")(auth_middleware)
 app.include_router(auth_router)
@@ -443,6 +444,28 @@ app.include_router(delta_router)
 app.include_router(infra_router)
 app.include_router(team_router)
 app.include_router(live_router)
+app.include_router(ai_router)
+
+
+def _ai_observer_loop():
+    """Obserwator akcji w procesie API (POZOGA_AI_OBSERVER=api) — gdy nie działa worker z harmonogramem."""
+    import threading
+
+    def loop():
+        import logging
+        import time as _t
+        from ..ai import observer
+        while True:
+            try:
+                observer.run()
+            except Exception as e:  # noqa: BLE001
+                logging.getLogger("pozoga.ai").warning("obserwator: %s", e)
+            _t.sleep(60)
+    threading.Thread(target=loop, name="ai-observer", daemon=True).start()
+
+
+if __import__("os").environ.get("POZOGA_AI_OBSERVER", "").lower() == "api":
+    _ai_observer_loop()
 
 
 # ------------------------------------------------------------------ frontend (build produkcyjny)

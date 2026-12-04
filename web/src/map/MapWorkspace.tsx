@@ -79,6 +79,17 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     return () => live.setPickPoint(null);
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const openLive = live.incidents.filter((i) => i.status !== "zakończone");
+  const pendingAi = live.proposals.filter((x) => x.status === "oczekuje").length;
+  // asystent: prośba z karty zdarzenia albo Ctrl+J — zakładka „Asystent” z kontekstem zdarzenia
+  useEffect(() => { if (live.askAi) { setSel(null); setPanel("ai"); setRightOpen(true); } }, [live.askAi?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!live.available) return;
+    const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") { e.preventDefault(); live.openAi(sel?.type === "op" ? +sel.id : null); }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [live.available, live.openAi, sel]);
 
   const replay = mode ? deltaMeta?.replays?.find((s: any) => s.id === mode) : null;
   const ready = !(replay && !rday);
@@ -273,6 +284,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
             <span className="ss-main"><LevelDot level={st.level} /><b>{area.short}:</b> {st.text}</span>
             {live.available && <button className={`ss-item link${openLive.length ? " ss-live" : ""}`} onClick={() => { setSel(null); setPanel("live"); setRightOpen(true); }}
               title="Zdarzenia w toku (dziennik akcji na żywo)">akcje <b>{openLive.length}</b></button>}
+            {live.available && pendingAi > 0 && <button className="ss-item link ss-ai" onClick={() => live.openAi(null)}
+              title="Propozycje asystenta AI czekające na decyzję (Ctrl+J — asystent)"><span className="ai-tag">AI</span> propozycje <b>{pendingAi}</b></button>}
             <button className="ss-item link" onClick={() => { setPanel("recs"); setRightOpen(true); }} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>
             <button className="ss-item link" onClick={() => { setPanel("fires"); setRightOpen(true); }} title="Aktywne pożary w obszarze">pożary <b>{fmt(status.fires?.active)}</b></button>
             <button className="ss-item link" onClick={() => { setPanel("hot"); setRightOpen(true); }} title="Obiekty krytyczne w strefach zagrożenia ≥ wysokie">zagrożone obiekty <b>{fmt(status.infra?.total)}</b></button>

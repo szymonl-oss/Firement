@@ -7,7 +7,7 @@ import json
 import time
 from collections import defaultdict
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -68,13 +68,17 @@ class CommentIn(BaseModel):
 
 
 @router.post("/reco/{reco_id:path}/comment")
-def add_comment(reco_id: str, body: CommentIn):
+def add_comment(reco_id: str, body: CommentIn, bg: BackgroundTasks):
     u = _write("feedback")
     _reco_area(reco_id, u)
     try:
         out = team.comment(reco_id, u, body.body)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+    from ..ai import team_ai
+    if team_ai.wants_ai(body.body):          # @AI — odpowiedź asystenta w wątku (w tle)
+        bg.add_task(team_ai.reply_in_thread, reco_id, body.body, u)
+        out["ai_pending"] = True
     return {**out, "comments": team.comments(reco_id)}
 
 

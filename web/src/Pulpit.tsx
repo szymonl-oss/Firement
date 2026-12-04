@@ -10,6 +10,7 @@ import type { MapApi } from "./map/SituationMap";
 import { SubscribeBox } from "./Ops";
 import { SECTOR_COLOR } from "./Infra";
 import { WarnCard, VulnerableCard, MiniMap } from "./PulpitCards";
+import { useLive } from "./live/store";
 
 /** Pulpit obszaru — strona startowa na każdym szczeblu (kraj, województwo, komenda PSP, gmina):
  *  co się dzieje, co nadchodzi, co zrobić, co jest zagrożone, jakie są siły; podjednostki do przejścia niżej. */
@@ -194,6 +195,7 @@ export default function Pulpit() {
       {!d || d.area.id !== areaId || area.id !== areaId ? <p className="muted">Wczytywanie obrazu sytuacji…</p> : (
         <>
           <Situation d={d} />
+          <LiveStrip />
 
           <div className="trio">
             <Changes d={d} kids={kids} />
@@ -403,4 +405,23 @@ function zadania(n: number) {
   if (n === 1) return "otwarte zadanie";
   const d = n % 10, t = n % 100;
   return d >= 2 && d <= 4 && (t < 12 || t > 14) ? "otwarte zadania" : "otwartych zadań";
+}
+
+
+/** Praca na żywo na Pulpicie: akcje w toku i propozycje AI czekające na decyzję (tylko instancja z kontami / ćwiczenie). */
+function LiveStrip() {
+  const live = useLive();
+  const { go } = useApp();
+  if (!live.available) return null;
+  const open = live.incidents.filter((i) => i.status !== "zakończone");
+  const pend = live.proposals.filter((p) => p.status === "oczekuje").length;
+  const urgent = open.filter((i) => i.priority === 1).length;
+  return (
+    <section className="card live-strip" aria-label="Praca na żywo">
+      <span><b>Akcje w toku: {open.length}</b>{urgent ? <span className="muted"> · pilne {urgent}</span> : ""}
+        {open.slice(0, 3).map((i) => <span key={i.id} className="muted"> · #{i.id} {i.title} ({i.status})</span>)}</span>
+      {pend > 0 && <span><span className="ai-tag">AI</span> propozycje do decyzji: <b>{pend}</b></span>}
+      <button className="link" onClick={() => go("mapa", { params: { panel: pend ? "ai" : "live" } })}>{pend ? "decyduj na mapie →" : "akcje na mapie →"}</button>
+    </section>
+  );
 }

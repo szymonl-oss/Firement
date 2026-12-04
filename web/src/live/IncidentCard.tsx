@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { cleanName } from "../ui";
 import { Close } from "../icons";
 import { STATUS, STAGES, PRIORITY, useLive, useIncident, ago, hm, type Detail, type NearUnit } from "./store";
+import { ProposalList, ReportDraft } from "./ai";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -10,7 +11,7 @@ const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w dro
  *  `extra` — miejsce na propozycje AI i asystenta (dokładane przez warstwę AI). */
 export default function IncidentCard({ id, onClose, onFocus, extra }: { id: number; onClose: () => void;
   onFocus: (lat: number, lon: number, zoom?: number) => void; extra?: (d: Detail) => React.ReactNode }) {
-  const { source, canWrite, bump } = useLive();
+  const { source, canWrite, bump, openAi } = useLive();
   const { d, setD, err } = useIncident(id);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -48,6 +49,11 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
         </div>
       )}
       {msg && <p className="small err" role="alert">{msg}</p>}
+      <ProposalList incidentId={id} />
+      <div className="row-btns inc-ai">
+        <button className="btn small" onClick={() => openAi(id)}><span className="ai-tag">AI</span> Zapytaj asystenta</button>
+        <ReportDraft id={id} />
+      </div>
       {extra?.(d)}
 
       <h3>Zastępy ({d.dispatches.filter((x) => x.status !== "zakończony").length} w akcji)</h3>
