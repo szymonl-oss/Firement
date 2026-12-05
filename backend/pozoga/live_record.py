@@ -297,7 +297,10 @@ class Recorder:
                 self.events.append({"t": t, "type": "report", "iid": iid, "data": _iso(ewidencja.get(iid))})
                 self._diff(t, extra=self._dep(st))
             elif "decide" in st:
-                pid = self.keys[st["decide"]]
+                pid = self.keys.get(st["decide"])
+                if pid is None:     # propozycja nie powstała (np. inne dane w CI) — ćwiczenie nagrywamy dalej bez tej decyzji
+                    log.warning("krok t=%s: decyzja %s pominięta — brak propozycji", t, st["decide"])
+                    continue
                 f0 = (db.query_rows("SELECT coalesce(max(id), 0) m FROM op_feature")[0]["m"]
                       if (self.P.get(pid) or {}).get("kind") in TERRAIN_KINDS else None)
                 self.P.decide(pid, user, bool(st.get("accept", True)))

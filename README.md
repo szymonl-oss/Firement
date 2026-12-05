@@ -861,7 +861,7 @@ Wynik to przedział, np. „24–50 min”.
 * `python -m pozoga.routing.graph build` buduje graf Polski (`data/derived/roads/graph.npz`, ok. 10–20 min z PBF Geofabrik).
 * `… region NAZWA lon0 lat0 lon1 lat1` tworzy wycinek regionalny z POI.
 * `python -m pozoga.export_static routing` tworzy wycinek dla przeglądarki.
-* `python -m pozoga.demo_bundle terrain <checkout demo-ref>` dopisuje wycinki grafu, paliwo i kafle DEM do paczki potoku demo.
+* `python -m pozoga.demo_bundle terrain <checkout demo-ref>` dopisuje wycinki grafu, paliwo, kafle DEM i zabudowę obszaru ćwiczeń (dla ludności w planie ewakuacji) do paczki potoku demo.
 * API: `GET /api/route`, `GET /api/route/profiles`, `GET|POST /api/live/incidents/{id}/terrain`, `GET /api/live/incidents/{id}/approach`.
 
 Ograniczenia:

@@ -112,6 +112,7 @@ def terrain(out: Path) -> dict:
     m = json.loads(mf.read_text())
     tmp = out / "_build"
     tmp.mkdir(exist_ok=True)
+    _buildings_export()
     f = tmp / "terrain.tar.gz"
     with tarfile.open(f, "w:gz") as t:
         for part in TERRAIN_PARTS:
@@ -129,6 +130,36 @@ def terrain(out: Path) -> dict:
     mf.write_text(json.dumps(m, indent=1))
     log.info("Paczka terenowa: %.1f MB", m["files"][-1]["bytes"] / 1e6)
     return m["files"][-1]
+
+
+def _buildings_export() -> None:
+    """Komórki zabudowy (`building_cell`, w paczce referencyjnej tylko schemat — cała Polska to ~1 mln wierszy) dla
+    obszarów wycinków grafu: `regions/<nazwa>.buildings.parquet`. Bez nich plan ewakuacji w nagraniu nie widzi ludności.
+    Brane są całe komórki r6 dotykające obszaru, bo udział ludności liczony jest w obrębie komórki r6."""
+    import pandas as pd
+    for bb in sorted((DATA_DIR / "derived" / "roads" / "regions").glob("*.bbox.json")):
+        w, s, e, n = json.loads(bb.read_text())
+        df = pd.DataFrame(db.query_rows("""
+            SELECT h3, h3_r6, n, ST_X(geom) lon, ST_Y(geom) lat FROM building_cell
+            WHERE h3_r6 IN (SELECT DISTINCT h3_r6 FROM building_cell WHERE geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326))""",
+                                        (w, s, e, n)))
+        name = bb.name.removesuffix(".bbox.json")
+        if df.empty:
+            log.warning("Zabudowa %s: brak komórek (building_cell pusta?)", name)
+            continue
+        df.to_parquet(bb.with_name(f"{name}.buildings.parquet"), index=False)
+        log.info("Zabudowa %s: %d komórek r9", name, len(df))
+
+
+def _buildings_restore() -> None:
+    import pandas as pd
+    if db.query_rows("SELECT EXISTS (SELECT 1 FROM building_cell) e")[0]["e"]:
+        return
+    for p in sorted((DATA_DIR / "derived" / "roads" / "regions").glob("*.buildings.parquet")):
+        df = pd.read_parquet(p)
+        db.upsert_df(df, "building_cell", key=["h3"], columns=["h3", "h3_r6", "n", "lat", "lon"],
+                     geom_sql={"geom": "ST_SetSRID(ST_MakePoint(lon::float8, lat::float8), 4326)"})
+        log.info("Zabudowa z %s: %d komórek", p.name, len(df))
 
 
 def _join(src: Path, f: dict, dest: Path) -> Path:
@@ -164,6 +195,7 @@ def restore(src: Path, pg: str, work: Path) -> None:
         with tarfile.open(by["terrain.tar.gz"], "r:gz") as t:
             t.extractall(DATA_DIR, filter="data")
         log.info("Dane terenowe (wycinki grafu, paliwo, DEM) rozpakowane")
+        _buildings_restore()
     n = {t: db.query_rows(f"SELECT count(*) n FROM {t}")[0]["n"] for t in ("grid_cell", "admin_unit", "risk_daily", "ops_unit")}
     log.info("Odtworzono: %s", n)
     if not n["grid_cell"] or not n["admin_unit"]:
