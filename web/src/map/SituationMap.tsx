@@ -49,6 +49,30 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
   focusRef.current = focus;
   const areaIdRef = useRef(area.id);
   areaIdRef.current = area.id;
+  // najnowsze warstwy / obszar / maska — nakładka deck.gl powstaje asynchronicznie (po buildStyle), więc w chwili jej
+  // utworzenia musi dostać bieżący stan, a nie pustą listę (inaczej po zmianie podkładu / motywu znikały wszystkie punkty)
+  const layersRef = useRef(layers);
+  layersRef.current = layers;
+  const areaRef = useRef(area);
+  areaRef.current = area;
+  const maskRef = useRef(mask);
+  maskRef.current = mask;
+  const [ovReady, setOvReady] = useState(false);
+  // warstwa użyta przez poprzednią instancję deck.gl (sprzed przebudowy mapy) jest już sfinalizowana — nowa nakładka
+  // dostaje jej kopię z tymi samymi właściwościami (ta sama instancja dałaby „deck.gl: assertion failed”)
+  const clones = useRef(new WeakMap<object, any>());
+  const composeLayers = () => {
+    const a = areaRef.current;
+    const ol = areaOutlineLayer(a);
+    const mk = compact ? null : areaMaskLayer(a, maskRef.current);
+    const own = (layersRef.current as any[]).flat(Infinity).filter(Boolean).map((l: any) => {
+      if (!l.lifecycle || l.lifecycle === "Awaiting state" || l.lifecycle === "Initialized" || l.lifecycle.startsWith("Matched")) return l;
+      let c = clones.current.get(l);
+      if (!c) { c = l.clone({}); clones.current.set(l, c); }
+      return c;
+    });
+    return [...(mk ? [mk] : []), ...own, ...(ol ? [ol] : [])];
+  };
 
   useEffect(() => {
     let alive = true;
@@ -64,7 +88,7 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
         m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
         m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
       }
-      const ov = new MapboxOverlay({ interleaved: false, layers: [] });
+      const ov = new MapboxOverlay({ interleaved: false, layers: composeLayers() });
       m.addControl(ov as any);
       m.on("zoomend", () => onZoom?.(m!.getZoom()));
       if (!compact) {
@@ -83,7 +107,10 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
         setReady(true);
       });
       map.current = m; overlay.current = ov;
-      if (!compact) (window as any).__pozogaMap = m;    // do testów E2E (Playwright) i diagnostyki
+      setOvReady(true);
+      // do testów E2E (Playwright) i diagnostyki
+      ((window as any).__pozogaOverlays ||= {})[compact ? "mini" : "main"] = ov;
+      if (!compact) (window as any).__pozogaMap = m;
       if (restore) { /* kamera z poprzedniej instancji */ }
       else if (focusRef.current) m.jumpTo({ center: [focusRef.current.lon, focusRef.current.lat], zoom: focusRef.current.zoom ?? 9 });   // link z kamerą (?ll=) przed utworzeniem mapy
       else if (area.id !== "pl") fitArea(m, area, compact ? 10 : 40);
@@ -103,7 +130,7 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
     return () => {
       alive = false;
       if (m && !compact) { const c = m.getCenter(); lastView = { at: Date.now(), area: areaIdRef.current, center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() }; }
-      m?.remove(); map.current = null;
+      m?.remove(); map.current = null; overlay.current = null;
     };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   // teren (DEM, cieniowanie, warstwice, 3D) i nakładki ewidencyjne — bez przebudowy mapy
@@ -155,10 +182,8 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
     else fitArea(map.current, area, compact ? 10 : 40);
   }, [area.id]);
   useEffect(() => {
-    const ol = areaOutlineLayer(area);
-    const mk = compact ? null : areaMaskLayer(area, mask);
-    overlay.current?.setProps({ layers: [...(mk ? [mk] : []), ...layers, ...(ol ? [ol] : [])] });
-  }, [layers, area, mask]);
+    if (ovReady) overlay.current?.setProps({ layers: composeLayers() });
+  }, [layers, area, mask, ovReady]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className={`map-wrap${compact ? " compact" : ""}`}>

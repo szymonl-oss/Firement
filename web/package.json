@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:terrain": "node scripts/test-terrain.mjs && node scripts/test-route.mjs"
+    "test:terrain": "node scripts/test-terrain.mjs && node scripts/test-route.mjs",
+    "e2e": "node e2e/run.cjs"
   },
   "dependencies": {
     "@deck.gl/core": "^9.1.0",
