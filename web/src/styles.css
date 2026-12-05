@@ -1490,7 +1490,8 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
   font-size: 0.85em; color: var(--text-secondary); }
 .basis-lab.warn { border-color: var(--warning); color: var(--warning); }
 .basis-missing { display: block; color: var(--warning); }
-.wx-box, .obj-box { margin: 8px 0; }
+.info-box { margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+.info-box > summary { cursor: pointer; }
 .wx-box .wx-now { font-weight: 600; }
 .wx-box table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .wx-box td, .wx-box th { padding: 1px 6px; text-align: right; }

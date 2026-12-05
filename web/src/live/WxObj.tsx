@@ -30,7 +30,7 @@ export function WxObjSection({ d }: { d: Detail }) {
   }, [d.lat, d.lon]);
   if (STATIC) {
     return (
-      <details className="acts wx-box" data-testid="wx-box">
+      <details className="info-box wx-box" data-testid="wx-box">
         <summary>Pogoda i obiekty w pobliżu</summary>
         <p className="small muted">W demo pogoda zdarzenia pochodzi ze scenariusza ćwiczenia (etykieta „ćwiczenie”). W wersji z serwerem tutaj jest
           pomiar z najbliższej stacji IMGW / DWD (odległość, wiek), prognoza ICON z DWD skorygowana o zmierzony błąd i obiekty
@@ -40,7 +40,7 @@ export function WxObjSection({ d }: { d: Detail }) {
   }
   return (
     <>
-      <details className="acts wx-box" data-testid="wx-box" open>
+      <details className="info-box wx-box" data-testid="wx-box" open>
         <summary>Pogoda w miejscu zdarzenia</summary>
         {err && <p className="small err">Nie udało się pobrać: {err}</p>}
         {!wx && !err && <p className="small muted">…</p>}
@@ -62,7 +62,7 @@ export function WxObjSection({ d }: { d: Detail }) {
           </details>
         </>}
       </details>
-      <details className="acts obj-box" data-testid="obj-box">
+      <details className="info-box obj-box" data-testid="obj-box">
         <summary>Obiekty ważne dla PSP w promieniu 1 km{obj ? ` (${obj.liczba})` : ""}</summary>
         {!obj ? <p className="small muted">…</p> : <>
           <p className="small">{Object.entries(obj.wg_kategorii).map(([c, n]) => (
