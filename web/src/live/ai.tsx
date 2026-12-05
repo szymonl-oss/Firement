@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { cleanName } from "../ui";
-import { useLive, ago, type AiEvent, type AiMeta, type NearUnit, type Proposal } from "./store";
+import { useLive, ago, type AiEvent, type AiMeta, type Critique, type NearUnit, type Proposal } from "./store";
 
 /** Warstwa AI w interfejsie: asystent (czat ze strumieniem), propozycje do akceptacji, szkic meldunku.
  *  Zasada widoczna wszędzie: AI proponuje, człowiek decyduje — każda decyzja trafia do dziennika zmian. */
@@ -8,6 +8,40 @@ import { useLive, ago, type AiEvent, type AiMeta, type NearUnit, type Proposal }
 const SOURCE: Record<string, string> = { obserwator: "obserwator akcji", chat: "czat", agent: "agent", "człowiek": "człowiek",
   watek: "wątek", scenariusz: "ćwiczenie" };
 const srcLabel = (s: string) => (s.startsWith("meldunek") ? "odczyt meldunku" : SOURCE[s] || s);
+const CRIT_LABEL: Record<string, string> = { konflikt: "konflikt", ryzyko: "ryzyko", uwaga: "uwaga" };
+
+/** Uwagi Krytyka do propozycji: konflikt (ta sama jednostka gdzie indziej), ryzyko (miejsce wobec prognozy), uwaga. */
+export function Critiques({ c }: { c?: Critique[] | null }) {
+  if (!c?.length) return null;
+  return <ul className="crit-list">{c.map((x, i) => (
+    <li key={i} className={`crit lv-${x.level}`}><b>Krytyk · {CRIT_LABEL[x.level] || x.level}:</b> {x.text}</li>))}</ul>;
+}
+
+type PlanRow = { incident_id: number; incident: string; unit_id: string; unit_name: string; unit_kind: string; minutes: number; types: string[] };
+
+/** Plan sił optymalizatora (wiele zdarzeń): tabela przydziałów z zaznaczaniem wierszy i porównanie z „najbliższym wolnym”. */
+function PlanTable({ p, sel, setSel, edit }: { p: Proposal; sel: number[]; setSel: (x: number[]) => void; edit: boolean }) {
+  const rows: PlanRow[] = p.params?.rows || [];
+  const c = p.params?.compare || {};
+  return (
+    <div className="plan-tab">
+      <table className="small">
+        <thead><tr>{edit && <th aria-label="wykonać" />}<th>Zdarzenie</th><th>Jednostka</th><th>Za</th><th>Dojazd</th></tr></thead>
+        <tbody>{rows.map((r, k) => (
+          <tr key={k} className={sel.includes(k) ? "" : "off"}>
+            {edit && <td><input type="checkbox" checked={sel.includes(k)} aria-label={`Wykonać: ${cleanName(r.unit_name)}`}
+              onChange={(e) => setSel(e.target.checked ? [...sel, k].sort((a, b) => a - b) : sel.filter((x) => x !== k))} /></td>}
+            <td>{r.incident}</td><td><b>{cleanName(r.unit_name)}</b> <span className="muted">{r.unit_kind}</span></td>
+            <td>{r.types.join(", ")}</td><td>{Math.round(r.minutes)} min</td>
+          </tr>))}</tbody>
+      </table>
+      <p className="small muted plan-cmp">Plan: łącznie {Math.round(c.opt_minutes ?? 0)} min dojazdu
+        {c.opt_emptied?.length ? `, bez gotowego PSP: ${c.opt_emptied.join(", ")}` : ""} · „najbliższy wolny po kolei”: {Math.round(c.greedy_minutes ?? 0)} min
+        {c.greedy_short ? `, niepokryte ${c.greedy_short}` : ""}{c.greedy_emptied?.length ? `, bez gotowego PSP: ${c.greedy_emptied.join(", ")}` : ""}.
+        {(p.params?.short || []).length ? ` Nadal brakuje: ${p.params.short.map((x: any) => `${x.type}×${x.n} (#${x.incident_id})`).join(", ")}.` : ""}</p>
+    </div>
+  );
+}
 
 export function useAiMeta() {
   const { source, available } = useLive();
@@ -28,8 +62,11 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
   const [err, setErr] = useState<string | null>(null);
   const open = p.status === "oczekuje";
   const site = (p.kind === "miejsce_sd" || p.kind === "miejsce_pps") && Array.isArray(p.params?.options);
+  const water = p.kind === "punkt_wody" && Array.isArray(p.params?.options);
+  const plan = p.kind === "dysponowanie_plan" && Array.isArray(p.params?.rows);
   const [opt, setOpt] = useState<number>(p.params?.option || 1);
-  const editable = p.kind === "wpis" || p.kind === "komunikat" || (p.kind === "dysponowanie" && p.incident_id) || site;
+  const [sel, setSel] = useState<number[]>(plan ? (p.params.selected ?? p.params.rows.map((_: any, k: number) => k)) : []);
+  const editable = p.kind === "wpis" || p.kind === "komunikat" || (p.kind === "dysponowanie" && p.incident_id) || site || water;
   const decide = async (accept: boolean, extra: any = {}) => {
     setBusy(true); setErr(null);
     try { await source.ai.decide(p.id, { accept, ...extra }); setMode(""); bump(); }
@@ -41,23 +78,46 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
       source.nearest(p.incident_id, { limit: 6 }).then((r) => { setNear(r); setUnit(p.params?.unit_id || r[0]?.id || ""); }).catch(() => setNear([]));
     }
   };
+  const undo = async () => {
+    if (!source.swarm) return;
+    setBusy(true); setErr(null);
+    try { await source.swarm.undo(p.id); bump(); } catch (e: any) { setErr(e?.message || String(e)); } finally { setBusy(false); }
+  };
   return (
-    <li className={`prop st-${p.status}`} data-proposal={p.id}>
-      <span className="eyebrow"><span className="ai-tag">AI</span> propozycja · {p.kind_label} · {srcLabel(p.source)} · {ago(p.at)}</span>
+    <li className={`prop st-${p.status}${p.auto ? " auto" : ""}`} data-proposal={p.id} data-kind={p.kind}>
+      <span className="eyebrow"><span className="ai-tag">AI</span> {p.agent_name ? <b className="agent-tag">{p.agent_name}</b> : "propozycja"}
+        {" "}· {p.kind_label} · {srcLabel(p.source)} · {ago(p.at)}</span>
       <b className="prop-title">{p.title}</b>
       {p.reason && !compact && <span className="small prop-why">{p.reason}</span>}
-      {!open && <span className="small muted">{p.status}{p.decided_by_name ? ` — ${cleanName(p.decided_by_name)}` : ""}
-        {p.decision_note ? ` (${p.decision_note})` : ""}</span>}
+      <Critiques c={p.critique} />
+      {plan && <PlanTable p={p} sel={sel} setSel={setSel} edit={open && canWrite} />}
+      {water && !compact && open && mode !== "edit" && (() => {
+        const o = p.params.options[Math.max(0, (p.params.option || 1) - 1)];
+        return o ? <span className="small prop-why">Wariant 1: {o.supply?.text}. {(o.why || []).slice(0, 2).join("; ")}.</span> : null;
+      })()}
+      {p.auto && <span className="small auto-line"><span className="chip auto-chip">wykonane automatycznie</span>
+        {p.status === "cofnięta" ? " — cofnięte" : " czynność niskiego ryzyka (autopilot)"}
+        {p.status === "przyjęta" && canWrite && source.swarm && <button className="btn small" disabled={busy} onClick={undo}>Cofnij</button>}</span>}
+      {!open && !p.auto && <span className="small muted">{p.status}{p.decided_by_name ? ` — ${cleanName(p.decided_by_name)}` : ""}
+        {p.decision_note ? ` (${p.decision_note})` : ""}{p.superseded_by ? ` · zastąpiona przez #${p.superseded_by}` : ""}</span>}
       {open && canWrite && mode === "" && (
         <div className="prop-btns">
-          <button className="btn primary small" disabled={busy} onClick={() => decide(true)}>Przyjmij</button>
+          <button className="btn primary small" disabled={busy || (plan && !sel.length)}
+            onClick={() => decide(true, plan ? { selected: sel } : {})}>
+            {plan && sel.length < p.params.rows.length ? `Przyjmij zaznaczone (${sel.length})` : "Przyjmij"}</button>
           {editable && <button className="btn small" disabled={busy} onClick={startEdit}>Zmień</button>}
           <button className="btn small" disabled={busy} onClick={() => setMode("reject")}>Odrzuć</button>
         </div>
       )}
       {open && mode === "edit" && (
         <div className="prop-edit">
-          {site ? (
+          {water ? (
+            <fieldset className="prop-opts small"><legend>Punkt czerpania (najbliższe po drogach)</legend>
+              {(p.params.options as { id: string; kind: string; name?: string; road_m: number; why: string[]; supply: { text: string } }[]).map((o, k) => (
+                <label key={o.id}><input type="radio" name={`opt-${p.id}`} checked={opt === k + 1} onChange={() => setOpt(k + 1)} />
+                  {" "}<b>{k + 1}.</b> {o.kind}{o.name ? ` „${o.name}”` : ""}, {o.road_m} m — {o.supply.text}</label>))}
+            </fieldset>
+          ) : site ? (
             <fieldset className="prop-opts small"><legend>Wariant (numery jak na mapie)</legend>
               {(p.params.options as { rank: number; why: string[]; dist_m: number; drive_min: number | null }[]).map((o) => (
                 <label key={o.rank}><input type="radio" name={`opt-${p.id}`} checked={opt === o.rank} onChange={() => setOpt(o.rank)} />
@@ -70,9 +130,9 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
               </select></label>)
           ) : <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Treść propozycji" />}
           <div className="prop-btns">
-            <button className="btn primary small" disabled={busy || (site ? false : p.kind === "dysponowanie" ? !unit : !text.trim())}
-              onClick={() => decide(true, site ? { option: opt } : p.kind === "dysponowanie" ? { unit_id: unit } : { text })}>
-              {site ? `Przyjmij wariant ${opt}` : "Przyjmij zmienioną"}</button>
+            <button className="btn primary small" disabled={busy || (site || water ? false : p.kind === "dysponowanie" ? !unit : !text.trim())}
+              onClick={() => decide(true, site || water ? { option: opt } : p.kind === "dysponowanie" ? { unit_id: unit } : { text })}>
+              {site || water ? `Przyjmij wariant ${opt}` : "Przyjmij zmienioną"}</button>
             <button className="btn small" onClick={() => setMode("")}>Anuluj</button>
           </div>
         </div>
@@ -95,7 +155,9 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
 /** Lista oczekujących propozycji (cały obszar albo jedno zdarzenie). */
 export function ProposalList({ incidentId, compact, empty }: { incidentId?: number; compact?: boolean; empty?: React.ReactNode }) {
   const { proposals } = useLive();
-  const rows = proposals.filter((p) => p.status === "oczekuje" && (!incidentId || p.incident_id === incidentId));
+  const rows = proposals.filter((p) => p.status === "oczekuje" && (!incidentId || p.incident_id === incidentId
+    || (p.incident_id == null && (p.params?.incidents || []).includes(incidentId))))
+    .sort((a, b) => (b.priority ?? 30) - (a.priority ?? 30) || b.id - a.id);
   if (!rows.length) return <>{empty ?? null}</>;
   return (
     <section className="props">

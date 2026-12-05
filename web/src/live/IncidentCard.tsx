@@ -10,6 +10,8 @@ import { CasSection } from "./Casualties";
 import { ReportSection } from "./Report";
 import { ActionsSection } from "./Actions";
 import { ObjectSection, WithinLine } from "./ObjectCard";
+import { SwarmSection } from "./Swarm";
+import { useApp } from "../context";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -19,6 +21,7 @@ const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w dro
 export default function IncidentCard({ id, onClose, onFocus, extra }: { id: number; onClose: () => void;
   onFocus: (lat: number, lon: number, zoom?: number) => void; extra?: (d: Detail) => React.ReactNode }) {
   const { source, canWrite, bump, openAi } = useLive();
+  const { go } = useApp();
   const { d, setD, err } = useIncident(id);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -61,7 +64,10 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       <div className="row-btns inc-ai">
         <button className="btn small" onClick={() => openAi(id)}><span className="ai-tag">AI</span> Zapytaj asystenta</button>
         <ReportDraft id={id} />
+        {!closed && <button className="btn small kdr-link" title="Widok dowódcy na miejscu: mapa na cały ekran, 3 najważniejsze propozycje, wskaźniki, szybki meldunek"
+          onClick={() => go("mapa", { keepParams: true, params: { kdr: String(id), op: String(id) } })}>Widok KDR</button>}
       </div>
+      <SwarmSection id={id} />
       {extra?.(d)}
       <WithinLine d={d} />
       <ObjectSection d={d} />
@@ -119,10 +125,11 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       )}
       <ol className="timeline">
         {[...d.log].reverse().map((l) => (
-          <li key={l.id} className={`tl k-${l.kind} a-${l.author_kind}`}>
+          <li key={l.id} className={`tl k-${l.kind} a-${l.author_kind}${l.retracted_at ? " retracted" : ""}`}>
             <span className="tl-time">{hm(l.at)}</span>
             <span className="tl-body"><span className="eyebrow">{l.kind_label} · {cleanName(l.author_name)}{l.author_kind === "ai" ? " · AI" : ""}</span>
-              <span>{l.text}</span></span>
+              <span className={l.retracted_at ? "struck" : ""}>{l.text}</span>
+              {l.retracted_at && <span className="small muted">cofnięte {hm(l.retracted_at)} — czynność autopilota wycofana</span>}</span>
           </li>
         ))}
       </ol>

@@ -15,7 +15,11 @@ kolejki), `plan` (planer przydziału; `accept` — nagranie przyjmuje trasy, że
 (warunki z miejsca, rysunek), `forces` (obserwator sił: przesunięcia), a dla spektrum PSP (Z): `ewid` (rodzaj, parametry
 wielkości), `hazmat` (substancja i strefy od KDR), `casualties` (karty START: `add`, `update` wg kolejności), `checklist`
 (działania z pkt 16), `stage_all` (etap wszystkich zastępów z propozycji zestawu wg wytycznych), `report` (migawka IzZ)
-`close_route` (zamknięcie drogi na trasie jadącego zastępu) i `terrain` (plan terenowy AI: trasy sił, ewakuacja, terminy, SD/PPS — wymaga grafu drogowego, bez niego pomijany). Nagranie zawiera też obrazy taktyczne zdarzeń,
+`close_route` (zamknięcie drogi na trasie jadącego zastępu) i `terrain` (plan terenowy AI: trasy sił, ewakuacja, terminy, SD/PPS — wymaga grafu drogowego, bez niego pomijany).
+Rój agentów (H): `swarm` (takt roju po wskazanych zdarzeniach, opcjonalnie tylko wybrani agenci; zapisuje stan
+agentów i fakty), `forecast` (prognoza ćwiczeniowa dla Prognosty: zmiana wiatru, komórka burzowa — dane ćwiczeniowe),
+`autonomy` (poziom agenta przy zdarzeniu), `undo` (cofnięcie czynności autopilota). Uwagi Krytyka i propozycje
+zastąpione planem sił trafiają do nagrania jako osobne zdarzenia. Nagranie zawiera też obrazy taktyczne zdarzeń,
 macierz dojazdów zastępów do komórek komend (`cover` — odtwarzacz liczy z niej pokrycie po decyzjach oglądającego)
 i stałe kolejki (`settings`).
 """
@@ -55,6 +59,10 @@ def _shift(sec: float) -> None:
                f"onscene_at = onscene_at - interval '{iv}', returning_at = returning_at - interval '{iv}', "
                f"done_at = done_at - interval '{iv}'")
     db.execute(f"UPDATE ai_proposal SET at = at - interval '{iv}', expires_at = expires_at - interval '{iv}'")
+    if db.query_rows("SELECT to_regclass('swarm_fact') r")[0]["r"]:      # fakty roju starzeją się z czasem scenariusza
+        db.execute(f"""UPDATE swarm_fact SET at = at - interval '{iv}', valid_to = valid_to - interval '{iv}',
+                       value = CASE WHEN value ? 'at' THEN jsonb_set(value, '{{at}}',
+                                    to_jsonb(((value->>'at')::timestamptz - interval '{iv}')::text)) ELSE value END""")
     for tbl, cols in (("op_call", ("at", "updated_at", "done_at")), ("op_feature", ("at", "removed_at")),
                       ("op_move", ("at", "ended_at"))):
         if db.query_rows("SELECT to_regclass(%s) r", (tbl,))[0]["r"]:
@@ -94,6 +102,8 @@ class Recorder:
         self.t = 0.0
         self.chats: dict[str, list] = {}
         self.ids: dict[int, int] = {}           # numer zdarzenia w scenariuszu → id w bazie
+        self.crit: dict[int, str] = {}          # uwagi Krytyka już zapisane (id propozycji → podpis)
+        self.sup: set[int] = set()              # propozycje zastąpione (planem sił) już zapisane
 
     # ---------------------------------------------------------------- różnice stanu → zdarzenia
     def _diff(self, t: float, extra: dict | None = None, collect_keys: dict | None = None, discard: bool = False) -> list[dict]:
@@ -134,6 +144,15 @@ class Recorder:
                                                                          and (nd or "").startswith(pat[:-1]) and key not in self.keys):
                     self.keys[key] = p["id"]
             out.append({"type": "proposal", "p": pp})
+        for p in db.query_rows("SELECT id, critique, superseded_by, decision_note FROM ai_proposal WHERE critique IS NOT NULL "
+                               "OR superseded_by IS NOT NULL ORDER BY id"):
+            sig = json.dumps(p["critique"], ensure_ascii=False, sort_keys=True) if p["critique"] else None
+            if sig and self.crit.get(p["id"]) != sig:
+                self.crit[p["id"]] = sig
+                out.append({"type": "critique", "pid": p["id"], "critique": p["critique"]})
+            if p["superseded_by"] and p["id"] not in self.sup:
+                self.sup.add(p["id"])
+                out.append({"type": "supersede", "pid": p["id"], "by": p["superseded_by"], "note": p["decision_note"]})
         if discard:
             return []
         for e in out:
@@ -146,6 +165,24 @@ class Recorder:
     def _entry(self, l: dict) -> dict:
         return {"id": l["id"], "kind": l["kind"], "kind_label": l["kind_label"], "author_kind": l["author_kind"],
                 "author_name": l["author_name"], "text": l["text"], "data": l.get("data")}
+
+    @staticmethod
+    def _wind_from(iid: int, v) -> float:
+        """Kierunek wiatru w kroku `forecast`: liczba [°] albo „@sd”, „@pps+180” — azymut od zdarzenia do ostatniego
+        obiektu danego rodzaju na mapie (+ przesunięcie). „@sd” = obiekt pod wiatr, „@sd+180” = wiatr niesie dym na obiekt.
+        Dzięki temu ćwiczenie nie zależy od tego, który wariant miejsca wybrał plan terenowy w dniu nagrania."""
+        if not isinstance(v, str):
+            return float(v)
+        from .swarm.agents.forecast import bearing
+        kind, _, off = v.lstrip("@").partition("+")
+        inc = live.get(iid)
+        r = db.query_rows("SELECT geom FROM op_feature WHERE incident_id = %s AND kind = %s AND removed_at IS NULL "
+                          "ORDER BY id DESC LIMIT 1", (iid, kind))
+        if not r or (r[0]["geom"] or {}).get("type") != "Point":
+            log.warning("forecast: brak obiektu %s przy zdarzeniu %s — wiatr z 270°", kind, iid)
+            return 270.0
+        x, y = r[0]["geom"]["coordinates"][:2]
+        return round((bearing(inc["lat"], inc["lon"], y, x) + float(off or 0)) % 360, 1)
 
     def _dep(self, step: dict) -> dict:
         if step.get("requires"):
@@ -296,6 +333,37 @@ class Recorder:
                     ewidencja.save(iid, user, r["fields"])
                 self.events.append({"t": t, "type": "report", "iid": iid, "data": _iso(ewidencja.get(iid))})
                 self._diff(t, extra=self._dep(st))
+            elif "swarm" in st:
+                # takt roju: wszyscy agenci (albo `only`) po wskazanych zdarzeniach; propozycje z podpisem agenta, czynności
+                # autopilota (wpis + oznaczenie auto), uwagi Krytyka, plan sił — oraz migawka stanu roju i obraz taktyczny
+                from .swarm import coordinator
+                sw = st["swarm"]
+                ids = [self.ids[n] for n in (sw.get("incidents") or list(self.ids))]
+                coordinator.tick(ids, only=set(sw["only"]) if sw.get("only") else None)
+                self._diff(t, extra=self._dep(st), collect_keys=st.get("keys"))
+                for iid in ids:
+                    self._swarm(t, iid)
+                    self._tactical(t, iid)
+            elif "forecast" in st:
+                from .swarm.agents import forecast
+                f = st["forecast"]
+                iid = self.ids[f["incident"]]
+                wind = [{**w, "from": self._wind_from(iid, w["from"])} for w in f.get("wind") or []] or None
+                forecast.set_exercise(iid, wind, f.get("storm"),
+                                      f.get("note") or "dane ćwiczeniowe")
+            elif "autonomy" in st:
+                from .swarm import blackboard
+                a = st["autonomy"]
+                blackboard.set_level(a["agent"], a["level"], f"incident:{self.ids[a['incident']]}", user)
+                self._swarm(t, self.ids[a["incident"]])
+            elif "undo" in st:
+                pid = self.keys.get(st["undo"])
+                if pid is None:
+                    log.warning("krok t=%s: cofnięcie %s pominięte — brak czynności", t, st["undo"])
+                    continue
+                self.P.undo(pid, user)
+                self.events.append({"t": t, "type": "undo", "pid": pid})
+                self._diff(t, discard=True)
             elif "decide" in st:
                 pid = self.keys.get(st["decide"])
                 if pid is None:     # propozycja nie powstała (np. inne dane w CI) — ćwiczenie nagrywamy dalej bez tej decyzji
@@ -339,7 +407,13 @@ class Recorder:
                 "duration_s": scn["duration_s"], "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "provider": providers.provider_name() if providers.model_available() else "offline",
                 "user_name": ua["name"], "keys": self.keys, "events": self.events, "chats": self.chats, "drafts": drafts,
-                "questions": scn.get("questions", []), "cover": self._cover(), "settings": self._settings()}
+                "questions": scn.get("questions", []), "cover": self._cover(), "settings": self._settings(),
+                "agents": self._agents()}
+
+    def _agents(self) -> list[dict]:
+        from .swarm.agent import LEVEL_LABEL, ordered
+        return [{**a.card(), "level": "auto", "level_label": LEVEL_LABEL["auto"], "sees": [], "last_error": None,
+                 "last_tick": None, "last_ms": None, "pending": 0, "total": 0, "auto": 0} for a in ordered()]
 
     def _observe_z(self, iid: int) -> None:
         """Reguły obserwatora spektrum PSP: zestaw wg wytycznych, poszkodowani „czerwoni”, ewakuacja ze strefy."""
@@ -350,6 +424,21 @@ class Recorder:
                 f(inc)
             except Exception as e:  # noqa: BLE001 — jedna reguła nie zatrzymuje nagrania
                 log.warning("obserwator %s #%s: %s", f.__module__, iid, e)
+
+    def _swarm(self, t: float, iid: int) -> None:
+        """Migawka roju dla odtwarzacza: karty agentów z poziomem i „co widzi”, fakty (bez dużych geometrii)."""
+        from .swarm import coordinator
+        try:
+            s = coordinator.status(live.get(iid), limit=1)
+        except Exception as e:  # noqa: BLE001
+            log.warning("rój #%s: %s", iid, e)
+            return
+        facts = [{k: f[k] for k in ("agent", "key", "at")} | {"value": {k: v for k, v in (f["value"] or {}).items() if k != "geometry"}}
+                 for f in s["facts"] if f["key"] != "prognoza_punkt"]
+        agents = [{k: a[k] for k in ("id", "name", "role", "icon", "scope", "order", "level", "level_label", "sees", "last_error")}
+                  for a in s["agents"]]
+        self.events.append({"t": t, "type": "swarm", "iid": iid, "snap": json.loads(json.dumps(
+            {"t": t, "agents": agents, "facts": facts}, default=str))})
 
     def _tactical(self, t: float, iid: int) -> None:
         from . import tactical

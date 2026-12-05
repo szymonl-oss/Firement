@@ -31,6 +31,7 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | **Delta: skutki i obserwacje** | Model skutków (LightGBM: spodziewane interwencje PSP gmina × dzień, w silniku dla wichur), prognoza zespołowa ECMWF ENS z ECMWF Open Data (prawdopodobieństwo poziomów na siatce 0,25°), opad z radaru 24 h, próba modelu podtopień na gęstej sieci posterunków IMGW, zalew z satelity Sentinel-1 (Copernicus GFM) z potwierdzeniem hydrologicznym i zamykaniem dróg | `delta/impact.py`, `ingest/ecmwf_ens.py`, `ingest/ensemble.py`, `ingest/opad.py`, `ingest/radar.py`, `ingest/gfm.py`, `web/src/ImpactQuality.tsx` |
 | **Opad obserwowany „na dziś”** | Posterunki telemetryczne IMGW co 10 min (~790, opad 10-min i poryw), radar kalibrowany na bieżąco do posterunków (mean-field bias z par godzinowych, ocena leave-one-station-out), korekta przy posterunkach, sumy 1 / 3 / 6 / 24 h; w dobie 0 silnika opad ≥ kryteriów IMGW i poryw zmierzony | `ingest/telemetry.py`, `ingest/radar.py`, `delta/observed.py` |
 | **Praca na żywo z AI** | Dziennik akcji (zgłoszenia, dysponowanie zastępów z czasem dojazdu, etapy, meldunki tekstem) widoczny u wszystkich w ≤ 2 s; asystent AI z narzędziami tylko do odczytu, obserwator akcji, odczyt meldunków, szkic meldunku dla przełożonych, @AI w wątkach i streszczenie zmiany. **AI tylko proponuje — decyduje człowiek.** W demo: ćwiczenie z nagranym przebiegiem | `live.py`, `ai/`, `api/live.py`, `api/ai.py`, `web/src/live/` |
+| **Rój agentów AI** | 12 agentów na wspólnej tablicy faktów (Prognosta, Woda, Optymalizator sił MILP, Krytyk + dotychczasowe moduły jako agenci): podpis agenta na każdej propozycji, priorytety (życie > bezpieczeństwo ratowników > rozwój zdarzenia > logistyka > dokumentacja), autopilot niskiego ryzyka z „Cofnij”, poziom na agenta; widok KDR na tablet i telefon | `swarm/`, `api/swarm.py`, `web/src/live/Swarm.tsx`, `web/src/live/Kdr.tsx` |
 | **Praca zespołowa** | Przydział zadań (rekomendacji) do kont, komentarze z @wzmiankami, zdarzenia na żywo (SSE: dzwonek, toasty), widok Sztab z tablicą zadań i obecnością, przekazanie dyżuru z raportem zmiany i potwierdzeniem przejęcia | `team.py`, `api/team.py`, `web/src/team.tsx`, `web/src/Sztab.tsx` |
 | **Konta, role i dziennik zmian** | Logowanie (argon2id, sesja w ciasteczku HttpOnly, CSRF), role admin / dyżurny / analityk / obserwator z obszarem konta, podpis decyzji z konta, dziennik zmian spięty łańcuchem sha256 | `auth.py`, `api/auth.py`, `web/src/auth.tsx`, `web/src/Journal.tsx` |
 | **Infrastruktura** | Techniczny podgląd Polski z OSM: 39 rodzajów obiektów w 10 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, górnictwo, ratownictwo i zdrowie, obiekty wrażliwe, łączność), obrysy dużych obiektów, krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
@@ -875,7 +876,59 @@ Ograniczenia:
 * **Czas ewakuacji to szacunek** z założeń o powiadomieniu, liczbie aut i przepustowości. Nie uwzględnia osób bez samochodu ani ewakuacji obiektów (szpitale, DPS) — te wymagają osobnego planu.
 * Linia wzroku SD liczona jest po rzeźbie terenu (NMT), **bez drzew i budynków**. Łączność radiowa nie jest modelowana; przewaga wysokości to tylko przesłanka.
 * W demo trasa zaczyna się i kończy w najbliższym węźle grafu (do kilkudziesięciu metrów), a działa tylko w obszarze ćwiczeń.
-* Optymalne dysponowanie sił (MILP / VRP z wieloma zdarzeniami) to następny etap; dziś AI proponuje trasy i miejsca dla sił już zadysponowanych.
+* Przydział sił do wielu zdarzeń naraz (MILP) robi Optymalizator roju — zob. „Rój agentów AI”. Trasy i miejsca liczone są dla sił już zadysponowanych.
+
+## Rój agentów AI: przedłużenie ręki dyżurnego SK i KDR
+
+Jeden rój na serwerze, dwa widoki:
+* **dyżurny SK** — sekcja „Rój agentów” w karcie zdarzenia: kto pracuje, co widzi, co zrobił sam i co proponuje;
+* **KDR na miejscu** — przycisk „Widok KDR” w karcie zdarzenia: mapa taktyczna na cały ekran (tablet, telefon), dolny arkusz z 3 najważniejszymi propozycjami, wskaźniki (woda w cysternach, wiatr teraz → za 60 min, burza, rota najdłużej na miejscu, siły), czynności autopilota z „Cofnij” i szybki meldunek (dyktowanie głosowe tam, gdzie przeglądarka ma rozpoznawanie mowy).
+
+**Takt roju** (co minutę, `coordinator.tick`; `POST /api/ai/observer/run` i `/api/swarm/incidents/{id}/tick` wymuszają takt):
+1. percepcja: Prognosta, Zgłoszenia;
+2. planiści: Dysponent, Teren, Woda, Hazmat, Medyk, Taktyka, Siły i odwody, Sytuacja, Optymalizator sił;
+3. Krytyk na końcu.
+
+Agenci dzielą się wiedzą przez **tablicę** (`swarm_fact`): fakt z terminem ważności, np. `wiatr_za_60`, `ogien_za_60`, `burza_eta` (Prognosta), `woda_min`, `potrzeby_woda` (Woda), `plan_sil` (Optymalizator). Każda propozycja ma podpis agenta, a każdy takt zostawia ślad (`swarm_trace`: czas, liczba czynności, błąd). Błąd jednego agenta nie zatrzymuje pozostałych.
+
+| Agent | Co robi | Sam (autopilot) | Do decyzji człowieka |
+|---|---|---|---|
+| **Prognosta** | Wiatr teraz i za 60 min (prognoza godzinowa punktu zdarzenia albo prognoza ćwiczeniowa), komórka burzowa, zasięg ognia za 60 min z modelu na siatce z wiatrem prognozowanym | wpis „za ok. N min wiatr skręci…”, warstwa „ogień za 60 min” | — |
+| **Woda** | Woda w cysternach zadysponowanych pojazdów i czas pracy na niej; punkty czerpania (hydranty i zbiorniki z OSM) po drogach; przetłaczanie albo dowóz | ostrzeżenie „woda na ok. N min” | **punkt wody**: do 3 wariantów z trasą, długością linii, odcinkami węża i pompami pośrednimi albo cyklem dowozu; przyjęcie rysuje punkt i linię na mapie |
+| **Optymalizator sił** | MILP (HiGHS) na wielu zdarzeniach naraz: potrzeby z ramowych wytycznych, z prośby KDR w meldunku i cysterny od Wody; cel — pokrycie potrzeb ważone priorytetem zdarzenia, krótszy łączny dojazd, ≥ 1 gotowy zastęp PSP w każdej komendzie; porównanie z heurystyką „najbliższy wolny po kolei” | — | **plan sił**: tabela przydziałów z odznaczaniem wierszy; zastępuje oczekujące pojedyncze dysponowania tych samych potrzeb |
+| **Krytyk** | SD / PPS / zbiórka w zasięgu ognia za 60 min albo w sektorze z wiatrem po zmianie (±45°, do 1,5 km; przy pożarach i hazmacie); ten sam zastęp w dwóch propozycjach; dysponowanie opróżniające komendę, gdy plan sił jest lepszy; ewakuacja po trasie dojazdu; propozycja liczona przy innym wietrze | wpis z uwagą | **korekta miejsca SD / PPS** (wariant z planu terenowego poza zagrożeniem); uwagi na kartach innych propozycji |
+| Dysponent, Teren, Hazmat, Medyk, Taktyka, Siły i odwody, Zgłoszenia, Sytuacja | dotychczasowe moduły (obserwator, plan terenowy, hazmat, START, mapa taktyczna, pokrycie, kolejka, meldunki) — teraz jako agenci roju | wpisy, przypomnienia | jak dotąd |
+
+**Autonomia** (`swarm_autonomy`, poziom na agenta i zdarzenie, obszar albo globalnie):
+* **autopilot niskiego ryzyka** (domyślnie) — agent sam wykonuje wyłącznie wpisy do dziennika i przypomnienia; karta pokazuje „wykonane automatycznie” i **„Cofnij”**. Dziennik jest niezmienialny, więc cofnięcie nie kasuje wpisu: oznacza go jako wycofany (przekreślony, z godziną i osobą);
+* **tylko propozycje** — wszystko czeka na decyzję;
+* **wyłączony** — agent nie pracuje przy tym zdarzeniu.
+
+Siły, trasy, strefy, miejsca i ewakuacja **nigdy** nie są wykonywane automatycznie, niezależnie od poziomu. Poziom globalny zmienia tylko administrator.
+
+**Priorytety** — przy limicie oczekujących propozycji ważniejsza wypycha najmniej ważną (status „wygasła: ustąpiła ważniejszej”):
+życie ludzi (termin ewakuacji, plan ewakuacji, plan sił, dysponowanie) > bezpieczeństwo ratowników (zmiana trasy, podmiana, korekta SD/PPS) > rozwój zdarzenia (punkt wody, SD, PPS) > logistyka > dokumentacja (wpisy, przypomnienia).
+
+**Założenia** (jawne w treści propozycji; do zmiany w `POZOGA_SWARM_WATER` jako JSON):
+* zbiornik: z oznaczenia w nazwie pojazdu (np. „GBA 2,5/16”), inaczej GCBA 5000 l, GBA 2500 l — **założenie, do ustawienia w komendzie**;
+* prąd gaśniczy 200 l/min; liczba prądów z ewidencji zdarzenia, a bez niej 1 prąd na zastęp na miejscu — założenie;
+* próg ostrzeżenia: woda na mniej niż 20 min;
+* odcinek węża 20 m, pompa pośrednia co 400 m (zależy od terenu), przetłaczanie do 1,5 km, dalej dowóz; napełnienie cysterny 8 min; punkty wody w promieniu 3 km;
+* istotna zmiana wiatru: ≥ 45° albo ≥ 15 km/h (`POZOGA_SWARM_WIND_DEG`, `POZOGA_SWARM_WIND_KMH`);
+* waga priorytetu zdarzenia w planie sił: 3 / 2 / 1, ×1,5 przy osobach poszkodowanych.
+
+**Ćwiczenia w demo** (odtwarzacz składa takty roju z nagrania; przełączniki poziomów i „Cofnij” działają lokalnie):
+* „Pożar budynku”: prognoza ćwiczeniowa — wiatr się odwraca i niesie dym na stanowisko dowodzenia → Krytyk proponuje przeniesienie SD; po zgłoszeniu 4 prądów woda spada poniżej 20 min → Woda proponuje hydrant z przetłaczaniem.
+* „Wichura”: front burzowy za ok. 40 min (Prognosta), nowe zdarzenie przy pożarze lasu → Optymalizator daje jeden plan dla dwóch zdarzeń i porównuje go z heurystyką „najbliższy wolny” (łączny dojazd, komendy bez gotowego zastępu PSP).
+* „Wypadek autobusu”: po hazmacie i skręcie wiatru Krytyk przenosi SD; ćwiczenie cofa auto-wpis Prognosty i przełącza go na „tylko propozycje”.
+
+API: `GET /api/swarm/agents`, `GET /api/swarm/incidents/{id}`, `GET /api/swarm/area?area_id=`, `POST /api/swarm/autonomy`, `POST /api/swarm/proposals/{id}/undo`, `POST /api/swarm/incidents/{id}/exercise-forecast` (prognoza ćwiczeniowa: wiatr, burza — oznaczona jako dane ćwiczeniowe).
+
+Ograniczenia:
+* **OSM nie zna wydajności większości hydrantów** — karta mówi „wydajność nieznana”; sprawność hydrantu trzeba sprawdzić na miejscu.
+* Prognoza na 60 min to szacunek z prognozy godzinowej dla punktu (bez lokalnych efektów terenu); zasięg ognia — z poglądowego modelu na siatce, bez działań gaśniczych.
+* Optymalizator widzi tylko **gotowe zastępy z rejestru** i czasy dojazdu z grafu dróg; nie zna obsady, stanu technicznego ani zadań spoza systemu.
+* Agenci są regułowi i optymalizacyjni (offline, deterministyczni). Dostawca LLM, jeśli jest skonfigurowany na serwerze, może tylko przeredagować tekst — nie zmienia liczb ani decyzji.
 
 ## Źródła danych i licencje
 

@@ -30,6 +30,14 @@ def test_record_scenario(tmp_path, monkeypatch):
     for e in ev:
         if e.get("requires") is not None:
             assert e["requires"] in props and e["dt"] >= 0
+    # rój: takty z migawką agentów, auto-wpisy, korekta SD od Krytyka po zmianie wiatru, punkt czerpania od Wody
+    assert len(rec["agents"]) >= 10 and any(e["type"] == "swarm" and e["snap"]["agents"] for e in ev)
+    by = {(p["kind"], p.get("agent")) for p in props.values()}
+    assert {("korekta_miejsca", "krytyk"), ("punkt_wody", "woda"), ("wpis", "prognosta")} <= by
+    assert all(not p.get("auto") for p in props.values() if p["kind"] in ("korekta_miejsca", "punkt_wody", "dysponowanie"))
+    assert any(p.get("auto") and p["kind"] == "wpis" for p in props.values())
+    pw = next(p for p in props.values() if p["kind"] == "punkt_wody")
+    assert pw["params"]["options"] and pw["params"]["budget"]["minutes"] < 20
     assert rec["questions"] and all(rec["chats"][q["q"]] for q in rec["questions"])
     for answers in rec["chats"].values():
         for a in answers:
@@ -64,14 +72,14 @@ def test_record_wichura(tmp_path, monkeypatch):
     for p in props:
         if p["kind"] == "przydzial":
             assert p["params"]["unit_name"] and set(p["params"]["calls"]) <= ids and len(p["params"]["legs"]) == len(p["params"]["calls"])
-    tac = [e for e in ev if e["type"] == "tactical"]
+    tac = [e for e in ev if e["type"] == "tactical" and e["iid"] == 1]   # takt roju dokłada obraz także dla #2 (wichura)
     assert tac and len(tac[-1]["snap"]["spread"]) == 3 and tac[-1]["snap"]["conditions"]["wind_kmh"] == 55
     # obiekty z propozycji terenowych (SD, zbiórka, trasa) składa odtwarzacz z decyzji oglądającego — nie ma ich w migawkach;
     # zamknięcie drogi narysowane w scenariuszu (meldunek patrolu) jest
     assert {f["kind"] for f in tac[-1]["snap"]["features"]} == {"pps", "strefa", "zamkniecie"}
     assert not any(f["kind"] in ("sd", "zbiorka", "trasa") for e in tac for f in e["snap"]["features"])
     terr = [e["snap"]["terrain"] for e in tac if e["snap"].get("terrain")]
-    assert terr and terr[-1]["available"] and terr[-1]["approach"]["routes"]
+    assert terr and terr[-1]["available"] and any(t["approach"]["routes"] for t in terr)   # po dojeździe trasy znikają
     assert {"miejsce_sd", "plan_ewakuacji", "trasa"} <= kinds
     tr = next(p for p in props if p["kind"] == "trasa")
     assert len(tr["params"]["geometry"]["coordinates"]) <= 500 and tr["params"]["reason"].startswith("drzewo na jezdni")
@@ -84,6 +92,14 @@ def test_record_wichura(tmp_path, monkeypatch):
             row = cov[p["params"]["kppsp_id"]]["moves"][str(p["id"])]
             assert len(row) == len(cov[p["params"]["kppsp_id"]]["cells"])
     assert rec["settings"]["work_min"]["drzewo_droga"] > 0
+    # Optymalizator: jeden plan dla dwóch zdarzeń z porównaniem do „najbliższego wolnego”; pojedyncze dysponowania zastąpione
+    byid = {p["id"]: p for p in props}
+    plan = next(p for p in props if p["kind"] == "dysponowanie_plan")
+    assert plan["agent"] == "optymalizator" and len(plan["params"]["incidents"]) == 2 and plan["params"]["rows"]
+    assert {"opt_minutes", "greedy_minutes", "opt_emptied", "greedy_emptied"} <= set(plan["params"]["compare"])
+    sup = [e for e in ev if e["type"] == "supersede"]
+    assert sup and all(e["by"] == plan["id"] and byid[e["pid"]]["kind"].startswith("dysponowanie") for e in sup)
+    assert any(p["kind"] == "punkt_wody" for p in props)
     assert not db.query_rows("SELECT 1 FROM pg_namespace WHERE nspname = 'pozoga_live_rec'")
 
 
@@ -118,5 +134,10 @@ def test_record_bus_accident(tmp_path, monkeypatch):
         if e.get("requires") is not None:
             assert e["requires"] in props
     daily = json.loads((tmp_path / "daily" / "exercise" / "wypadek-autobusu.json").read_text())
+    # hazmat + zmiana wiatru: Krytyk przenosi SD; cofnięcie auto-wpisu Prognosty; Prognosta przełączony na propozycje
+    assert any(p["kind"] == "korekta_miejsca" for p in props.values())
+    und = [e for e in ev if e["type"] == "undo"]
+    assert len(und) == 1 and props[und[0]["pid"]]["auto"] and props[und[0]["pid"]]["agent"] == "prognosta"
+    assert next(a for a in [e for e in ev if e["type"] == "swarm"][-1]["snap"]["agents"] if a["id"] == "prognosta")["level"] == "propose"
     assert daily["exercise"]["id"] == "wypadek-autobusu" and daily["total"] == 1 and daily["report_up"]
     assert not db.query_rows("SELECT 1 FROM pg_namespace WHERE nspname = 'pozoga_live_rec'")

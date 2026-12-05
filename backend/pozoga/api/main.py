@@ -439,6 +439,7 @@ from .ai import router as ai_router  # noqa: E402
 from .sluzba import router as sluzba_router  # noqa: E402
 from .attention import router as attention_router  # noqa: E402
 from .routing import router as routing_router  # noqa: E402
+from .swarm import router as swarm_router  # noqa: E402
 
 app.middleware("http")(auth_middleware)
 app.include_router(auth_router)
@@ -453,6 +454,7 @@ app.include_router(calls_router)
 app.include_router(ai_router)
 app.include_router(sluzba_router)
 app.include_router(routing_router)
+app.include_router(swarm_router)
 
 
 def _ai_observer_loop():

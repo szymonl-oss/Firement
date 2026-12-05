@@ -47,13 +47,16 @@ def test_spread_conditions_and_warning(tdb):
     assert t2["spread"][1]["properties"]["exposure"]["ha"] > areas[1]
     assert any(w["code"].startswith("spread") for w in t2["warnings"])
     observer.run()
-    ps = [p for p in a.get(f"/api/ai/proposals?incident_id={iid}").json() if p["source"] == "mapa taktyczna"]
+    # wpis to czynność niskiego ryzyka — rój (agent Taktyka) wykonuje ją sam, z możliwością cofnięcia
+    q = "SELECT * FROM ai_proposal WHERE incident_id = %s AND source = 'mapa taktyczna'"
+    ps = db.query_rows(q, (iid,))
     assert len(ps) == 1 and ps[0]["kind"] == "wpis" and "ogień może dojść" in ps[0]["params"]["text"]
+    assert ps[0]["auto"] and ps[0]["status"] == "przyjęta" and ps[0]["agent"] == "taktyka"
     observer.run()   # bez zmian warunków — bez duplikatu
-    assert len([p for p in a.get(f"/api/ai/proposals?incident_id={iid}").json() if p["source"] == "mapa taktyczna"]) == 1
-    assert a.post(f"/api/ai/proposals/{ps[0]['id']}/decide", json={"accept": True}).status_code == 200
+    assert len(db.query_rows(q, (iid,))) == 1
     d = a.get(f"/api/live/incidents/{iid}").json()
-    assert any(l["text"].startswith("Ostrzeżenie:") for l in d["log"])
+    w = [l for l in d["log"] if l["text"].startswith("Ostrzeżenie:")]
+    assert w and w[0]["author_kind"] == "ai" and not w[0].get("retracted_at")
     assert any("Warunki z miejsca akcji" in l["text"] for l in d["log"])
     # powrót do prognozy
     t3 = a.post(f"/api/live/incidents/{iid}/conditions", json={}).json()

@@ -5,27 +5,28 @@ import { evaluate as wymLocal } from "./dispatchRules";
 import { casApply, casStats } from "./Casualties";
 import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type Board, type Call, type CallSummary, type Coverage,
   type Detail, type Dispatch, type EwidIn, type Incident, type LiveSource, type LogEntry, type Move, type NearUnit, type Proposal, type TacFeature,
-  type Tactical, type Casualty, type Actions, type Report } from "./store";
+  type Tactical, type Casualty, type Actions, type Report, type SwarmAgent, type SwarmLevel, type SwarmSource, type SwarmStatus } from "./store";
 
 /** Ćwiczenie na żywo w demo (bez serwera): odtwarzacz nagranego przebiegu (`python -m pozoga.live_record`).
  *  Stan składany od nowa z nagranych zdarzeń do bieżącej chwili ćwiczenia + działania oglądającego. Zdarzenia zależne
  *  od decyzji (`requires`) startują dopiero po przyjęciu propozycji, `unless` — gdy jej nie przyjęto. Skutki przyjęcia
  *  (dysponowanie, etap, status, wpis) odtwarzacz składa z parametrów propozycji — decyzje naprawdę zmieniają przebieg. */
 
-type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid" | "cas" | "act" | "report"; iid?: number; requires?: number;
+type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid" | "cas" | "act" | "report"
+    | "swarm" | "critique" | "supersede" | "undo"; iid?: number; requires?: number;
   dt?: number; unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
-  dispatch?: any; p?: any; c?: Call; snap?: Tactical; data?: any };
+  dispatch?: any; p?: any; c?: Call; snap?: any; data?: any; pid?: number; by?: number; note?: string; critique?: any[] };
 /** Macierz dojazdów zastępów KSRG do komórek komendy (z nagrania) — pokrycie „teraz” liczone po decyzjach oglądającego. */
 type CoverRec = { kppsp_id: string; name: string; cells: { h3: string; pop: number }[];
   units: { id: string; name: string; kind: string; kppsp_id: string | null; lat: number; lon: number; ready: boolean }[];
   T: number[][]; moves: Record<string, number[]> };
 export type Recording = { id: string; title: string; description: string; area_id?: string; duration_s: number; recorded_at: string;
   provider: string; user_name: string; events: RecEv[]; chats: Record<string, { t: number; events: AiEvent[] }[]>;
-  questions: { q: string; incident: number | null }[]; cover?: CoverRec[];
+  questions: { q: string; incident: number | null }[]; cover?: CoverRec[]; agents?: SwarmAgent[];
   settings?: { work_min: Record<string, number>; incident_kind: Record<string, string>; rotate_min: number; cover_min: number; cover_lost: number } };
 type Local = { s: number; type: "log" | "status" | "dispatch" | "stage" | "create" | "decide" | "call_status" | "call_done" | "call_unassign"
-    | "feat_add" | "feat_del" | "move_end" | "ewid" | "cas" | "act" | "report";
-  iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
+    | "feat_add" | "feat_del" | "move_end" | "ewid" | "cas" | "act" | "report" | "undo" | "level";
+  agent?: string; level?: SwarmLevel; iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
   inc?: any; data?: any; cid?: number; feat?: TacFeature; fid?: number; mid?: number };
 
 /** Trasy z kolejki w ćwiczeniu: czas przejazdu i pracy zastępu skrócony (inaczej jedno zgłoszenie trwałoby godzinę). */
@@ -108,6 +109,21 @@ class Player {
       if (e.unless != null) { const x = sat.get(e.unless); if (x != null && x <= e.t) return null; }
       return e.t;
     };
+    // rój: poziom agenta ustawiony przez oglądającego — „wyłączony” ukrywa jego późniejsze propozycje, „tylko propozycje”
+    // zamienia czynność autopilota w propozycję do decyzji (wpis nie trafia sam do osi czasu)
+    const lvAt = (iid: number, agent: string, x: number) => {
+      let v: SwarmLevel = "auto";
+      for (const l of this.local) if (l.type === "level" && l.iid === iid && l.agent === agent && l.s <= x) v = l.level!;
+      return v;
+    };
+    const offP = new Set<number>(), demoted = new Set<number>();
+    for (const e of this.rec.events) {
+      if (e.type !== "proposal" || !e.p.agent || e.p.incident_id == null) continue;
+      const x = te(e);
+      if (x == null) continue;
+      const lv = lvAt(e.p.incident_id, e.p.agent, x);
+      if (lv === "off") offP.add(e.p.id); else if (lv === "propose" && e.p.auto) demoted.add(e.p.id);
+    }
     const items: { s: number; o: number; rec?: RecEv; loc?: Local }[] = [];
     this.rec.events.forEach((e, i) => { const x = te(e); if (x != null && x <= s) items.push({ s: x, o: i, rec: e }); });
     this.local.forEach((l, i) => items.push({ s: l.s, o: 1e6 + i, loc: l }));
@@ -151,10 +167,13 @@ class Player {
         } else {
           const d = inc.get(e.iid ?? e.p?.incident_id);
           if (e.type === "proposal") {
-            if (!d && e.p.incident_id) continue;
-            props.set(e.p.id, { ...e.p, at: this.at(s0), status: "oczekuje", decided_by_name: null, decision_note: null });
+            if ((!d && e.p.incident_id) || offP.has(e.p.id)) continue;
+            const auto = !!e.p.auto && !demoted.has(e.p.id);
+            props.set(e.p.id, { ...e.p, auto, at: this.at(s0), status: auto ? "przyjęta" : "oczekuje",
+              decided_by_name: auto ? "Asystent AI (autopilot)" : null, decision_note: null });
           } else if (d) {
-            if (e.type === "log") addLog(d, s0, e.entry);
+            const pr = e.type === "log" ? e.entry?.data?.proposal : undefined;
+            if (e.type === "log" && !(pr != null && (offP.has(pr) || demoted.has(pr)))) addLog(d, s0, e.entry);
             else if (e.type === "stage" && setStage(d, e.unit_id!, e.stage!, s0)) addLog(d, s0, { kind: "status", text: `${e.dispatch?.unit_name || e.unit_id}: ${e.stage}`, author_name: this.rec.user_name });
             else if (e.type === "status") setStatus(d, e.status!, s0);
           }
@@ -165,6 +184,19 @@ class Player {
           addLog(inc.get(l.inc.id)!, s0, { kind: "zgloszenie", text: l.text || "Zgłoszenie" }); continue; }
         if (l.type === "decide") {
           const p = props.get(l.pid!);
+          if (p && l.accept && p.kind === "dysponowanie_plan") {    // plan sił: każdy zaznaczony wiersz do swojego zdarzenia
+            const prm = { ...p.params, ...(l.data || {}) };
+            const rows: any[] = prm.rows || [];
+            const taken = new Set<string>();
+            for (const dd of inc.values()) for (const x of dd.dispatches) if (x.status !== "zakończony") taken.add(x.unit_id);
+            for (const k of (prm.selected ?? rows.map((_: any, i: number) => i))) {
+              const r = rows[k]; const d2 = r && inc.get(r.incident_id);
+              if (!d2 || taken.has(r.unit_id)) continue;
+              dispatch(d2, { unit_id: r.unit_id, unit_name: r.unit_name, unit_kind: r.unit_kind, minutes: r.minutes }, s0, `plan sił — z propozycji AI #${p.id}`);
+              taken.add(r.unit_id);
+            }
+            continue;
+          }
           const d = p?.incident_id ? inc.get(p.incident_id) : undefined;
           if (!p || !l.accept || !d) continue;
           const prm = { ...p.params, ...(l.data || {}) };
@@ -179,7 +211,12 @@ class Player {
             dispatch(d, u, s0, tag);
           } else if (p.kind === "etap") { if (setStage(d, prm.unit_id, prm.stage, s0)) addLog(d, s0, { kind: "status", text: `${prm.unit_name || prm.unit_id}: ${prm.stage}` }); }
           else if (p.kind === "status_zdarzenia") setStatus(d, prm.status, s0);
-          else if (p.kind === "wpis") addLog(d, s0, { kind: prm.log_kind || "uwaga", text: prm.text });
+          else if (p.kind === "wpis") addLog(d, s0, { kind: prm.log_kind || "uwaga", text: prm.text, data: { proposal: p.id } });
+          else if (p.kind === "punkt_wody") {
+            const o = (prm.options || [])[Math.max(0, (+prm.option || 1) - 1)];
+            if (o) addLog(d, s0, { kind: "uwaga", text: `Zaopatrzenie wodne: ${o.kind}${o.name ? ` „${o.name}”` : ""} — ${o.supply?.text} (${tag})` });
+          } else if (p.kind === "korekta_miejsca") addLog(d, s0, { kind: "uwaga",
+            text: `Przeniesiono ${prm.kind === "sd" ? "stanowisko dowodzenia" : "punkt przyjęcia sił"}: ${prm.risk}; nowe miejsce — ${(prm.to?.why || []).slice(0, 3).join("; ")} (${tag})` });
           else if (TERRAIN_KINDS.has(p.kind)) addLog(d, s0, { kind: p.kind === "trasa" ? "dysponowanie" : "uwaga", text: terrainLog(p.kind, prm, tag) });
           continue;
         }
@@ -214,7 +251,11 @@ class Player {
     const cov = this.coverage(busy, moves);
     const moved = new Set(moves.map((m) => m.unit_id));
     for (const p of props.values()) {
+      if (p.auto) continue;
       const dec = decisions.get(p.id);
+      if (!dec && p.kind === "dysponowanie_plan" && (p.params.rows || []).every((r: any) => busy.has(r.unit_id))) {
+        p.status = "wygasła"; p.decision_note = "wszystkie jednostki planu już zadysponowane"; continue;
+      }
       if (dec) { p.status = dec.accept ? "przyjęta" : "odrzucona"; p.decided_by_name = ME; p.decision_note = dec.note || null; continue; }
       const q = p.params || {};
       const notNew = (ids: number[]) => { for (const id of ids) { const c = calls.get(+id); if (!c) return "zgłoszenie usunięte";
@@ -234,6 +275,21 @@ class Player {
         : p.kind === "etap" && (() => { const x = d.dispatches.find((y) => y.unit_id === p.params.unit_id); return !x || STAGES.indexOf(x.status) >= STAGES.indexOf(p.params.stage); })() ? "etap już zmieniony"
         : p.kind === "status_zdarzenia" && d.status === p.params.status ? "status już ustawiony" : null;
       if (why) { p.status = "wygasła"; p.decision_note = why; }
+    }
+    // rój: uwagi Krytyka, propozycje zastąpione planem sił, cofnięte czynności autopilota (nagrane + oglądającego)
+    const undone = new Map<number, number>();
+    for (const e of this.rec.events) {
+      if ((e.type !== "critique" && e.type !== "supersede" && e.type !== "undo") || !at(e)) continue;
+      const p = props.get(e.pid!);
+      if (e.type === "critique" && p) p.critique = e.critique;
+      else if (e.type === "supersede" && p && p.status === "oczekuje") { p.status = "wygasła"; p.superseded_by = e.by; p.decision_note = e.note || null; }
+      else if (e.type === "undo") undone.set(e.pid!, te(e)!);
+    }
+    for (const l of this.local) if (l.type === "undo" && l.s <= s) undone.set(l.pid!, l.s);
+    for (const [pid, s0] of undone) {
+      const p = props.get(pid);
+      if (p) { p.status = "cofnięta"; p.decision_note = "cofnięte"; }
+      for (const d of inc.values()) for (const x of d.log) if (x.data?.proposal === pid) x.retracted_at = this.at(s0);
     }
     // ewidencja PSP: nagrane zmiany + zmiany oglądającego, potem rodzaj i wielkość jak na serwerze
     const ew = new Map<number, Partial<Ewid>>();
@@ -454,6 +510,24 @@ class Player {
       if (l.type !== "decide" || !l.accept || l.s > s) continue;
       const p = recProps.get(l.pid!);
       if (p && p.incident_id === iid && TERRAIN_KINDS.has(p.kind)) add.push(...terrainFeatures(p, { ...p.params, ...(l.data || {}) }, this.at(l.s)));
+      if (p && p.incident_id === iid && p.kind === "punkt_wody") {      // punkt czerpania + linia przetłaczania / dowozu
+        const prm = { ...p.params, ...(l.data || {}) };
+        const k = Math.max(1, Math.min((prm.options || []).length, +prm.option || 1));
+        const o = (prm.options || [])[k - 1];
+        if (o) {
+          add.push({ id: 960000 + p.id * 10, kind: "woda", kind_label: FEAT_LABEL.woda, label: `${o.kind} (wariant ${k})`,
+            geom: { type: "Point", coordinates: [o.lon, o.lat] }, at: this.at(l.s), author: ME });
+          if (o.geometry?.coordinates?.length >= 2) add.push({ id: 960001 + p.id * 10, kind: "przetlaczanie", kind_label: "linia przetłaczania / dowozu wody",
+            label: o.supply?.mode, geom: o.geometry, at: this.at(l.s), author: ME });
+        }
+      }
+      if (p && p.incident_id === iid && p.kind === "korekta_miejsca") {  // przeniesienie SD / PPS poza zagrożenie
+        const prm = p.params;
+        del.add(prm.feature_id);
+        add.push({ id: 970000 + p.id, kind: prm.kind, kind_label: FEAT_LABEL[prm.kind] || prm.kind,
+          label: `${prm.kind === "sd" ? "Stanowisko dowodzenia" : "PPS"} (przeniesione)`, geom: { type: "Point", coordinates: [prm.to.lon, prm.to.lat] },
+          at: this.at(l.s), author: ME });
+      }
     }
     return JSON.parse(JSON.stringify({ ...t, features: [...t.features, ...add].filter((f) => !del.has(f.id)) }));
   }
@@ -491,7 +565,8 @@ class Player {
         const p = st().props.get(id);
         if (!p) throw new Error("Nie ma propozycji");
         if (p.status !== "oczekuje") throw new Error(`Propozycja jest już ${p.status}${p.decision_note ? ` (${p.decision_note})` : ""}`);
-        P.push({ type: "decide", pid: id, accept: b.accept, note: b.note, data: b.unit_id ? { unit_id: b.unit_id } : b.text ? { text: b.text } : b.option ? { option: b.option } : undefined });
+        P.push({ type: "decide", pid: id, accept: b.accept, note: b.note, data: b.unit_id ? { unit_id: b.unit_id } : b.text ? { text: b.text }
+          : b.option ? { option: b.option } : b.selected ? { selected: b.selected } : undefined });
         return st().props.get(id)!;
       },
       decideBatch: async (ids, accept, note) => {
@@ -531,8 +606,39 @@ class Player {
         return qs.length ? qs.map((x) => x.q) : P.rec.questions.filter((x) => x.incident == null).map((x) => x.q);
       },
     };
+    const LEVELS: Record<SwarmLevel, string> = { auto: "autopilot niskiego ryzyka", propose: "tylko propozycje", off: "wyłączony" };
+    const swarm: SwarmSource = {
+      incident: async (iid) => {
+        const now = P.now();
+        const S = st();
+        let snap: any = null;
+        for (const e of P.rec.events) if (e.type === "swarm" && e.iid === iid && e.t <= now) snap = e.snap;
+        const lv = new Map<string, SwarmLevel>();
+        for (const l of P.local) if (l.type === "level" && l.iid === iid && l.s <= now) lv.set(l.agent!, l.level!);
+        const mine = [...S.props.values()].filter((p) => p.incident_id === iid || (p.incident_id == null && (p.params?.incidents || []).includes(iid)))
+          .sort((a, b) => b.id - a.id);
+        const base: SwarmAgent[] = snap?.agents || P.rec.agents || [];
+        const agents = base.map((a) => {
+          const level = lv.get(a.id) ?? a.level ?? "auto";
+          const ps = mine.filter((p) => p.agent === a.id);
+          return { ...a, level, level_label: LEVELS[level], pending: ps.filter((p) => p.status === "oczekuje").length, total: ps.length,
+            auto: ps.filter((p) => p.auto).length, last_tick: snap ? P.at(Math.min(now, snap.t ?? now)) : null };
+        });
+        return { incident_id: iid, agents, facts: snap?.facts || [], levels: LEVELS,
+          note: "Ćwiczenie: przebieg roju nagrany. Agenci tylko proponują; autopilot sam wykonuje wyłącznie wpisy i przypomnienia (z „Cofnij”). "
+            + "Zmiana poziomu działa od tej chwili ćwiczenia.",
+          feed: mine.map((p) => ({ id: p.id, at: p.at, agent: p.agent ?? null, agent_name: p.agent_name ?? null, kind: p.kind, kind_label: p.kind_label,
+            title: p.title, status: p.status, auto: !!p.auto, critique: p.critique ?? null, incident_id: p.incident_id })) } as SwarmStatus;
+      },
+      setLevel: async (agent, level, iid) => { P.push({ type: "level", iid, agent, level }); },
+      undo: async (pid) => {
+        const p = st().props.get(pid);
+        if (!p?.auto || p.status !== "przyjęta") throw new Error("Cofnąć można tylko czynność wykonaną automatycznie");
+        P.push({ type: "undo", pid });
+      },
+    };
     return {
-      kind: "player", ai,
+      kind: "player", ai, swarm,
       list: async () => list(),
       detail: async (id) => det(id),
       create: async (b) => {

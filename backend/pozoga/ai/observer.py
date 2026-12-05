@@ -26,7 +26,7 @@ def _mins(sql_ts_expr: str, iid: int) -> float | None:
     return float(r[0]["m"]) if r and r[0]["m"] is not None else None
 
 
-def check_incident(inc: dict, area_rules: bool = True) -> list[dict]:
+def check_incident(inc: dict, area_rules: bool = True, rules: tuple = (1, 2, 3, 4)) -> list[dict]:
     out: list[dict] = []
     iid = inc["id"]
     disp = live.dispatches(iid)
@@ -38,7 +38,7 @@ def check_incident(inc: dict, area_rules: bool = True) -> list[dict]:
             out.append(p)
 
     # 1. brak dysponowania
-    if not disp and age >= NO_DISPATCH_MIN:
+    if 1 in rules and not disp and age >= NO_DISPATCH_MIN:
         near = live.nearest_units(inc["lat"], inc["lon"], limit=1, mode=inc["mode"])
         if near:
             u = near[0]
@@ -49,7 +49,7 @@ def check_incident(inc: dict, area_rules: bool = True) -> list[dict]:
                 incident_id=iid, source="obserwator", evidence={"age_min": round(age, 1)}, dedup=f"nodisp:{iid}"))
 
     # 2. luka pokrycia po zadysponowaniu PSP
-    for d in active:
+    for d in (active if 2 in rules else []):
         if d.get("unit_kind") != "PSP" or d["status"] not in ("zadysponowany", "w drodze", "na miejscu"):
             continue
         st = db.query_rows("SELECT ST_Y(geom) lat, ST_X(geom) lon FROM ops_unit WHERE id = %s AND geom IS NOT NULL",
@@ -70,7 +70,7 @@ def check_incident(inc: dict, area_rules: bool = True) -> list[dict]:
                                  dedup=f"gap:{iid}:{d['unit_id']}", ttl_min=60))
 
     # 3. ostrzeżenia i wodowskazy w gminie zdarzenia
-    if area_rules and inc.get("area_id"):
+    if 3 in rules and area_rules and inc.get("area_id"):
         try:
             from ..api import area as area_api
             a = area_api.area(inc["area_id"])
@@ -97,7 +97,7 @@ def check_incident(inc: dict, area_rules: bool = True) -> list[dict]:
 
     # 4. cisza meldunkowa
     on = [d for d in active if d["status"] == "na miejscu"]
-    if on and inc["status"] in ("w toku", "opanowane"):
+    if 4 in rules and on and inc["status"] in ("w toku", "opanowane"):
         last = db.query_rows("""SELECT max(id) id, extract(epoch FROM now() - max(at)) / 60 m FROM op_log
                                 WHERE incident_id = %s AND author_kind = 'human' AND kind IN ('meldunek', 'zgloszenie')""", (iid,))[0]
         first_on = db.query_rows("""SELECT extract(epoch FROM now() - min(onscene_at)) / 60 m FROM op_dispatch
@@ -112,38 +112,7 @@ def check_incident(inc: dict, area_rules: bool = True) -> list[dict]:
 
 
 def run() -> dict:
-    """Jeden przebieg obserwatora po wszystkich otwartych zdarzeniach."""
-    store.ensure()
-    expired = proposals.refresh()
-    made = []
-    for inc in db.query_rows("SELECT * FROM op_incident WHERE status <> 'zakończone' ORDER BY id"):
-        try:
-            made += check_incident(live._row(inc))
-            made += tactical.check(live._row(inc))
-            from .. import dispatch_rules
-            made += dispatch_rules.observe(live._row(inc))
-            from .. import casualties
-            made += casualties.observe(live._row(inc))
-            from .. import hazmat
-            made += hazmat.observe(live._row(inc))
-        except Exception as e:  # noqa: BLE001 — jedno zdarzenie nie może zatrzymać obserwatora
-            log.exception("obserwator #%s: %s", inc["id"], e)
-        try:    # plan terenowy (trasy, ewakuacja, SD/PPS) — osobno: cięższy, zależy od grafu drogowego
-            from ..routing import plan as terrain
-            made += terrain.observe(live._row(inc))
-        except Exception as e:  # noqa: BLE001
-            log.exception("obserwator — plan terenowy #%s: %s", inc["id"], e)
-    queue = 0
-    try:
-        from .. import calls
-        queue = calls.observe()["created"]
-    except Exception as e:  # noqa: BLE001
-        log.exception("obserwator — kolejka zgłoszeń: %s", e)
-    try:
-        from .. import forces_live
-        queue += forces_live.observe()["created"]
-    except Exception as e:  # noqa: BLE001
-        log.exception("obserwator — siły w akcji: %s", e)
-    if made or queue:
-        log.info("obserwator: %d nowych propozycji (kolejka: %d)", len(made), queue)
-    return {"created": len(made) + queue, "expired": expired}
+    """Jeden takt roju agentów (H1) po wszystkich otwartych zdarzeniach — dawny obserwator to dziś agenci
+    Dysponent i Sytuacja, a pozostałe moduły (teren, hazmat, medyk, taktyka, zgłoszenia, siły) też są agentami."""
+    from ..swarm import coordinator
+    return coordinator.tick()

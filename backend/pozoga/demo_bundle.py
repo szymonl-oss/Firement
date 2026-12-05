@@ -113,6 +113,7 @@ def terrain(out: Path) -> dict:
     tmp = out / "_build"
     tmp.mkdir(exist_ok=True)
     _buildings_export()
+    _hydrants_export()
     f = tmp / "terrain.tar.gz"
     with tarfile.open(f, "w:gz") as t:
         for part in TERRAIN_PARTS:
@@ -162,6 +163,45 @@ def _buildings_restore() -> None:
         log.info("Zabudowa z %s: %d komórek", p.name, len(df))
 
 
+def _hydrants_export() -> None:
+    """Hydranty z OSM (`ops_hydrant`, poza paczką referencyjną — cała Polska to ~400 tys.) dla obszarów wycinków grafu:
+    `regions/<nazwa>.hydrants.parquet`. Bez nich agent Woda w nagraniu widzi tylko zbiorniki i cieki."""
+    import pandas as pd
+    if not db.query_rows("SELECT to_regclass('ops_hydrant') IS NOT NULL e")[0]["e"]:
+        log.warning("Hydranty: brak tabeli ops_hydrant (python -m pozoga.ingest.osm_ops hydrants)")
+        return
+    for bb in sorted((DATA_DIR / "derived" / "roads" / "regions").glob("*.bbox.json")):
+        w, s, e, n = json.loads(bb.read_text())
+        df = pd.DataFrame(db.query_rows("""
+            SELECT id, type, diameter, flow_lpm, pressure_bar, name, ST_X(geom) lon, ST_Y(geom) lat FROM ops_hydrant
+            WHERE geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)""", (w, s, e, n)))
+        name = bb.name.removesuffix(".bbox.json")
+        if df.empty:
+            log.warning("Hydranty %s: brak w obszarze", name)
+            continue
+        for c in ("diameter", "flow_lpm"):
+            df[c] = df[c].astype("Int64")
+        df.to_parquet(bb.with_name(f"{name}.hydrants.parquet"), index=False)
+        log.info("Hydranty %s: %d", name, len(df))
+
+
+def _hydrants_restore() -> None:
+    import pandas as pd
+    from .ingest import osm_ops
+    files = sorted((DATA_DIR / "derived" / "roads" / "regions").glob("*.hydrants.parquet"))
+    if not files:
+        return
+    db.execute(osm_ops.DDL)
+    if db.query_rows("SELECT EXISTS (SELECT 1 FROM ops_hydrant) e")[0]["e"]:
+        return
+    for p in files:
+        df = pd.read_parquet(p)
+        db.upsert_df(df, "ops_hydrant", key=["id"], columns=["id", "type", "diameter", "flow_lpm", "pressure_bar", "name",
+                                                              "lat", "lon"],
+                     geom_sql={"geom": "ST_SetSRID(ST_MakePoint(lon::float8, lat::float8), 4326)"})
+        log.info("Hydranty z %s: %d", p.name, len(df))
+
+
 def _join(src: Path, f: dict, dest: Path) -> Path:
     p = dest / f["name"]
     with p.open("wb") as o:
@@ -196,6 +236,7 @@ def restore(src: Path, pg: str, work: Path) -> None:
             t.extractall(DATA_DIR, filter="data")
         log.info("Dane terenowe (wycinki grafu, paliwo, DEM) rozpakowane")
         _buildings_restore()
+        _hydrants_restore()
     n = {t: db.query_rows(f"SELECT count(*) n FROM {t}")[0]["n"] for t in ("grid_cell", "admin_unit", "risk_daily", "ops_unit")}
     log.info("Odtworzono: %s", n)
     if not n["grid_cell"] or not n["admin_unit"]:

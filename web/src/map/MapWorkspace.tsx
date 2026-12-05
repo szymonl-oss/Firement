@@ -29,6 +29,7 @@ import type { Selection, Focus } from "./types";
 import { useLive } from "../live/store";
 import { buildCalls, buildCoverage, buildDrawing, buildLive, buildTactical } from "../live/layer";
 import type { Geom } from "../live/store";
+import Kdr from "../live/Kdr";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 
@@ -266,6 +267,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     const m = llParam?.split(",").map(Number);
     if (m && m.length >= 2 && m.every(Number.isFinite)) setFocus({ lat: m[0], lon: m[1], zoom: m[2] ?? 11 });
   }, [llParam, area.id]);   // po zmianie obszaru kamera obszaru nie może nadpisać kamery z linku
+  const kdrParam = params.get("kdr");
+  useEffect(() => {   // link: ?kdr={id} — widok dowódcy na miejscu: mapa na cały ekran + arkusz roju
+    if (!kdrParam || !/^\d+$/.test(kdrParam)) return;
+    setSel({ type: "op", id: kdrParam }); setRightOpen(false); setLeftOpen(false);
+  }, [kdrParam]);
   const opParam = params.get("op");
   useEffect(() => {   // link: #/mapa/{obszar}?op={id} — zdarzenie z dziennika akcji (Służba → zestawienie dobowe)
     if (!opParam || !/^\d+$/.test(opParam)) return;
@@ -445,7 +451,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
         <button className="ss-item link ss-report" onClick={() => setReport(mapApi.current?.snapshot() ?? null)} title="Meldunek sytuacyjny dla obszaru do druku / PDF">Meldunek</button>
         <button className="ss-item link" onClick={() => go("pulpit")}>Pulpit →</button>
       </div>
-      <div className={`map-area${leftOpen ? " left-open" : ""}${rightOpen ? " right-open" : ""}`}>
+      <div className={`map-area${leftOpen ? " left-open" : ""}${rightOpen ? " right-open" : ""}${kdrParam ? " kdr-mode" : ""}`}>
         {leftOpen && <LayerPanel on={on} toggle={toggle} setBounds={setBounds} reset={reset} hazard={hazard} setHazard={setHazard}
           preset={presetOf(on, hazard)} applyPreset={applyPreset} minLevel={minLevel}
           summary={hz.summary} windowDays={windowDays} setWindowDays={setWindowDays} infra={infraMeta} onlyQ1={onlyQ1} setOnlyQ1={setOnlyQ1}
@@ -491,6 +497,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
             action={actInc && (ACTION_LAYERS[actInc.kind]?.length ?? 0) > 0 ? { label: `Tryb akcji #${actInc.id} (${actInc.kind_label}): dołożone warstwy dobrane do rodzaju zdarzenia${actionOff ? " — wyłączony" : ""}`,
               extra: actExtra, off: actionOff, toggle: () => setActionOff((v) => !v) } : null} />
         </SituationMap>
+        {kdrParam && /^\d+$/.test(kdrParam) && <Kdr id={+kdrParam} onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 14 })}
+          onExit={() => { go("mapa", { keepParams: true, params: { kdr: undefined } }); setRightOpen(true); }} />}
         {rightOpen && <Inspector panel={panel} setPanel={setPanel} sel={sel} setSel={pick} setFocus={setFocus} onClose={closeSel}
           recs={recs} reloadRecs={reloadRecs} hazard={hazard} whole={whole} setWhole={setWhole}
           warn={hz.warn} summary={hz.summary} units={forces.units} reloadUnits={forces.reloadUnits} openRegistry={() => setRegistry(true)}

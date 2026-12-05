@@ -35,6 +35,7 @@ FEATURES = {   # rodzaj → (geometria, etykieta)
     "zamkniecie": ("Point", "droga zamknięta"),
     "zbiorka": ("Point", "miejsce zbiórki ewakuowanych"),
     "trasa": ("LineString", "trasa dojazdu"),
+    "przetlaczanie": ("LineString", "linia przetłaczania / dowozu wody"),
 }
 SPREAD_KINDS = {"pozar_lasu"}
 HOURS = (1, 3, 6)
@@ -256,22 +257,37 @@ def exposure(geom: dict, with_roads: bool = True, evac: list[dict] | None = None
             "evac": ev}
 
 
-def water(lat: float, lon: float, km: float = WATER_KM) -> list[dict]:
+def water(lat: float, lon: float, km: float = WATER_KM, limit: int = 12, hydrants: bool = True) -> list[dict]:
+    """Punkty wody w promieniu: punkty czerpania / zbiorniki ppoż. (OSM), zbiorniki i jeziora (infra) oraz hydranty
+    (`ops_hydrant`, gdy wczytane — z rodzajem, średnicą i wydajnością, jeśli są w OSM)."""
     pt = "ST_SetSRID(ST_MakePoint(%s, %s), 4326)"
+    hyd = hydrants and bool(db.query_rows("SELECT to_regclass('ops_hydrant') t")[0]["t"])
+    hsql = f"""UNION ALL
+          SELECT 'hyd:' || id, 'hydrant', coalesce(name, ''), ST_Y(geom), ST_X(geom), ST_DistanceSphere(geom, {pt}),
+                 type, diameter, flow_lpm FROM ops_hydrant WHERE geom && ST_Expand({pt}, %s)""" if hyd else ""
+    args = [lon, lat, lon, lat, km / 70, lon, lat, lon, lat, lon, lat, km / 70]
+    if hyd:
+        args += [lon, lat, lon, lat, km / 70]
     rows = db.query_rows(f"""
         SELECT * FROM (
           SELECT 'osm:' || id id, coalesce(subkind, 'woda') sub, name, ST_Y(geom) lat, ST_X(geom) lon,
-                 ST_DistanceSphere(geom, {pt}) m FROM ops_point
+                 ST_DistanceSphere(geom, {pt}) m, NULL::text htype, NULL::int diameter, NULL::int flow_lpm FROM ops_point
           WHERE kind = 'woda' AND geom && ST_Expand({pt}, %s)
           UNION ALL
-          SELECT id, kind, name, lat, lon, ST_DistanceSphere(ST_ClosestPoint(geom, {pt}), {pt}) m FROM infra
-          WHERE kind IN ('zbiornik', 'jezioro') AND geom && ST_Expand({pt}, %s)) x
-        WHERE m <= %s ORDER BY m LIMIT 12""",
-                         (lon, lat, lon, lat, km / 70, lon, lat, lon, lat, lon, lat, km / 70, km * 1000))
+          SELECT id, kind, name, lat, lon, ST_DistanceSphere(ST_ClosestPoint(geom, {pt}), {pt}) m, NULL, NULL, NULL FROM infra
+          WHERE kind IN ('zbiornik', 'jezioro') AND geom && ST_Expand({pt}, %s) {hsql}) x
+        WHERE m <= %s ORDER BY m LIMIT %s""", (*args, km * 1000, limit))
     sub = {"hydrant": "hydrant", "fire_hydrant": "hydrant", "water_tank": "zbiornik ppoż.", "suction_point": "punkt czerpania",
            "zbiornik": "zbiornik wodny", "jezioro": "jezioro", "pond": "staw", "fire_water_pond": "zbiornik ppoż.", "woda": "woda"}
-    return [{"id": r["id"], "kind": sub.get(r["sub"], r["sub"]), "name": r["name"], "lat": r["lat"], "lon": r["lon"],
-             "m": round(r["m"])} for r in rows]
+    htype = {"underground": "podziemny", "pillar": "nadziemny", "wall": "ścienny", "pipe": "rura"}
+    out = []
+    for r in rows:
+        x = {"id": r["id"], "kind": sub.get(r["sub"], r["sub"]), "name": r["name"] or None, "lat": r["lat"], "lon": r["lon"],
+             "m": round(r["m"])}
+        if r["sub"] == "hydrant":
+            x.update({"hydrant_type": htype.get(r["htype"], r["htype"]), "diameter": r["diameter"], "flow_lpm": r["flow_lpm"]})
+        out.append(x)
+    return out
 
 
 def seveso_near(lat: float, lon: float, km: float = SEVESO_KM) -> list[dict]:
@@ -331,7 +347,23 @@ def tactical(iid: int) -> dict:
            "hazmat": hazmat.block(inc, cond, exposure), "search": search.summary(feats)}
     out["warnings"] = warnings(inc, out) + hazmat.warnings(out["hazmat"])
     out["terrain"] = _terrain(iid)
+    out["swarm"] = _swarm(iid)
     return out
+
+
+SWARM_FACTS = ("wiatr_za_60", "ogien_za_60", "burza_eta", "woda_min", "potrzeby_woda", "plan_sil")
+
+
+def _swarm(iid: int) -> dict | None:
+    """Co rój wie o zdarzeniu (fakty z tablicy): wiatr i ogień za 60 min, burza, woda w cysternach — dla mapy i widoku KDR."""
+    try:
+        from .swarm import blackboard
+        fs = {f["key"]: {**(f["value"] or {}), "agent": f["agent"], "at": f["at"]} for f in blackboard.facts(iid)
+              if f["key"] in SWARM_FACTS}
+        return fs or None
+    except Exception as e:  # noqa: BLE001
+        log.debug("rój #%s: %s", iid, e)
+        return None
 
 
 def _terrain(iid: int) -> dict | None:

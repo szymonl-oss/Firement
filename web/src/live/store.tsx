@@ -26,7 +26,7 @@ export type Incident = { id: number; kind: string; kind_label: string; title: st
   units_active?: number; last_log_at?: string | null; created_by_name?: string | null; category?: string | null;
   category_label?: string };
 export type LogEntry = { id: number; at: string; author_kind: string; author_name: string; kind: string; kind_label: string;
-  text: string; data?: any };
+  text: string; data?: any; retracted_at?: string | null };
 export type Dispatch = { id: number; unit_id: string; unit_name: string; unit_kind: string; status: string; minutes: number | null;
   dispatched_at: string; enroute_at?: string | null; onscene_at?: string | null; returning_at?: string | null; done_at?: string | null;
   equipment?: Record<string, number>; note?: string | null; staff?: number | null; groups?: string[] };
@@ -106,7 +106,17 @@ export type Tactical = { incident_id: number; kind: string; conditions: Conditio
   water: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number }[];
   seveso: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number; label: string }[];
   warnings: { code: string; level: string; text: string; hours?: number }[]; spread_note: string; local?: boolean;
-  hazmat?: Hazmat | null; search?: SearchSum | null; terrain?: TerrainPlan | null };
+  hazmat?: Hazmat | null; search?: SearchSum | null; terrain?: TerrainPlan | null; swarm?: SwarmFacts | null };
+/** Co rój wie o zdarzeniu (fakty z tablicy) — mapa taktyczna i widok KDR. */
+export type Wind = { kmh: number; from: number; gust?: number | null };
+export type SwarmFacts = {
+  wiatr_za_60?: { now: Wind; t60: Wind; shift_deg: number; eta_min: number | null; significant: boolean; source: string; text?: string };
+  ogien_za_60?: { geometry: AnyGeom; text: string; wind_kmh?: number; wind_from?: number };
+  burza_eta?: { eta_min: number; level?: number; text: string };
+  woda_min?: { minutes: number | null; litres: number; use_lpm: number; streams: number; text: string };
+  potrzeby_woda?: { cisterns: number; text: string };
+  plan_sil?: { text?: string };
+};
 /** Plan terenowy (AI): trasy dojazdu sił, zamknięcia, ewakuacja, terminy ewakuacji, miejsca SD / PPS — backend routing/plan.py. */
 export type AnyGeom = { type: string; coordinates: any };
 export type TerrainRoute = { unit_id: string; unit_name: string; unit_kind?: string; stage: string; profile: string; profile_label: string;
@@ -182,14 +192,39 @@ export const CALL_RGB: Record<number, [number, number, number]> = { 1: [200, 32,
 
 export type Proposal = { id: number; at: string; incident_id: number | null; area_id: string | null; kind: string; kind_label: string;
   title: string; params: any; reason: string | null; source: string; status: string; decided_by_name?: string | null;
-  decided_at?: string | null; decision_note?: string | null; provider?: string | null };
+  decided_at?: string | null; decision_note?: string | null; provider?: string | null;
+  /** rój: agent (podpis), ryzyko (low = autopilot może wykonać sam), priorytet, uwagi Krytyka, unieważnienie przez plan */
+  agent?: string | null; agent_name?: string | null; risk?: "low" | "ops"; priority?: number; auto?: boolean;
+  critique?: Critique[] | null; superseded_by?: number | null };
+export type Critique = { agent: string; level: "konflikt" | "ryzyko" | "uwaga" | string; text: string; ref?: number | null };
+/** Rój agentów: karty agentów z poziomem autonomii i „co widzi”, strumień czynności, fakty. */
+export type SwarmLevel = "auto" | "propose" | "off";
+export type SwarmAgent = { id: string; name: string; role: string; icon: string; scope: "incident" | "area"; order: number;
+  level: SwarmLevel; level_label: string; last_tick: string | null; last_ms: number | null; last_error: string | null;
+  pending: number; total: number; auto: number; sees: string[] };
+export type SwarmFeed = { id: number; at: string; agent: string | null; agent_name: string | null; kind: string; kind_label: string;
+  title: string; status: string; auto: boolean; critique: Critique[] | null; incident_id: number | null };
+export type SwarmStatus = { incident_id: number | null; agents: SwarmAgent[]; feed: SwarmFeed[]; facts: any[];
+  levels: Record<SwarmLevel, string>; note: string };
+export interface SwarmSource {
+  incident(iid: number): Promise<SwarmStatus>;
+  area?(): Promise<SwarmStatus>;
+  setLevel?(agent: string, level: SwarmLevel, iid: number): Promise<unknown>;
+  undo(pid: number): Promise<unknown>;
+}
+export const apiSwarm: SwarmSource = {
+  incident: (iid) => get(`/api/swarm/incidents/${iid}`),
+  area: () => get("/api/swarm/area"),
+  setLevel: (agent, level, iid) => post("/api/swarm/autonomy", { agent, level, incident_id: iid }),
+  undo: (pid) => post(`/api/swarm/proposals/${pid}/undo`, {}),
+};
 export type AiEvent = { type: "start" | "tool" | "text" | "link" | "proposal" | "notice" | "error" | "done"; [k: string]: any };
 export type AiMeta = { provider: string; configured: string; model: string | null; daily_limit: number; used_today: number;
   over_limit: boolean; note: string };
 export interface AiSource {
   meta(): Promise<AiMeta>;
   proposals(incidentId?: number): Promise<Proposal[]>;
-  decide(id: number, b: { accept: boolean; note?: string; unit_id?: string; text?: string; option?: number }): Promise<Proposal>;
+  decide(id: number, b: { accept: boolean; note?: string; unit_id?: string; text?: string; option?: number; selected?: number[] }): Promise<Proposal>;
   /** decyzja pakietem („Przyjmij wszystkie”) — każda propozycja osobno w dzienniku zmian */
   decideBatch(ids: number[], accept: boolean, note?: string): Promise<{ done: Proposal[]; skipped: { id: number; why: string }[] }>;
   chat(b: { text: string; incident_id?: number | null; conversation_id?: number | null }, on: (e: AiEvent) => void): Promise<void>;
@@ -258,6 +293,8 @@ export interface LiveSource {
   tactical?: TacticalSource;
   /** siły w akcji: tablica, pokrycie, przesunięcia */
   forces?: ForcesSource;
+  /** rój agentów: stan, poziomy autonomii, „Cofnij” czynności autopilota */
+  swarm?: SwarmSource;
 }
 
 export const apiCalls: CallsSource = {
@@ -294,6 +331,7 @@ export const apiSource: LiveSource = {
   calls: apiCalls,
   tactical: apiTactical,
   forces: apiForces,
+  swarm: apiSwarm,
 };
 
 /** Wskazanie punktu: zwraca funkcję anulowania (np. zamknięcie formularza w trakcie wskazywania). */

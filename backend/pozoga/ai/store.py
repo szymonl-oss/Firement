@@ -22,6 +22,23 @@ CREATE TABLE IF NOT EXISTS ai_proposal (id bigserial PRIMARY KEY, at timestamptz
   decided_by int, decided_at timestamptz, decision_note text, expires_at timestamptz);
 CREATE INDEX IF NOT EXISTS ai_proposal_open ON ai_proposal (status, incident_id);
 CREATE UNIQUE INDEX IF NOT EXISTS ai_proposal_dedup ON ai_proposal (dedup) WHERE status = 'oczekuje';
+-- rój agentów (H1): kto zaproponował, priorytet, czynność automatyczna, uwagi krytyka
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS agent text;
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS priority int NOT NULL DEFAULT 30;
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS auto boolean NOT NULL DEFAULT false;
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS critique jsonb;
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS superseded_by bigint;
+CREATE TABLE IF NOT EXISTS swarm_fact (incident_id bigint, area_id text, agent text NOT NULL, key text NOT NULL,
+  value jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now(), valid_to timestamptz);
+CREATE UNIQUE INDEX IF NOT EXISTS swarm_fact_key ON swarm_fact (coalesce(incident_id, 0), coalesce(area_id, ''), key);
+CREATE TABLE IF NOT EXISTS swarm_trace (id bigserial PRIMARY KEY, tick_at timestamptz NOT NULL, agent text NOT NULL,
+  incident_id bigint, ms int, created int NOT NULL DEFAULT 0, facts int NOT NULL DEFAULT 0, skipped jsonb, error text);
+CREATE INDEX IF NOT EXISTS swarm_trace_inc ON swarm_trace (incident_id, id);
+CREATE INDEX IF NOT EXISTS swarm_trace_at ON swarm_trace (tick_at);
+CREATE TABLE IF NOT EXISTS swarm_autonomy (scope text NOT NULL, agent text NOT NULL, level text NOT NULL,
+  by_user int, at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (scope, agent));
+ALTER TABLE op_log ADD COLUMN IF NOT EXISTS retracted_at timestamptz;
+ALTER TABLE op_log ADD COLUMN IF NOT EXISTS retracted_by int;
 """
 _DONE = False
 

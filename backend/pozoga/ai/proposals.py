@@ -8,19 +8,21 @@ etap już zmieniony, zdarzenie zakończone) albo minie jej czas.
 from __future__ import annotations
 
 import json
+import logging
 
 from .. import auth, db, live, team
 from . import store
 
 KINDS = {"dysponowanie": "zadysponowanie zastępu", "etap": "etap zastępu", "status_zdarzenia": "status zdarzenia",
          "wpis": "wpis do osi czasu", "komunikat": "komunikat do zespołu", "przypomnienie": "przypomnienie"}
-STATUS = ("oczekuje", "przyjęta", "odrzucona", "wygasła")
+STATUS = ("oczekuje", "przyjęta", "odrzucona", "wygasła", "cofnięta")
 STAGES = ["zadysponowany", "w drodze", "na miejscu", "powrót", "zakończony"]
 PREV_STAGE = {"w drodze": "zadysponowany", "na miejscu": "w drodze", "powrót": "na miejscu", "zakończony": "powrót"}
 MAX_PER_INCIDENT = 6
 # rodzaje dopisywane przez inne moduły (kolejka zgłoszeń, siły w akcji): kind → {label, check, title, validate, execute}
 # check(p) → powód wygaśnięcia | None; title(p) → str; validate(p) → p; execute(p, user, tag) → None
 EXT: dict[str, dict] = {}
+log = logging.getLogger(__name__)
 
 
 def register(kind: str, label: str, *, check, title, validate, execute, editable: tuple = ()) -> None:
@@ -108,9 +110,17 @@ def _validate(kind: str, p: dict, inc: dict | None) -> dict:
 def create(kind: str, params: dict, reason: str | None = None, *, incident_id: int | None = None,
            area_id: str | None = None, source: str = "chat", evidence: dict | list | None = None, dedup: str | None = None,
            ttl_min: int = 30, provider: str | None = None, emit: bool = True) -> dict | None:
-    """Nowa propozycja (albo None, gdy zbędna: duplikat, świeżo odrzucona, nieaktualna, limit na zdarzenie)."""
+    """Nowa propozycja (albo None, gdy zbędna: duplikat, świeżo odrzucona, nieaktualna, limit na zdarzenie).
+
+    Rój (H1): zapisuje agenta (z `swarm.agent.CURRENT`, poza taktem — właściciela rodzaju), priorytet; przy limicie
+    na zdarzenie ważniejsza propozycja wypycha najmniej ważną oczekującą; czynność niskiego ryzyka agenta z poziomem
+    „auto” jest wykonywana od razu (z „Cofnij”)."""
+    from ..swarm import agent as A
     store.ensure()
     inc = live.get(incident_id) if incident_id else None
+    who = A.CURRENT.get() or ("asystent" if source == "chat" else A.KIND_OWNER.get(kind))
+    if who and who != "asystent" and inc is not None and _level(who, inc) == "off":
+        return _skip(who, kind, "agent wyłączony")
     p = _validate(kind, dict(params or {}), inc)
     if (inc is not None or kind in EXT) and check(kind, p, inc):
         return None
@@ -122,30 +132,93 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
     if db.query_rows("""SELECT 1 FROM ai_proposal WHERE status = 'oczekuje' AND kind = %s AND incident_id IS NOT DISTINCT FROM %s
                         AND params = %s::jsonb""", (kind, incident_id, sig)):
         return None
-    if incident_id and db.query_rows("SELECT count(*) n FROM ai_proposal WHERE incident_id = %s AND status = 'oczekuje'",
-                                     (incident_id,))[0]["n"] >= MAX_PER_INCIDENT:
-        return None
-    aid = inc["area_id"] if inc else area_id
+    prio = A.priority(kind)
     title = _title(kind, p, inc)
+    auto = bool(A.CURRENT.get() and who != "asystent" and inc is not None and A.risk(kind) == "low" and _level(who, inc) == "auto")
+    if incident_id and not auto:
+        open_ = db.query_rows("""SELECT id, priority, title FROM ai_proposal WHERE incident_id = %s AND status = 'oczekuje'
+                                 ORDER BY priority, at""", (incident_id,))
+        if len(open_) >= MAX_PER_INCIDENT:
+            if open_[0]["priority"] >= prio:
+                return _skip(who, kind, f"limit {MAX_PER_INCIDENT} oczekujących na zdarzenie")
+            _expire(open_[0]["id"], f"ustąpiła ważniejszej: {title[:120]}")
+    aid = inc["area_id"] if inc else area_id
     r = db.query_rows("""INSERT INTO ai_proposal (incident_id, area_id, kind, title, params, reason, evidence, source, dedup,
-                                                  provider, expires_at)
-                         VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, %s, %s, %s, now() + %s * interval '1 minute')
+                                                  provider, expires_at, agent, priority)
+                         VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, %s, %s, %s, now() + %s * interval '1 minute', %s, %s)
                          ON CONFLICT (dedup) WHERE status = 'oczekuje' DO NOTHING RETURNING *""",
                       (incident_id, aid, kind, title, sig, (reason or "")[:1500] or None,
                        json.dumps(evidence, ensure_ascii=False, default=str) if evidence else None, source, dedup,
-                       provider, ttl_min))
+                       provider, ttl_min, who, prio))
     if not r:
         return None
     out = _out(r[0])
+    if auto:
+        from .team_ai import ai_user
+        try:
+            return decide(out["id"], ai_user(), True, auto=True)
+        except ValueError as e:      # nieaktualna w chwili wykonania — zostaje jako wygasła
+            log.info("autopilot #%s: %s", out["id"], e)
+            return get(out["id"])
     if emit:
         team.emit("proposal", f"Propozycja AI: {title}", aid, "incident" if incident_id else "proposal",
                   str(incident_id) if incident_id else str(out["id"]))
     return out
 
 
+def _level(agent: str, inc: dict) -> str:
+    from ..swarm import blackboard
+    return blackboard.level(agent, inc)
+
+
+def _skip(agent: str | None, kind: str, why: str) -> None:
+    from ..swarm import agent as A
+    sk = A.SKIPS.get()
+    if sk is not None:
+        sk.append({"agent": agent, "kind": kind, "why": why})
+    return None
+
+
+def annotate(pid: int, agent: str, level: str, text: str, ref: int | None = None) -> bool:
+    """Uwaga do propozycji (Krytyk). Bez powtórzeń tego samego tekstu. Zwraca True, gdy dopisano."""
+    r = db.query_rows("SELECT critique FROM ai_proposal WHERE id = %s", (pid,))
+    if not r:
+        return False
+    cur = r[0]["critique"] or []
+    if any(c.get("text") == text for c in cur):
+        return False
+    cur.append({"agent": agent, "level": level, "text": text, "ref": ref})
+    db.execute("UPDATE ai_proposal SET critique = %s::jsonb WHERE id = %s", (json.dumps(cur, ensure_ascii=False), pid))
+    return True
+
+
+def supersede(pid: int, by: int, why: str) -> None:
+    db.execute("""UPDATE ai_proposal SET status = 'wygasła', decided_at = now(), decision_note = %s, superseded_by = %s
+                  WHERE id = %s AND status = 'oczekuje'""", (why, by, pid))
+
+
+def undo(pid: int, user: dict | None) -> dict:
+    """Cofnięcie czynności wykonanej przez autopilot: wpis w dzienniku zostaje, ale jest przekreślony (dziennik akcji
+    jest niezmienialny); propozycja dostaje status „cofnięta”."""
+    pr = get(pid)
+    if not pr.get("auto") or pr["status"] != "przyjęta":
+        raise ValueError("Cofnąć można tylko czynność wykonaną automatycznie")
+    db.execute("""UPDATE op_log SET retracted_at = now(), retracted_by = %s
+                  WHERE incident_id = %s AND data->>'proposal' = %s AND retracted_at IS NULL""",
+               ((user or {}).get("id"), pr["incident_id"], str(pid)))
+    db.execute("UPDATE ai_proposal SET status = 'cofnięta', decision_note = %s WHERE id = %s",
+               (f"cofnięte ({auth.signature(user) or 'system'})", pid))
+    auth.audit("ai_proposal_undo", "ai_proposal", str(pid), {"title": pr["title"], "agent": pr.get("agent")},
+               pr["area_id"], user=user)
+    return get(pid)
+
+
 def _out(r: dict) -> dict:
+    from ..swarm import agent as A
     x = _iso(r)
     x["kind_label"] = KINDS.get(r["kind"], r["kind"])
+    x["agent_name"] = A.name_of(r.get("agent"))
+    x["risk"] = A.risk(r["kind"])
     return x
 
 
@@ -188,16 +261,17 @@ def pending(user: dict | None, ancestors, incident_id: int | None = None, includ
     where, p = ["true"], []
     if not include_decided:
         where.append("p.status = 'oczekuje'")
-    if incident_id:
-        where.append("p.incident_id = %s")
-        p.append(incident_id)
+    if incident_id:      # plan sił (wiele zdarzeń) widać przy każdym ze swoich zdarzeń
+        where.append("(p.incident_id = %s OR (p.incident_id IS NULL AND p.params->'incidents' @> jsonb_build_array(%s::bigint)))")
+        p += [incident_id, incident_id]
     rows = db.query_rows(f"""SELECT p.*, u.display_name decided_by_name FROM ai_proposal p
                              LEFT JOIN app_user u ON u.id = p.decided_by WHERE {' AND '.join(where)}
                              ORDER BY (p.status = 'oczekuje') DESC, p.at DESC LIMIT %s""", (*p, limit))
     return [_out(r) for r in rows if user is None or auth.in_area(user["area_id"], r["area_id"], ancestors)]
 
 
-def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, params: dict | None = None) -> dict:
+def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, params: dict | None = None,
+           auto: bool = False) -> dict:
     """Decyzja człowieka. Przyjęcie wykonuje działanie (z ewentualną zmianą parametrów — „Zmień”)."""
     pr = get(pid)
     if pr["status"] != "oczekuje":
@@ -215,7 +289,7 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
     p = dict(pr["params"])
     if params:
         keys = EXT[pr["kind"]]["editable"] if pr["kind"] in EXT else ("unit_id", "text", "status", "stage")
-        p.update({k: v for k, v in params.items() if k in keys and v})
+        p.update({k: v for k, v in params.items() if k in keys and (v or isinstance(v, list))})
         p = _validate(pr["kind"], p, inc)
     why = check(pr["kind"], p, inc) if (inc or pr["kind"] in EXT) else None
     if why:
@@ -232,12 +306,15 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
     elif k == "status_zdarzenia":
         live.set_status(inc["id"], p["status"], user, note=tag)
     elif k == "wpis":
-        live.add_log(inc["id"], user, p["text"], p.get("log_kind") or "uwaga", {"proposal": pid})
+        live.add_log(inc["id"], user, p["text"], p.get("log_kind") or "uwaga", {"proposal": pid, "auto": auto or None},
+                     author_kind="ai" if auto else "human")
     elif k == "komunikat":
         team.emit("ai", f"{p['text']} ({who}, {tag})", pr["area_id"], "proposal", str(pid), user)
     db.execute("""UPDATE ai_proposal SET status = 'przyjęta', decided_by = %s, decided_at = now(), decision_note = %s,
-                  params = %s::jsonb WHERE id = %s""",
-               ((user or {}).get("id"), (note or "")[:500] or None, json.dumps(p, ensure_ascii=False, default=str), pid))
+                  params = %s::jsonb, auto = %s WHERE id = %s""",
+               ((user or {}).get("id"), (note or "")[:500] or None, json.dumps(p, ensure_ascii=False, default=str), auto, pid))
+    if auto:        # autopilot: bez powiadomień zespołu i wpisu „przyjęto” — czynność widać w dzienniku i w panelu roju
+        return get(pid)
     team.emit("proposal_decision", f"Przyjęto propozycję AI: {pr['title']} ({who})", pr["area_id"],
               "incident" if inc else "proposal", str(inc["id"]) if inc else str(pid), user)
     auth.audit("ai_proposal_accept", "ai_proposal", str(pid),

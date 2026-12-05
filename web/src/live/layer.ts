@@ -91,7 +91,7 @@ export function buildCalls(calls: Call[], proposals: Proposal[], o: { on: boolea
 
 const TAC_RGB: Record<string, [number, number, number]> = { strefa: [200, 32, 47], sektor: [31, 79, 191], linia: [140, 20, 30],
   ewakuacja: [22, 130, 60], pps: [31, 79, 191], sd: [26, 30, 35], woda: [0, 150, 199], lkp: [124, 58, 237], sektor_p: [90, 98, 110],
-  zamkniecie: [200, 32, 47], zbiorka: [22, 130, 60], trasa: [31, 79, 191] };
+  zamkniecie: [200, 32, 47], zbiorka: [22, 130, 60], trasa: [31, 79, 191], przetlaczanie: [0, 150, 199] };
 const TAC_TXT: Record<string, string> = { pps: "PPS", sd: "SD", woda: "W", lkp: "LKP", zamkniecie: "×", zbiorka: "Z" };
 const SECTOR_RGB: Record<string, [number, number, number]> = { nieprzeszukany: [90, 98, 110], "w trakcie": [217, 119, 6], przeszukany: [22, 130, 60] };
 const HZ_RGB: Record<string, [number, number, number]> = { hz_zone: [200, 32, 47], hz_evac: [234, 88, 12] };
@@ -115,7 +115,15 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
     return [c.reduce((a: number, p: number[]) => a + p[0], 0) / c.length, c.reduce((a: number, p: number[]) => a + p[1], 0) / c.length];
   };
   const terr = buildTerrain(t.terrain ?? null, o);
+  const f60 = t.swarm?.ogien_za_60;
   const layers: any[] = [
+    new PolygonLayer({
+      // Prognosta: zasięg ognia za 60 min przy wietrze prognozowanym — kontur bez wypełnienia (szacunek, nie granica)
+      id: "tac-fire60", data: f60 ? polysOf(f60.geometry).map((poly) => ({ poly })) : [], getPolygon: (x: any) => x.poly,
+      stroked: true, filled: true, lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: [200, 32, 47, 18],
+      getLineColor: [200, 32, 47, 220], pickable: true,
+      onHover: (x: any) => o.tip(x.object && f60 ? `<b>Ogień za 60 min</b> (Prognosta, szacunek)<br/>${f60.text}` : null, x),
+    }),
     new PolygonLayer({
       // izochrony z modelu siatkowego bywają MultiPolygonami — po jednym wieloboku na element
       id: "tac-spread", data: spread.flatMap((f: any) => polysOf(f.geometry).map((c) => ({ ...f, poly: c }))),

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS ops_point (
   id bigint PRIMARY KEY, kind text NOT NULL, subkind text, name text, geom geometry(Point, 4326));
 CREATE INDEX IF NOT EXISTS ops_point_geom ON ops_point USING gist (geom);
 ALTER TABLE grid_cell ADD COLUMN IF NOT EXISTS hydrants int;
+CREATE TABLE IF NOT EXISTS ops_hydrant (
+  id bigint PRIMARY KEY, type text, diameter int, flow_lpm int, pressure_bar real, name text, geom geometry(Point, 4326));
+CREATE INDEX IF NOT EXISTS ops_hydrant_geom ON ops_hydrant USING gist (geom);
 """
 
 
@@ -109,6 +112,51 @@ class Handler(osmium.SimpleHandler):
             prev = (lat, lon)
 
 
+def _num(v) -> float | None:
+    import re
+    m = re.search(r"\d+(?:[.,]\d+)?", v or "")
+    return float(m.group().replace(",", ".")) if m else None
+
+
+class HydrantHandler(osmium.SimpleHandler):
+    """Hydranty jako punkty (agent Woda): rodzaj (podziemny / nadziemny), średnica [mm], wydajność [l/min] i ciśnienie
+    [bar] — tylko gdy są w OSM (zwykle brak; wtedy „wydajność nieznana”)."""
+
+    def __init__(self):
+        super().__init__()
+        self.rows: list[dict] = []
+
+    def node(self, n):
+        t = n.tags
+        if t.get("emergency") != "fire_hydrant":
+            return
+        flow = _num(t.get("flow_rate") or t.get("fire_hydrant:flow_rate"))
+        unit = (t.get("flow_rate") or "").lower()
+        if flow is not None and ("m3/h" in unit or "m³/h" in unit):
+            flow = flow * 1000 / 60
+        self.rows.append({"id": n.id, "type": t.get("fire_hydrant:type"), "name": t.get("name") or t.get("ref"),
+                          "diameter": _num(t.get("fire_hydrant:diameter") or t.get("diameter")),
+                          "flow_lpm": flow, "pressure_bar": _num(t.get("fire_hydrant:pressure") or t.get("pressure")),
+                          "lat": n.location.lat, "lon": n.location.lon})
+
+
+def hydrants() -> dict:
+    """Osobny, szybki przebieg (tylko węzły) — hydranty do `ops_hydrant`."""
+    pbf = DATA_DIR / "raw" / "osm" / "poland-latest.osm.pbf"
+    h = HydrantHandler()
+    h.apply_file(str(pbf), locations=False)
+    df = pd.DataFrame(h.rows).drop_duplicates("id")
+    db.execute(DDL)
+    db.execute("TRUNCATE ops_hydrant")
+    for c in ("diameter", "flow_lpm"):
+        df[c] = df[c].round().astype("Int64")
+    db.upsert_df(df, "ops_hydrant", key=["id"], columns=["id", "type", "diameter", "flow_lpm", "pressure_bar", "name", "lat", "lon"],
+                 geom_sql={"geom": "ST_SetSRID(ST_MakePoint(lon::float8, lat::float8), 4326)"})
+    out = {"hydrants": len(df), "with_diameter": int(df.diameter.notna().sum()), "with_flow": int(df.flow_lpm.notna().sum())}
+    log.info("hydranty: %s", out)
+    return out
+
+
 def load() -> dict:
     pbf = DATA_DIR / "raw" / "osm" / "poland-latest.osm.pbf"
     h = Handler()
@@ -134,5 +182,6 @@ def load() -> dict:
 
 
 if __name__ == "__main__":
+    import sys
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    print(load())
+    print(hydrants() if sys.argv[1:] == ["hydrants"] else load())
