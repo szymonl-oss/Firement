@@ -48,6 +48,19 @@
      "sha256": "c1e6beb0581f8452b174a2bd100de7ab85ce62bf8ffb4d0ded1cfe3fe8e48158"
     }
    ]
+  },
+  {
+   "name": "terrain.tar.gz",
+   "bytes": 14178433,
+   "sha256": "46e982213f143b4d6d73dd78a0eae12a0fe5d7a6b1f1362462687e57d94b89df",
+   "parts": [
+    {
+     "name": "terrain.tar.gz.part000",
+     "bytes": 14178433,
+     "sha256": "46e982213f143b4d6d73dd78a0eae12a0fe5d7a6b1f1362462687e57d94b89df"
+    }
+   ]
   }
- ]
+ ],
+ "terrain_at": "2026-12-05T01:16:53+00:00"
 }
