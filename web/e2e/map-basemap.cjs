@@ -16,8 +16,8 @@ async function switches(p, tag, { phone = false } = {}) {
   const s0 = await waitPicked(p);
   H.ok(s0.ready && s0.layers > 0 && s0.picked > 0, `${tag}: start — ${s0.layers} warstw deck.gl z danymi, ${s0.picked} obiektów na ekranie`);
   const click = async (label) => {
-    if (phone && !(await p.locator(".base-bar.open").count())) await p.click(".base-bar .base-toggle");
-    await p.click(`.base-bar button:has-text('${label}')`);
+    if (!(await p.locator(".base-bar.open").count())) await p.click(".base-bar .base-toggle");
+    await p.click(`.base-bar .base-body button:has-text('${label}')`);
   };
   const steps = [["Szczegółowa"], ["Ortofoto"], ["Teren"], ["3D"], ["Warstwice"], ["3D"], ["Warstwice"], ["Mapa"]];
   for (const [label] of steps) {

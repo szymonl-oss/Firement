@@ -18,7 +18,7 @@ async function ready(p) {
 async function baseSwitch(p, tag, s0) {
   for (const label of ["Ortofoto", "Mapa"]) {
     if (!(await p.locator(".base-bar.open").count()) && await p.locator(".base-bar .base-toggle").isVisible().catch(() => false)) await p.click(".base-bar .base-toggle");
-    await p.click(`.base-bar button:has-text('${label}')`);
+    await p.click(`.base-bar .base-body button:has-text('${label}')`);
   }
   const s = await ready(p);
   return s.layers === s0.layers && s.ids.join() === s0.ids.join();

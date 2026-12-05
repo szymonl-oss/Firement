@@ -85,6 +85,8 @@ async function openIncident(p, title) {
   const panel = p.locator("button:has-text('Panel')");
   if (!(await p.locator(".live-seg").count()) && await panel.count()) { await panel.first().click().catch(() => {}); await p.waitForTimeout(800); }
   for (let i = 0; i < 40 && !(await row.count()); i++) {
+    // panel otwiera się na „Do decyzji” — listę zdarzeń ma zakładka „Akcje”
+    if (!(await p.locator(".live-seg").count())) await p.locator(".insp-tabs button:has-text('Akcje')").first().click({ timeout: 2000 }).catch(() => {});
     await p.locator(".live-seg button:has-text('Zdarzenia')").click({ timeout: 2000 }).catch(() => {});
     await p.waitForTimeout(1500);
   }

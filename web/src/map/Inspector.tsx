@@ -15,6 +15,8 @@ import { Assistant } from "../live/ai";
 import type maplibregl from "maplibre-gl";
 import { MeasureCard, PlaceCard, type Overlay } from "./Place";
 import { RouteCard } from "./RouteCard";
+import { DecisionPanel } from "../Decyzje";
+import type { Item } from "../attention";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
@@ -25,7 +27,7 @@ export default function Inspector(p: {
   recs: any[]; reloadRecs: () => void; hazard: string; whole: boolean; setWhole: (v: boolean) => void;
   warn: any; summary: any; units: Unit[]; reloadUnits: () => void; openRegistry: () => void; brief: any; wantBrief: () => void;
   ncMeta: any; hot: any[]; infraKinds: Kind[]; addInfra: (id: string) => void; alerts: any[]; danger: any[];
-  onScenario: (fc: any) => void; onBurned: (g: any) => void; onPrint: () => void;
+  onScenario: (fc: any) => void; onBurned: (g: any) => void; onPrint: () => void; statusText?: string | null;
   getMap: () => maplibregl.Map | null; setOverlay: (o: Overlay) => void; onMeasure: (t: "LineString" | "Polygon") => void;
 }) {
   const { scenario, mode, deltaMeta, area, areaId, go, time, setTime, setRday } = useApp();
@@ -76,9 +78,13 @@ export default function Inspector(p: {
     const nLive = live.incidents.filter((i) => i.status !== "zakończone").length
       + live.calls.filter((c) => c.status === "nowe").length;
     const nProp = live.proposals.filter((x) => x.status === "oczekuje").length;
-    const tabs: [string, string][] = [...(live.available ? [["live", `Akcje (${nLive})`], ["ai", `Asystent${nProp ? ` (${nProp})` : ""}`]] as [string, string][] : []), ["recs", `Zadania (${hzRecs.length})`], ["warn", `Ostrzeżenia (${nWarn})`], ["fires", `Pożary (${p.alerts.length})`],
-      ["hot", `Obiekty (${p.hot.length >= 300 ? "300+" : p.hot.length})`], ["forces", "Siły"], ["brief", "Briefing"], ["log", "Dziennik"],
-      ...(replay ? [["eval", "Ocena"] as [string, string]] : [])];
+    // „Do decyzji” pierwsza; zakładki z zerem chowamy (chyba że właśnie otwarta) — mniej do przeczytania
+    const allTabs: [string, string, number | null][] = [["decide", "Do decyzji", null],
+      ...(live.available ? [["live", `Akcje (${nLive})`, nLive], ["ai", `Asystent${nProp ? ` (${nProp})` : ""}`, null]] as [string, string, number | null][] : []),
+      ["recs", `Zadania (${hzRecs.length})`, hzRecs.length], ["warn", `Ostrzeżenia (${nWarn})`, nWarn], ["fires", `Pożary (${p.alerts.length})`, p.alerts.length],
+      ["hot", `Obiekty (${p.hot.length >= 300 ? "300+" : p.hot.length})`, p.hot.length], ["forces", "Siły", null], ["brief", "Briefing", null], ["log", "Dziennik", null],
+      ...(replay ? [["eval", "Ocena", null] as [string, string, number | null]] : [])];
+    const tabs = allTabs.filter(([id, , n]) => n !== 0 || id === t || id === "live").map(([id, l]) => [id, l] as [string, string]);
     body = (
       <>
         {time.kind === "h" && p.ncMeta && <NowcastRecs recs={p.ncMeta.recommendations} onPick={(r: any) => {
@@ -88,7 +94,16 @@ export default function Inspector(p: {
           {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={t === id} className={t === id ? "on" : ""}
             onClick={() => { setTab(id); if (id === "brief") p.wantBrief(); }}>{label}</button>)}
         </div>
-        {t === "ai" && live.available ? <Assistant incidentId={live.askAi?.incidentId ?? null}
+        {t === "decide" ? <DecisionPanel statusText={p.statusText} onAllTabs={() => setTab(live.available ? "live" : "recs")}
+            onOpenItem={(it: Item) => {
+              const pr = it.link?.params || {};
+              if (pr.op) { const i = live.incidents.find((x) => String(x.id) === pr.op); setSel({ type: "op", id: pr.op, lat: i?.lat, lon: i?.lon }); if (i) setFocus({ lat: i.lat, lon: i.lon, zoom: 12 }); }
+              else if (pr.rec) { setSel({ type: "rec", id: pr.rec }); setTab("recs"); }
+              else if (pr.panel) setTab(pr.panel === "ai" ? "ai" : pr.panel === "live" ? "live" : pr.panel);
+              else if (it.link?.view && it.link.view !== "mapa") go(it.link.view as any, { area: it.link.area, params: pr });
+              else if (it.lat != null && it.lon != null) setFocus({ lat: it.lat, lon: it.lon, zoom: 10 });
+            }} />
+        : t === "ai" && live.available ? <Assistant incidentId={live.askAi?.incidentId ?? null}
             onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 12 })}
             onPickIncident={(id, lat, lon) => { setSel({ type: "op", id: String(id), lat, lon }); if (lat != null && lon != null) setFocus({ lat, lon, zoom: 11 }); }}
             onPickUnit={(id, lat, lon) => { setSel({ type: "unit", id }); if (lat != null && lon != null) setFocus({ lat, lon, zoom: 12 }); }}

@@ -36,18 +36,21 @@ export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 /** Jedna scalona mapa sytuacyjna: zagrożenia, pożary i infrastruktura naraz. Warstwy zapamiętane w przeglądarce;
  *  prawy panel zbiera listy (zadania, ostrzeżenia, pożary, zagrożone obiekty, siły, briefing, dziennik). */
 /** Tryb akcji: warstwy dobrane do rodzaju zdarzenia (drogowe → szpitale i lądowiska, chemiczne → obiekty wrażliwe,
- *  woda / lód i powódź → obrysy wód i punkty wody, pożar → punkty wody i OSP). */
+ *  woda / lód i powódź → obrysy wód i punkty wody, pożar → punkty wody i OSP). Jednostki PSP — przy każdym zdarzeniu
+ *  (domyślny widok ich nie rysuje: tysiące kropek zasłaniały mapę). */
 const ACTION_LAYERS: Record<string, string[]> = {
-  mz_drogowe: ["infra:szpital", "infra:pogotowie", "water_pts"],
-  budowlane: ["infra:szpital", "infra:pogotowie", "water_pts"],
-  chemiczne: ["hotinfra", "infra:szkola", "infra:przedszkole", "infra:dps", "infra:szpital", "bigareas"],
-  cbrne: ["infra:szkola", "infra:przedszkole", "infra:dps", "infra:szpital"],
-  co_gaz: ["infra:szkola", "infra:przedszkole", "infra:dps"],
-  woda_lod: ["bigareas", "water_pts", "hydro"],
-  podtopienie: ["bigareas", "hydro", "isok"],
-  pozar_budynku: ["water_pts", "osp"],
-  pozar_lasu: ["water_pts", "osp", "hotspots"],
-  poszukiwania: ["osp", "bigareas"],
+  mz_drogowe: ["psp", "infra:szpital", "infra:pogotowie", "water_pts"],
+  budowlane: ["psp", "infra:szpital", "infra:pogotowie", "water_pts"],
+  chemiczne: ["psp", "hotinfra", "infra:szkola", "infra:przedszkole", "infra:dps", "infra:szpital", "bigareas"],
+  cbrne: ["psp", "infra:szkola", "infra:przedszkole", "infra:dps", "infra:szpital"],
+  co_gaz: ["psp", "infra:szkola", "infra:przedszkole", "infra:dps"],
+  woda_lod: ["psp", "bigareas", "water_pts", "hydro"],
+  podtopienie: ["psp", "bigareas", "hydro", "isok"],
+  pozar_budynku: ["psp", "water_pts", "osp"],
+  pozar_lasu: ["psp", "water_pts", "osp", "hotspots"],
+  poszukiwania: ["psp", "osp", "bigareas"],
+  wichura: ["psp", "osp"],
+  inne: ["psp"],
 };
 
 export default function MapWorkspace({ ext }: { ext: External }) {
@@ -87,13 +90,19 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const [onlyQ1, setOnlyQ1] = useState(false);
   const [onlyHot, setOnlyHot] = useState(false);
   const [whole, setWhole] = useState(false);
-  const [panel, setPanel] = useState(params.get("panel") || "recs");
+  const [panel, setPanel] = useState(params.get("panel") || "decide");   // pierwsza: „Do decyzji” (gotowe wnioski)
   useEffect(() => { const v = params.get("panel"); if (v) { setPanel(v); setWhole(false); } }, [location.hash]);   // nawigacja z linku: zakładka i zakres obszaru od nowa
   const [registry, setRegistry] = useState(params.get("rejestr") === "1");
   const [printing, setPrinting] = useState(false);
   const [report, setReport] = useState<string | null | false>(false);
-  const [leftOpen, setLeftOpen] = useState(() => window.innerWidth > 760);
-  const [rightOpen, setRightOpen] = useState(() => window.innerWidth > 760);
+  // panele: mapa na pierwszym planie — warstwy domyślnie zwinięte (wybór zapamiętany), panel boczny otwiera się sam,
+  // gdy ma treść (zaznaczenie, akcje, zgłoszenia, zadania); poniżej 1500 px najwyżej jeden panel naraz
+  const [leftOpen, setLeftRaw] = useState(() => window.innerWidth > 760 && localStorage.getItem("pozoga.leftOpen") === "1");
+  const [rightOpen, setRightRaw] = useState(false);
+  const rightTouched = useRef(false);
+  const narrow = () => window.innerWidth < 1500;
+  const setLeftOpen = (v: boolean) => { setLeftRaw(v); try { localStorage.setItem("pozoga.leftOpen", v ? "1" : "0"); } catch { /* */ } if (v && narrow()) setRightRaw(false); };
+  const setRightOpen = (v: boolean, auto = false) => { if (!auto) rightTouched.current = true; setRightRaw(v); if (v && narrow()) setLeftRaw(false); };
   const mapApi = useRef<MapApi | null>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const picking = useRef(false);
@@ -430,6 +439,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     ...tacL, ...callsL, ...liveL, ...drawL, ...ovL],
     [underL, rainL, obsL, hzL, covL, bigL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL, ovL]);
 
+  // panel boczny otwiera się sam, gdy jest w nim coś do zrobienia — dopóki użytkownik sam go nie zamknął / otworzył
+  const hasWork = !!sel || openLive.length > 0 || newCalls.length > 0 || pendingAi > 0 || shownRecs.length > 0 || !!params.get("panel");
+  useEffect(() => { if (!rightTouched.current && window.innerWidth > 760 && hasWork && !rightOpen && !(leftOpen && narrow())) setRightOpen(true, true); }, [hasWork]);   // nie zamyka otwartych warstw
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
   const m = modeInfo(mode, deltaMeta);
@@ -443,18 +455,20 @@ export default function MapWorkspace({ ext }: { ext: External }) {
         ) : st ? (
           <>
             <span className="ss-main"><LevelDot level={st.level} /><b>{area.short}:</b> {st.text}</span>
-            {live.available && <button className={`ss-item link${openLive.length ? " ss-live" : ""}`} onClick={() => { setSel(null); setPanel("live"); setRightOpen(true); }}
+            {live.available && openLive.length > 0 && <button className="ss-item link ss-live" onClick={() => { setSel(null); setPanel("live"); setRightOpen(true); }}
               title="Zdarzenia w toku (dziennik akcji na żywo)">akcje <b>{openLive.length}</b></button>}
             {live.available && newCalls.length > 0 && <button className="ss-item link ss-calls" onClick={() => { sessionStorage.setItem("pozoga.liveSeg", "calls"); window.dispatchEvent(new CustomEvent("pozoga:liveSeg", { detail: "calls" })); setSel(null); setPanel("live"); setRightOpen(true); }}
               title="Zgłoszenia w kolejce czekające na przydział">zgłoszenia <b>{newCalls.length}</b>{newCalls.some((c) => c.priority === 1) ? <span className="ss-p1"> · P1 {newCalls.filter((c) => c.priority === 1).length}</span> : null}</button>}
             {STATIC && !live.player && <ExerciseStart className="ss-item link ss-ex" label="▶ ćwiczenie na żywo z AI" />}
             {live.available && pendingAi > 0 && <button className="ss-item link ss-ai" onClick={() => live.openAi(null)}
               title="Propozycje asystenta AI czekające na decyzję (Ctrl+J — asystent)"><span className="ai-tag">AI</span> propozycje <b>{pendingAi}</b></button>}
-            <button className="ss-item link" onClick={() => { setPanel("recs"); setRightOpen(true); }} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>
-            <button className="ss-item link" onClick={() => { setPanel("fires"); setRightOpen(true); }} title="Aktywne pożary w obszarze">pożary <b>{fmt(status.fires?.active)}</b></button>
-            <button className="ss-item link" onClick={() => { setPanel("hot"); setRightOpen(true); }} title="Obiekty krytyczne w strefach zagrożenia ≥ wysokie">zagrożone obiekty <b>{fmt(status.infra?.total)}</b></button>
-            <span className="ss-item" title="Jednostki gotowe / wszystkie (rejestr)">siły gotowe <b>{fmt(status.forces?.ready)}/{fmt(status.forces?.total)}</b></span>
-            <span className="ss-item muted">wydanie {status.issued}{m.kind !== "live" ? ` · ${m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}` : ""}</span>
+            {/* tylko to, co niezerowe — zera nie wymagają uwagi; siły tylko przy niskiej gotowości */}
+            {status.recommendations?.open > 0 && <button className="ss-item link" onClick={() => { setPanel("recs"); setRightOpen(true); }} title="Otwarte zadania (nowe + przyjęte)">zadania <b>{fmt(status.recommendations?.open)}</b></button>}
+            {status.fires?.active > 0 && <button className="ss-item link" onClick={() => { setPanel("fires"); setRightOpen(true); }} title="Aktywne pożary w obszarze">pożary <b>{fmt(status.fires?.active)}</b></button>}
+            {status.infra?.total > 0 && <button className="ss-item link" onClick={() => { setPanel("hot"); setRightOpen(true); }} title="Obiekty krytyczne w strefach zagrożenia ≥ wysokie">zagrożone obiekty <b>{fmt(status.infra?.total)}</b></button>}
+            {status.forces?.total > 0 && status.forces.ready / status.forces.total < 0.8 && <span className="ss-item ss-warn" title="Jednostki gotowe / wszystkie (rejestr) — poniżej 80%">siły gotowe tylko <b>{fmt(status.forces?.ready)}/{fmt(status.forces?.total)}</b></span>}
+            <button className="ss-item link ss-decide" onClick={() => { setSel(null); setPanel("decide"); setRightOpen(true); }} title="Sytuacja w 3 zdaniach i decyzje do podjęcia">Do decyzji →</button>
+            {m.kind !== "live" && <span className="ss-item muted">{m.kind === "replay" ? "ODTWORZENIE" : "ĆWICZENIE"}</span>}
           </>
         ) : <span className="muted small">{ready ? "…" : "wybierz dzień wydania"}</span>}
         <button className="ss-item link ss-report" onClick={() => setReport(mapApi.current?.snapshot() ?? null)} title="Meldunek sytuacyjny dla obszaru do druku / PDF">Meldunek</button>
@@ -513,7 +527,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           warn={hz.warn} summary={hz.summary} units={forces.units} reloadUnits={forces.reloadUnits} openRegistry={() => setRegistry(true)}
           brief={brief} wantBrief={() => setBriefWanted(true)} ncMeta={ncMeta} hot={hot} infraKinds={infraMeta?.kinds || []} addInfra={addInfra}
           alerts={alerts} danger={danger} onScenario={setSpread} onBurned={setBurned} onPrint={() => setPrinting(true)}
-          getMap={() => mapApi.current?.map() ?? null} setOverlay={setOverlay} onMeasure={startMeasure} />}
+          getMap={() => mapApi.current?.map() ?? null} setOverlay={setOverlay} onMeasure={startMeasure} statusText={status?.status?.text} />}
       </div>
       {printing && <PrintBriefing brief={brief} recs={shownRecs.slice(0, 15)} summary={hz.summary}
         label={[scope ? area.name : null, m.kind === "exercise" ? `ĆWICZENIE · ${m.name}` : m.kind === "replay" ? `ODTWORZENIE · ${m.name.split(" — ").pop()}${rday ? ` · wydanie ${rday}` : ""}` : null].filter(Boolean).join(" · ") || null}

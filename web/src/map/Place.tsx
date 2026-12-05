@@ -219,7 +219,8 @@ export function BaseBar({ onMeasure }: { onMeasure: (t: "LineString" | "Polygon"
   const [open, setOpen] = useState(false);
   return (
     <div className={`base-bar${open ? " open" : ""}`} role="toolbar" aria-label="Podkład i teren">
-      <button className="base-toggle btn small" onClick={() => setOpen(!open)} aria-expanded={open}>Podkład: {BASES.find((x) => x.id === b.base)?.label}</button>
+      <button className="base-toggle btn small" onClick={() => setOpen(!open)} aria-expanded={open}
+        title="Podkład, 3D, warstwice, pomiar odległości i pola">Mapa: {BASES.find((x) => x.id === b.base)?.label}{b.t3d ? " · 3D" : ""}{b.contours ? " · warstwice" : ""} {open ? "▴" : "▾"}</button>
       <div className="base-body">
         <div className="seg small" role="radiogroup" aria-label="Podkład">
           {BASES.map((x) => <button key={x.id} role="radio" aria-checked={b.base === x.id} className={b.base === x.id ? "on" : ""}

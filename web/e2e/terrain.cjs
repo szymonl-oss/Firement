@@ -2,6 +2,11 @@
 const { chromium } = require("playwright");
 const base = process.argv[2] || "http://localhost:8090", out = process.argv[3] || "t_out";
 require("fs").mkdirSync(out, { recursive: true });
+// menu „Mapa ▾” (podkład, 3D, warstwice, pomiar) jest zwinięte — rozwiń przed kliknięciem
+async function baseClick(p, label) {
+  if (!(await p.locator(".base-bar.open").count())) await p.click(".base-bar .base-toggle");
+  await p.click(`.base-bar .base-body button:has-text('${label}')`);
+}
 const res = []; const ok = (c, m) => { res.push(c); console.log(c ? "OK  " : "FAIL", m); };
 (async () => {
   const b = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
@@ -17,7 +22,7 @@ const res = []; const ok = (c, m) => { res.push(c); console.log(c ? "OK  " : "FA
   ok(true, "pasek podkładu");
   // ortofoto
   const c0 = await M(() => window.__pozogaMap.getCenter());
-  await p.click(".base-bar button:has-text('Ortofoto')");
+  await baseClick(p, "Ortofoto");
   await p.waitForTimeout(1500); await settle(20000); await p.waitForTimeout(3000);
   const c1 = await M(() => window.__pozogaMap.getCenter());
   ok(Math.abs(c0.lng - c1.lng) < 1e-4 && Math.abs(c0.lat - c1.lat) < 1e-4 && Math.round(await M(() => window.__pozogaMap.getZoom())) === 16, "zmiana podkładu zachowuje kamerę");
@@ -37,7 +42,7 @@ const res = []; const ok = (c, m) => { res.push(c); console.log(c ? "OK  " : "FA
   await p.screenshot({ path: out + "/2_place.png" });
   await p.click(".card.place .icon-btn");
   // pomiar linii
-  await p.click(".base-bar button:has-text('Zmierz')");
+  await baseClick(p, "Zmierz");
   await p.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.5);
   await p.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.35);
   await p.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.6);
@@ -50,23 +55,23 @@ const res = []; const ok = (c, m) => { res.push(c); console.log(c ? "OK  " : "FA
   await p.click(".card.measure .icon-btn");
   // 3D: Morskie Oko
   await p.goto(base + "/#/mapa/pl?ll=49.2000,20.0720,13.6"); await p.waitForSelector(".base-bar"); await settle(15000);
-  await p.click(".base-bar button:has-text('Teren')"); await p.waitForTimeout(1500); await settle(15000);
-  await p.click(".base-bar button:has-text('3D')");
+  await baseClick(p, "Teren"); await p.waitForTimeout(1500); await settle(15000);
+  await baseClick(p, "3D");
   await p.waitForTimeout(2500); await settle(20000); await p.waitForTimeout(2500);
   const t3 = await M(() => ({ pitch: window.__pozogaMap.getPitch(), terr: !!window.__pozogaMap.getTerrain(), hs: !!window.__pozogaMap.getLayer("hillshade") }));
   ok(t3.pitch > 30 && t3.terr && t3.hs, "3D: " + JSON.stringify(t3));
   await p.screenshot({ path: out + "/4_tatry_3d.png" });
   // warstwice: Bełchatów (odkrywka)
-  await p.click(".base-bar button:has-text('3D')"); await p.waitForTimeout(1000);
+  await baseClick(p, "3D"); await p.waitForTimeout(1000);
   await p.evaluate(() => window.__pozogaMap.jumpTo({ center: [19.30, 51.235], zoom: 13.2 }));
-  await p.click(".base-bar button:has-text('Warstwice')");
+  await baseClick(p, "Warstwice");
   await p.waitForTimeout(2500); await settle(20000); await p.waitForTimeout(2000);
   const nC = await M(() => window.__pozogaMap.queryRenderedFeatures({ layers: ["contour-lines"] }).length);
   ok(nC > 20, `warstwice: ${nC} odcinków w widoku`);
   await p.screenshot({ path: out + "/5_belchatow_warstwice.png" });
   // szczegółowa + działki
-  await p.click(".base-bar button:has-text('Warstwice')");
-  await p.click(".base-bar button:has-text('Szczegółowa')"); await p.waitForTimeout(1500);
+  await baseClick(p, "Warstwice");
+  await baseClick(p, "Szczegółowa"); await p.waitForTimeout(1500);
   await p.evaluate(() => window.__pozogaMap.jumpTo({ center: [21.0122, 52.2297], zoom: 17, pitch: 55, bearing: -20 }));
   await settle(20000); await p.waitForTimeout(2500);
   const nB = await M(() => window.__pozogaMap.queryRenderedFeatures({ layers: ["building-3d"] }).length);

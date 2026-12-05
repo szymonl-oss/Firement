@@ -35,7 +35,7 @@ Zakres MVP obejmuje **pożary przyrodnicze w Polsce** (lasy, łąki i nieużytki
 | **Praca zespołowa** | Przydział zadań (rekomendacji) do kont, komentarze z @wzmiankami, zdarzenia na żywo (SSE: dzwonek, toasty), widok Sztab z tablicą zadań i obecnością, przekazanie dyżuru z raportem zmiany i potwierdzeniem przejęcia | `team.py`, `api/team.py`, `web/src/team.tsx`, `web/src/Sztab.tsx` |
 | **Konta, role i dziennik zmian** | Logowanie (argon2id, sesja w ciasteczku HttpOnly, CSRF), role admin / dyżurny / analityk / obserwator z obszarem konta, podpis decyzji z konta, dziennik zmian spięty łańcuchem sha256 | `auth.py`, `api/auth.py`, `web/src/auth.tsx`, `web/src/Journal.tsx` |
 | **Infrastruktura** | Techniczny podgląd Polski z OSM: 39 rodzajów obiektów w 10 sektorach (energetyka, paliwa i gaz, woda, drogi, kolej, lotniska i porty, górnictwo, ratownictwo i zdrowie, obiekty wrażliwe, łączność), obrysy dużych obiektów, krytyczność 1–3, położenie w strefie zalewowej ISOK, dojazd PSP, zagrożenia Delta w miejscu obiektu. Rekomendacje Delta „ochrona infrastruktury” | `ingest/infra.py`, `delta/infra_exposure.py`, `api/infra.py`, `web/src/Infra.tsx` |
-| **Porządek informacji** | Lista „Teraz” (działaj / obserwuj / tło) z jawnym powodem przy każdej pozycji, profile widoku wg roli i szczebla (dyżurny KP, KW, KCKRiOL, prewencja, analityk), legenda mapy „Co widzisz” (pokazane / ukryte / dlaczego), fokus obszaru, tryb akcji, stan źródeł danych; obrysy dużych obiektów (jeziora, lotniska, elektrownie, kopalnie, Seveso) | `attention.py`, `sources.py`, `web/src/attention.ts`, `web/src/Teraz.tsx`, `web/src/profile.ts`, `web/src/map/Legend.tsx` |
+| **Porządek informacji** | „Do decyzji”: sytuacja w 3 zdaniach i najwyżej 5 decyzji z gotowym zaleceniem, pakiety propozycji AI; mapa na pierwszym planie (zwinięte panele, menu „Mapa ▾”, jednostki tylko przy zdarzeniu); lista „Teraz” (działaj / obserwuj / tło) z jawnym powodem przy każdej pozycji, profile widoku wg roli i szczebla (dyżurny KP, KW, KCKRiOL, prewencja, analityk), legenda mapy „Co widzisz” (pokazane / ukryte / dlaczego), fokus obszaru, tryb akcji, stan źródeł danych; obrysy dużych obiektów (jeziora, lotniska, elektrownie, kopalnie, Seveso) | `attention.py`, `sources.py`, `web/src/attention.ts`, `web/src/Teraz.tsx`, `web/src/Decyzje.tsx`, `web/src/profile.ts`, `web/src/map/Legend.tsx` |
 | Raport | Wnioski z danych generowane z bazy | `pozoga/report.py` → [`reports/raport_polska.md`](reports/raport_polska.md) |
 
 ## Najważniejsze wyniki
@@ -628,6 +628,26 @@ Konta i obszary (wyżej) wyznaczają, kto co może; praca zespołowa dodaje rozm
 API: `GET /api/team/reco/{id}/thread`, `POST /api/team/reco/{id}/comment|assign`, `GET /api/team/inbox`, `POST /api/team/seen`, `GET /api/team/events?after=&area=`, `GET /api/team/stream`, `GET /api/team/presence?area=`, `GET /api/team/board/{obszar}`, `GET /api/team/handover/{obszar}`, `POST /api/team/handover`, `POST /api/team/handover/{id}/ack`. Bez kont (`POZOGA_AUTH=0`) praca zespołowa jest tylko do odczytu.
 
 ## Porządek informacji: każdy widzi swoje, nic nie znika po cichu
+
+### Mniej na ekranie: „Do decyzji” zamiast list danych
+
+Ekran ma odpowiadać na pytanie „co mam teraz zrobić”, a nie pokazywać wszystkie dane naraz.
+
+* **Mapa na pierwszym planie.**
+  * Panel warstw jest domyślnie zwinięty („☰ Warstwy”, wybór zapamiętany).
+  * Panel boczny otwiera się sam tylko wtedy, gdy jest w nim coś do zrobienia: zaznaczenie, akcja, zgłoszenie, propozycja AI albo zadanie. Na ekranach węższych niż 1500 px otwarty jest najwyżej jeden panel naraz.
+  * Podkład, 3D, warstwice i pomiar są w jednym menu „Mapa ▾”.
+  * Oś czasu i legenda „Co widzisz” są zwinięte do jednej linijki.
+* **Jednostki tylko tam, gdzie są potrzebne.** Widok dyżurnego nie rysuje już tysięcy kropek PSP/OSP. Jednostki pokazuje tryb akcji przy otwartym zdarzeniu (PSP zawsze, OSP przy pożarach, poszukiwaniach i wichurach) albo preset „Siły”.
+* **Pasek stanu pokazuje tylko liczniki niezerowe.** Gotowość sił pojawia się dopiero poniżej 80% gotowych jednostek.
+* **„Do decyzji”** to pierwsza zakładka panelu mapy i domyślny widok karty „Teraz” na Pulpicie (`web/src/Decyzje.tsx`).
+  * **Sytuacja w 3 zdaniach:** co się dzieje (akcje, zgłoszenia), co przyjdzie w 72 h, co zrobić teraz.
+  * **Najwyżej 5 decyzji naraz:** najpierw pasmo „Działaj teraz”, potem „Obserwuj”. Reszta czeka w kolejce i pojawia się po decyzji.
+  * **Zalecenie przy każdej pozycji:** co zrobić (ogólne kroki postępowania, nie normy), a pod nim „dlaczego”.
+  * **Pakiety propozycji AI:** propozycje dla jednego zdarzenia są złożone w jedną pozycję z „Przyjmij wszystkie” / „Odrzuć”. Propozycje wymagające wyboru wariantu kierują do asystenta.
+  * **„Później”** odkłada pozycję na 30 min w tej przeglądarce. Licznik odłożonych jest zawsze widoczny i można je przywrócić.
+  * **Stan źródeł danych** to nie decyzja dyżurnego, więc trafia do stopki jako liczba.
+  * **Pełna lista w pasmach** (z powodami i źródłami) zostaje pod „Pełna lista w pasmach →”.
 
 Wiele modułów konkuruje o uwagę dyżurnego: zagrożenia Delty, ostrzeżenia, wodowskazy, akcje, propozycje AI, zgłoszenia, siły, terminy Służby. Etap Q wprowadza dla nich **jedną miarę ważności** z jawnym powodem przy każdej pozycji.
 

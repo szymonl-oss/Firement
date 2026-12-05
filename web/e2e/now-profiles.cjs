@@ -14,6 +14,8 @@ const ok = (c, msg) => { console.log((c ? "OK  " : "FAIL") + " " + msg); if (!c)
   await p.addInitScript(() => localStorage.setItem("pozoga.onboarded", "1"));
   for (const [area, prof] of [["pl", "KCKRiOL"], ["woj:22", "dyżurny KW"], ["kppsp:1331913", "dyżurny KP"]]) {
     await p.goto(base + `/#/pulpit/${area}`);
+    await p.waitForSelector(".card.now [data-testid=do-decyzji], .card.now .now-band", { timeout: 60000 });   // widok „pełna lista” jest zapamiętany
+    if (!(await p.locator(".card.now .now-band").count())) await p.click(".card.now .dec-all");   // pełna lista w pasmach
     await p.waitForSelector(".card.now .now-band", { timeout: 60000 });
     const head = await p.locator(".card.now .card-head").innerText();
     const bands = (await p.locator(".card.now .now-band").allInnerTexts()).map((x) => x.replace(/\s+/g, " "));
@@ -34,6 +36,7 @@ const ok = (c, msg) => { console.log((c ? "OK  " : "FAIL") + " " + msg); if (!c)
   await p.goto(base + `/#/mapa/pl?ll=54.378,18.466,12`);
   await p.waitForSelector(".map-legend", { timeout: 40000 });
   await p.waitForTimeout(8000);
+  if (!(await p.locator(".map-legend.open").count())) await p.click(".map-legend .legend-head");   // legenda domyślnie zwinięta
   const lg = await p.locator(".map-legend").innerText();
   ok(/Duże obiekty \(obrysy\) · \d+ obrysów/.test(lg), "legenda: " + (lg.match(/Duże obiekty[^\n]*/) || [""])[0]);
   await p.screenshot({ path: out + "/map_gdansk.png" });

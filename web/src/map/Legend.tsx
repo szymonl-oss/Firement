@@ -10,7 +10,7 @@ export type LegendRow = { id: string; shown?: string; hidden?: { text: string; a
 export type SourceSt = { id: string; name: string; status: string; at: string | null; layers: string[] };
 
 const LABEL: Record<string, string> = Object.fromEntries(GROUPS.flatMap((g) => g.layers.map((l) => [l.id, l.label])));
-const KEY = "pozoga.legend";
+const KEY = "pozoga.legend2";   // domyślnie zwinięta: jedna linijka, szczegóły po kliknięciu
 
 /** Stan źródeł (raz na sesję mapy, odświeżany co 5 min) — wiek danych przy warstwie i przygaszenie nieaktualnych. */
 export function useSourceStatus(): Record<string, SourceSt> {
@@ -35,7 +35,7 @@ export const isStale = (s?: SourceSt) => !!s && !STATIC && s.status === "nieaktu
 export function MapLegend({ on, rows, src, areaOutline, modeNote, action }: { on: Set<string>; rows: LegendRow[]; src: Record<string, SourceSt>;
   areaOutline: boolean; modeNote?: string | null;
   action?: { label: string; extra: string[]; off: boolean; toggle: () => void } | null }) {
-  const [open, setOpen] = useState(() => { try { return localStorage.getItem(KEY) !== "0"; } catch { return true; } });
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } });
   const mask = useFocusMask();
   const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(KEY, v ? "1" : "0"); } catch { /* */ } };
   const byId = new Map(rows.map((r) => [r.id, r]));

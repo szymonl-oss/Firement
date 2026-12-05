@@ -1449,3 +1449,34 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 .start-pkg > .btn { margin: 0 0 6px; }
 .sw-areas { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .sw-area { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* J1: mapa na pierwszym planie — podkład w jednym menu, oś czasu i legenda zwinięte do jednego przycisku */
+.base-bar .base-toggle { display: inline-flex; background: var(--overlay); box-shadow: var(--shadow); }
+.base-bar .base-body { display: none; }
+.base-bar.open .base-body { display: flex; }
+.timebar.timebar-chip { position: absolute; left: 12px; right: auto; bottom: 28px; z-index: 4; padding: 4px 10px; box-shadow: var(--shadow); }
+.timebar.timebar-chip.tb-chip-on { border-color: var(--accent); }
+.tb-close { margin-left: auto; }
+.map-legend:not(.open) { width: auto; }
+@media (max-width: 760px) { .timebar.timebar-chip { left: 6px; bottom: 22px; } }
+.map-wrap .timebar.timebar-chip, .main .map-wrap .timebar.timebar-chip { right: auto; width: auto; }
+.status-strip .ss-warn { color: var(--lv3-ink, #b35c00); }
+
+/* J2: „Do decyzji” — sytuacja w 3 zdaniach + najwyżej 5 decyzji */
+.decide { padding-top: 6px; }
+.dec-sit { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0 12px; }
+.dec-sit p { margin: 2px 0; line-height: 1.4; }
+.dec-sit .dec-now { color: var(--text-primary); }
+.dec-sit .dec-calm { color: var(--ok-ink, #1f7a3a); }
+.dec-h { margin: 8px 0 4px; }
+.dec-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dec-item { border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--surface-1); }
+.dec-item.t1 { border-left-color: var(--lv4, #c8202f); }
+.dec-item.t2 { border-left-color: var(--lv2, #e8b400); }
+.dec-title { font-weight: 600; line-height: 1.35; }
+.dec-why { margin-top: 2px; }
+.dec-act { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+.dec-empty { color: var(--ok-ink, #1f7a3a); background: var(--surface-2); border-radius: 8px; padding: 10px 12px; }
+.dec-msg { background: var(--surface-2); padding: 4px 8px; border-radius: 6px; }
+.dec-foot { margin-top: 10px; }
+.dec-adv { margin-top: 3px; line-height: 1.35; }

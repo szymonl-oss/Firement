@@ -5,6 +5,7 @@ import { useAttention, type Item } from "./attention";
 import { PROFILES, PROFILE_IDS, setProfile, useProfile, type ProfileId } from "./profile";
 import { Bell, Check, Close, Diamond, Flame, HzIcon, Info, Truck, Warn, Waves } from "./icons";
 import { LEVEL_NAMES } from "./ui";
+import { DecisionPanel } from "./Decyzje";
 
 /** Karta „Teraz” na Pulpicie: trzy pasma ważności dla profilu widoku. „Działaj teraz” zawsze rozwinięte,
  *  „Obserwuj” — 5 pozycji i „pokaż wszystkie”, „Tło” — tylko liczba z „pokaż”. Przy każdej pozycji powód,
@@ -60,6 +61,9 @@ export function TerazCard() {
   const [more2, setMore2] = useState(false);
   const [show3, setShow3] = useState(false);
   const [sources, setSources] = useState(false);
+  // domyślnie „Do decyzji” (sytuacja w 3 zdaniach + najwyżej 5 decyzji); pełna lista w pasmach — na życzenie
+  const [full, setFull] = useState(() => { try { return localStorage.getItem("pozoga.nowFull") === "1"; } catch { return false; } });
+  const setFullP = (v: boolean) => { setFull(v); try { localStorage.setItem("pozoga.nowFull", v ? "1" : "0"); } catch { /* */ } };
   const open = (it: Item) => {
     if (!it.link) return;
     if (it.link.view === "zrodla") { setSources(true); return; }
@@ -77,6 +81,10 @@ export function TerazCard() {
       </div>
       {p.manual && <p className="small now-prof">Widok zmieniony ręcznie na „{PROFILES[p.id].label}”.{" "}
         <button className="link" onClick={() => setProfile(null)}>Przywróć {PROFILES[p.auto].short}</button></p>}
+      {!full ? <>
+        <DecisionPanel onOpenItem={open} onAllTabs={() => setFullP(true)} allLabel="Pełna lista w pasmach (z powodami i źródłami) →" />
+      </> : <>
+      <p className="small"><button className="link" onClick={() => setFullP(false)}>← tylko decyzje</button></p>
       {a.err && !a.srv && <p className="small muted">Część pozycji niedostępna ({STATIC ? "poza zakresem demo" : a.err}); widać tylko dziennik akcji.</p>}
       {!a.srv && !a.err ? <p className="small muted">Wczytywanie…</p> : (
         <>
@@ -98,6 +106,7 @@ export function TerazCard() {
           </p>
         </>
       )}
+      </>}
       {sources && <SourcesPanel onClose={() => setSources(false)} />}
     </section>
   );

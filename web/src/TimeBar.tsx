@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useState } from "react";
 import { useApp } from "./context";
 import { hourLabel } from "./Delta";
 
 /** Jedna oś czasu mapy sytuacyjnej: najbliższe godziny (nowcast, tylko stan rzeczywisty) · dziś / +24 / +48 / +72 h ·
- *  dzień historyczny (pożary i ryzyko). Ten sam moment steruje wszystkimi warstwami. */
+ *  dzień historyczny (pożary i ryzyko). Ten sam moment steruje wszystkimi warstwami.
+ *  Domyślnie zwinięta do jednego przycisku z bieżącym momentem — nie zasłania mapy. */
 
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
@@ -18,6 +19,12 @@ export default function TimeBar({ ncMeta }: { ncMeta: any }) {
   const hist = time.kind === "hist";
   const from = fireMeta?.risk_from, to = fireMeta?.risk_to;
 
+  const [open, setOpen] = useState(false);
+  const now = hist ? `dzień ${time.t}` : time.kind === "h" ? `+${time.h} h` : `${time.k === 0 ? (replay ? "dzień wydania" : "dziś") : `+${time.k * 24} h`} ${addDays(base, time.k || 0).slice(5)}`;
+  if (!open && !replay) return (
+    <button className={`timebar timebar-chip btn small${time.kind === "d" && time.k === 0 ? "" : " tb-chip-on"}`} onClick={() => setOpen(true)}
+      aria-expanded={false} title="Moment, który pokazuje mapa: najbliższe godziny, dziś, +24/48/72 h albo dzień z przeszłości">
+      Moment: <b>{now}</b> ▴</button>);
   return (
     <div className="timebar timebar-v2" role="group" aria-label="Oś czasu">
       <div className="tb-row">
@@ -36,6 +43,7 @@ export default function TimeBar({ ncMeta }: { ncMeta: any }) {
             title="Dzień z przeszłości: pożary, wykrycia i ryzyko pożarowe">historia…</button>
         </div>
         {fireReplay && <button className="link small" onClick={() => setMode("")}>← wróć do stanu rzeczywistego</button>}
+        {!replay && <button className="link small tb-close" onClick={() => setOpen(false)} aria-label="Zwiń oś czasu">zwiń ▾</button>}
       </div>
 
       {time.kind === "h" && hours.length > 0 && (

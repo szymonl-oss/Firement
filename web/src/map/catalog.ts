@@ -53,7 +53,7 @@ export const PRESETS: Preset[] = [
   { id: "powodz", label: "Powódź", hazard: "flood", layers: ["hz", "recs", "warn", "hydro", "radar24", "observed", "isok"], hint: "wodowskazy, opad obserwowany, zalew z satelity, strefy ISOK" },
   { id: "wichura", label: "Wichura i burze", hazard: "wind", layers: ["hz", "recs", "warn", "radar", "hotinfra"], hint: "burze z radaru, ostrzeżenia" },
   { id: "pozary", label: "Pożary", hazard: "wildfire", layers: ["hz", "recs", "risk", "incidents", "hotspots"], hint: "ryzyko z modelu, incydenty, wykrycia satelitarne" },
-  { id: "akcje", label: "Akcje i siły", hazard: "all", layers: ["hz", "recs", "warn", "psp", "osp", "hotinfra", "bigareas"], hint: "akcje na żywo, jednostki PSP i OSP, zagrożenia i zagrożone obiekty — widok dyżurnego komendy" },
+  { id: "akcje", label: "Akcje i siły", hazard: "all", layers: ["hz", "recs", "warn", "hotinfra", "bigareas"], hint: "akcje na żywo, zagrożenia, zagrożone obiekty i obrysy dużych obiektów — widok dyżurnego komendy; jednostki pokazują się przy otwartym zdarzeniu (tryb akcji) albo w presecie „Siły”" },
   { id: "sily", label: "Siły", hazard: "all", layers: ["hz", "recs", "psp", "osp", "water_pts"], hint: "jednostki PSP i OSP, punkty wody" },
 ];
 
@@ -66,7 +66,7 @@ export function presetOf(on: Set<string>, hazard: string): string | null {
   return PRESETS.find((p) => p.hazard === hazard && [...p.layers].sort().join(",") === core)?.id ?? null;
 }
 
-const KEY = "pozoga.layers.mapa3";   // nowy klucz: zestaw domyślny z obrysami dużych obiektów
+const KEY = "pozoga.layers.mapa4";   // nowy klucz: lżejszy zestaw domyślny (bez kropek wszystkich jednostek)
 /** Zapamiętany zestaw warstw; bez zapisu — zestaw presetu profilu widoku (profile.ts). */
 export function loadLayers(def: string[] = DEFAULT_LAYERS): Set<string> {
   try { const v = localStorage.getItem(KEY); if (v) return new Set(JSON.parse(v)); } catch { /* */ }

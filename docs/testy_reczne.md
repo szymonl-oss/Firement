@@ -22,6 +22,9 @@ Zrzuty zapisują się w `.e2e-out/<przebieg>/`. Wynik: `OK` / `FAIL` przy każdy
 | A5 | Telefon (390 px): mapa, zmiana podkładu | jw., panel nie zasłania przełącznika | map-basemap |
 | A6 | Kliknij punkt zdarzenia po zmianie podkładu | otwiera się karta zdarzenia | map-basemap |
 | A7 | Karta miejsca (klik w pusty punkt mapy) | wysokość, nachylenie, PUWG 1992, działka | terrain |
+| A8 | Pierwsze wejście na mapę (KP, bez zadań) | warstwy zwinięte, panel boczny zamknięty, brak kropek jednostek; „Moment” i „Co widzisz” jako jedna linijka | map-basemap, settings-matrix |
+| A9 | Otwórz zdarzenie | pojawiają się jednostki PSP (i OSP przy pożarze) — tryb akcji | autonomy |
+| A10 | Panel mapy → „Do decyzji” | sytuacja w 3 zdaniach, najwyżej 5 pozycji z „Zalecenie:”, „Później” odkłada na 30 min, pakiet AI z „Przyjmij wszystkie” | now-profiles, autonomy |
 
 ## B. Ustawienia, profile, obszary
 
