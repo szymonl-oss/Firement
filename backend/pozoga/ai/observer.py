@@ -128,6 +128,11 @@ def run() -> dict:
             made += hazmat.observe(live._row(inc))
         except Exception as e:  # noqa: BLE001 — jedno zdarzenie nie może zatrzymać obserwatora
             log.exception("obserwator #%s: %s", inc["id"], e)
+        try:    # plan terenowy (trasy, ewakuacja, SD/PPS) — osobno: cięższy, zależy od grafu drogowego
+            from ..routing import plan as terrain
+            made += terrain.observe(live._row(inc))
+        except Exception as e:  # noqa: BLE001
+            log.exception("obserwator — plan terenowy #%s: %s", inc["id"], e)
     queue = 0
     try:
         from .. import calls

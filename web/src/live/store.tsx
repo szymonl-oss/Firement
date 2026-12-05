@@ -106,7 +106,30 @@ export type Tactical = { incident_id: number; kind: string; conditions: Conditio
   water: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number }[];
   seveso: { id: string; kind: string; name: string | null; lat: number; lon: number; m: number; label: string }[];
   warnings: { code: string; level: string; text: string; hours?: number }[]; spread_note: string; local?: boolean;
-  hazmat?: Hazmat | null; search?: SearchSum | null };
+  hazmat?: Hazmat | null; search?: SearchSum | null; terrain?: TerrainPlan | null };
+/** Plan terenowy (AI): trasy dojazdu sił, zamknięcia, ewakuacja, terminy ewakuacji, miejsca SD / PPS — backend routing/plan.py. */
+export type AnyGeom = { type: string; coordinates: any };
+export type TerrainRoute = { unit_id: string; unit_name: string; unit_kind?: string; stage: string; profile: string; profile_label: string;
+  geometry?: AnyGeom; time_min?: number; turnout_min?: number; eta_min?: number; length_km?: number;
+  streets?: { name: string; m: number; named?: boolean }[]; warnings?: { kind: string; text: string }[]; detour_min?: number; error?: string };
+export type TerrainSite = { rank: number; lon: number; lat: number; score: number; max_score: number; dist_m: number; drive_min: number | null;
+  elev_m: number | null; rel_m: number | null; why: string[] };
+export type TerrainShelter = { label: string; name: string | null; lon: number; lat: number; capacity: number; capacity_known: boolean; dist_km: number };
+export type TerrainGroup = { shelter: TerrainShelter; pop: number; vehicles: number; queue_min: number; travel_p50_min: number; travel_max_min: number;
+  clearance_min: [number, number]; main_route: { geometry: AnyGeom; streets: string[]; length_km: number }; over_capacity: boolean };
+export type TerrainTrigger = { place: string; lon: number; lat: number; pop: number; fire_min: number; fire_at: string; latest: string;
+  left_min: number; clearance_min: [number, number]; shelter: string };
+export type TerrainClosure = { kind: string; label: string; mode: "block" | "penalty"; penalty_s: number; ref: string | null; geometry: AnyGeom; edges: number };
+export type TerrainPlan = { available: boolean; reason?: string; computed_at?: string; graph?: string; took_s?: number;
+  approach?: { target: { lon: number; lat: number; label: string }; upwind: { on: boolean; wind_from?: number; sector_deg?: number; radius_m?: number };
+    routes: TerrainRoute[] };
+  closures?: TerrainClosure[];
+  evacuation?: { zone: AnyGeom; zone_label: string; population: number; clusters: number; clearance_min?: [number, number]; groups: TerrainGroup[];
+    corridors: { features: { geometry: AnyGeom; properties: { pop: number } }[] } | null; conflicts: { unit_name: string; text: string }[];
+    unreached: number; note?: string } | null;
+  triggers?: TerrainTrigger[];
+  sites?: { sd: TerrainSite[]; pps: TerrainSite[]; weights?: any; note?: string };
+  spread_model?: { fuel?: string; dem?: boolean; res_m?: number } | null; assumptions?: Record<string, any> | null };
 export interface TacticalSource {
   get(iid: number): Promise<Tactical>;
   addFeature(iid: number, b: { kind: string; geom: Geom; label?: string }): Promise<Tactical>;
@@ -115,6 +138,8 @@ export interface TacticalSource {
   hazmat?(iid: number, b: HazmatIn): Promise<Tactical>;
   search?(iid: number, b: SearchIn): Promise<Tactical>;
   sector?(iid: number, fid: number, b: { status?: string; team?: string; pct?: number }): Promise<Tactical>;
+  /** „AI: plan terenowy” — przelicz teraz (serwer z grafem drogowym) */
+  terrain?(iid: number): Promise<Tactical>;
 }
 export const apiTactical: TacticalSource = {
   get: (iid) => get(`/api/live/incidents/${iid}/tactical`),
@@ -128,6 +153,7 @@ export const apiTactical: TacticalSource = {
   hazmat: (iid, b) => post(`/api/live/incidents/${iid}/hazmat`, b),
   search: (iid, b) => post(`/api/live/incidents/${iid}/search`, b),
   sector: (iid, fid, b) => post(`/api/live/incidents/${iid}/sectors/${fid}`, b),
+  terrain: async (iid) => { await post(`/api/live/incidents/${iid}/terrain`, {}); return get(`/api/live/incidents/${iid}/tactical`); },
 };
 
 /** Siły w akcji (live/Forces.tsx). */
@@ -163,7 +189,7 @@ export type AiMeta = { provider: string; configured: string; model: string | nul
 export interface AiSource {
   meta(): Promise<AiMeta>;
   proposals(incidentId?: number): Promise<Proposal[]>;
-  decide(id: number, b: { accept: boolean; note?: string; unit_id?: string; text?: string }): Promise<Proposal>;
+  decide(id: number, b: { accept: boolean; note?: string; unit_id?: string; text?: string; option?: number }): Promise<Proposal>;
   /** decyzja pakietem („Przyjmij wszystkie”) — każda propozycja osobno w dzienniku zmian */
   decideBatch(ids: number[], accept: boolean, note?: string): Promise<{ done: Proposal[]; skipped: { id: number; why: string }[] }>;
   chat(b: { text: string; incident_id?: number | null; conversation_id?: number | null }, on: (e: AiEvent) => void): Promise<void>;

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useLive, type Exposure, type Geom, type Tactical } from "./store";
 import { HazmatPanel, SearchPanel } from "./Hazmat";
+import { TerrainPanel } from "./TerrainPlan";
 
 /** Mapa taktyczna w karcie zdarzenia: warunki (prognoza albo meldunek z miejsca), ostrzeżenia, rozprzestrzenianie
  *  1/3/6 h z ekspozycją, narzędzia rysowania (strefy, sektory, linie, PPS, SD, woda), analiza stref, punkty wody, Seveso.
@@ -15,6 +16,8 @@ const TOOLS: { kind: string; type: Geom["type"]; label: string; hint: string }[]
   { kind: "sd", type: "Point", label: "Stanowisko dowodzenia", hint: "Kliknij miejsce stanowiska dowodzenia" },
   { kind: "woda", type: "Point", label: "Punkt wody", hint: "Kliknij punkt czerpania wody" },
   { kind: "lkp", type: "Point", label: "LKP", hint: "Kliknij ostatnie miejsce, w którym widziano osobę" },
+  { kind: "zamkniecie", type: "Point", label: "Droga zamknięta", hint: "Kliknij zablokowany odcinek drogi (trasy sił go ominą)" },
+  { kind: "zbiorka", type: "Point", label: "Miejsce zbiórki", hint: "Kliknij miejsce zbiórki ewakuowanych" },
 ];
 const DIRS: [number, string][] = [[0, "N"], [45, "NE"], [90, "E"], [135, "SE"], [180, "S"], [225, "SW"], [270, "W"], [315, "NW"]];
 const DIR_PL: Record<string, string> = { N: "północy", NE: "płn.-wsch.", E: "wschodu", SE: "płd.-wsch.", S: "południa", SW: "płd.-zach.",
@@ -94,6 +97,7 @@ export function TacticalSection({ id, closed }: { id: number; closed: boolean })
       )}
       <HazmatPanel id={id} t={t} write={write} busy={busy} run={run} />
       <SearchPanel id={id} t={t} write={write} busy={busy} run={run} />
+      <TerrainPanel id={id} t={t} write={write} busy={busy} run={run} />
       {t.spread.length > 0 && (
         <>
           <table className="tac-spread small">

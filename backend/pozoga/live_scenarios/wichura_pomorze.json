@@ -44,6 +44,9 @@
         {"kind": "pps", "label": "PPS — skrzyżowanie w Tuszkowach", "geom": {"type": "Point", "coordinates": [17.7600, 54.0800]}},
         {"kind": "strefa", "label": "Strefa zagrożenia — wschód", "geom": {"type": "Polygon", "coordinates": [[[17.795, 54.080], [17.850, 54.078], [17.858, 54.096], [17.800, 54.098], [17.795, 54.080]]]}}
       ]}},
+    {"t": 390, "terrain": 1, "keys": {"miejsce_sd*": "sd", "ewak*": "ewak", "termin*": "termin"}},
+    {"t": 400, "decide": "sd", "accept": true},
+    {"t": 405, "decide": "ewak", "accept": true},
     {"t": 420, "calls": [
       {"text": "Drzewo na drodze krajowej 20, ciężarówka w rowie", "lat": 54.1000, "lon": 17.8600, "address": "DK 20 koło Łubianej (fikcyjny)"},
       {"text": "Zalana droga pod wiaduktem, auto utknęło w wodzie, kierowca w środku", "lat": 54.1210, "lon": 17.9950, "address": "Kościerzyna, wiadukt (fikcyjny)"},
@@ -54,6 +57,9 @@
       {"text": "Konar zwisa nad drogą, może spaść na przejeżdżające auta", "lat": 54.1350, "lon": 17.8600, "address": "Korne (fikcyjny)"},
       {"text": "Powalone drzewa na drodze leśnej, wieś odcięta", "lat": 53.9000, "lon": 17.8600, "address": "Dąbrowa (fikcyjny)"}
     ]},
+    {"t": 440, "close_route": {"incident": 1, "unit": "@first", "frac": 0.5, "label": "drzewo na jezdni — droga zamknięta (meldunek patrolu Policji)"}, "requires": "first"},
+    {"t": 445, "terrain": 1, "keys": {"trasa*": "trasa"}, "requires": "first"},
+    {"t": 470, "decide": "trasa", "accept": true},
     {"t": 480, "plan": true, "accept": true},
     {"t": 560, "stage": {"incident": 1, "unit": "@first", "stage": "na miejscu"}, "requires": "first"},
     {"t": 580, "log": {"incident": 1, "kind": "meldunek",

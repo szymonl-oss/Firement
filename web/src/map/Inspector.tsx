@@ -14,6 +14,7 @@ import IncidentCard from "../live/IncidentCard";
 import { Assistant } from "../live/ai";
 import type maplibregl from "maplibre-gl";
 import { MeasureCard, PlaceCard, type Overlay } from "./Place";
+import { RouteCard } from "./RouteCard";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
@@ -44,7 +45,10 @@ export default function Inspector(p: {
   const byKind = Object.fromEntries(p.infraKinds.map((k) => [k.id, k]));
   let body: React.ReactNode;
   if (sel?.type === "place") {
-    body = <PlaceCard lon={sel.lon!} lat={sel.lat!} getMap={p.getMap} setOverlay={p.setOverlay} onClose={p.onClose} />;
+    body = <PlaceCard lon={sel.lon!} lat={sel.lat!} getMap={p.getMap} setOverlay={p.setOverlay} onClose={p.onClose}
+      onRoute={(a, b) => setSel({ type: "route", id: `${a.join(",")};${b.join(",")}`, props: { a, b } })} />;
+  } else if (sel?.type === "route") {
+    body = <RouteCard a={sel.props.a} b={sel.props.b} setOverlay={p.setOverlay} onClose={p.onClose} />;
   } else if (sel?.type === "measure") {
     body = <MeasureCard geom={sel.props} setOverlay={p.setOverlay} onClose={p.onClose} onAgain={p.onMeasure} />;
   } else if (sel?.type === "op") {

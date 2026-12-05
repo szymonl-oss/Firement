@@ -18,6 +18,7 @@ backend/build/
 backend/*.egg-info/
 # nagranie ćwiczenia na żywo — generuje potok demo-daily (export_static live), trafia do paczki demo
 web/public/data/live/
+web/public/data/routing/
 # Służba (gotowość, karty obiektów, zestawienia z ćwiczeń) — też z potoku demo-daily (export_static live)
 web/public/data/daily/
 web/public/data/objects/

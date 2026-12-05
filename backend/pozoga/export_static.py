@@ -445,6 +445,46 @@ def export_teraz(ex: "Exporter") -> None:
     log.info("Teraz i obrysy: %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
 
 
+def run_routing(out: Path = OUT_DEFAULT) -> list[dict]:
+    """Narzędzie „Trasa A→B” w demo: wycinek grafu drogowego obszaru ćwiczeń (routing/<region>.bin + index.json) —
+    przeglądarka liczy trasy sama (web/src/map/route.ts). Zasięg: punkty scenariuszy ćwiczeń + margines."""
+    from . import live_record
+    from .routing import browser, route
+    pts = []
+    for p in live_record.scenarios():
+        def walk(o):
+            if isinstance(o, dict):
+                if isinstance(o.get("lat"), (int, float)) and isinstance(o.get("lon"), (int, float)):
+                    pts.append((o["lon"], o["lat"]))
+                for v in o.values():
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        walk(json.loads(p.read_text(encoding="utf-8")).get("steps", []))
+    d = out / "routing"
+    _clear(d)
+    d.mkdir(parents=True, exist_ok=True)
+    idx = []
+    if not pts:
+        return idx
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    want = (min(xs) - 0.25, min(ys) - 0.14, max(xs) + 0.25, max(ys) + 0.14)
+    log.info("trasowanie w przeglądarce: zasięg %s z %d punktów", [round(x, 3) for x in want], len(pts))
+    for rp in route._region_paths():
+        bb = json.loads(rp.with_suffix(".bbox.json").read_text()) if rp.with_suffix(".bbox.json").exists() else None
+        if not bb or not all(bb[0] <= x <= bb[2] and bb[1] <= y <= bb[3] for x, y in pts):
+            continue
+        cut = (max(want[0], bb[0]), max(want[1], bb[1]), min(want[2], bb[2]), min(want[3], bb[3]))
+        info = browser.export(rp.stem, cut, d / f"{rp.stem}.bin")
+        idx.append({"name": "obszar ćwiczeń (powiat kościerski i okolice)", "file": info["file"], "bbox": info["bbox"],
+                    "nodes": info["nodes"], "edges": info["edges"]})
+        log.info("trasowanie w przeglądarce: %s (%.1f MB)", info["file"], info["bytes"] / 1e6)
+        break
+    (d / "index.json").write_text(json.dumps(idx, ensure_ascii=False), encoding="utf-8")
+    return idx
+
+
 def run_teraz(out: Path = OUT_DEFAULT) -> None:
     """Tylko porządek informacji i obrysy: python -m pozoga.export_static teraz"""
     for f in list((out / "infra").glob("areas__*.json")) + list(out.glob("attention__*.json")):
@@ -582,6 +622,12 @@ if __name__ == "__main__":
         except Exception as e:  # noqa: BLE001
             log.warning("eksport Służby: %s", e)
         live_record.run(o)
+        try:
+            run_routing(o)      # trasa A→B w demo (wycinek grafu dla przeglądarki)
+        except Exception as e:  # noqa: BLE001 — brak wycinka grafu nie wstrzymuje wydania
+            log.warning("eksport grafu dla przeglądarki: %s", e)
+    elif args[:1] == ["routing"]:
+        run_routing(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["teraz"]:
         run_teraz(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["sluzba"]:

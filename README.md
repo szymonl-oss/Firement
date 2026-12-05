@@ -819,6 +819,64 @@ Ograniczenia:
 * WMS BDOT10k i mapa topograficzna GUGiK nie mają CORS, więc nie są używane.
 * Dane ewidencji w KIEG pochodzą z powiatów, a ich kompletność i aktualność jest różna.
 
+## AI w terenie: trasy dojazdu, ewakuacja, miejsce dowodzenia, pożar z rzeźbą terenu
+
+Przycisk **„AI: plan terenowy”** w karcie akcji (sekcja mapy taktycznej) liczy jednocześnie trzy rzeczy: trasy sił, plan ewakuacji oraz miejsce SD i PPS. Obserwator AI robi to samo sam, gdy zmienia się sytuacja: pożar lasu, zadysponowane siły, narysowana strefa, PPS lub zamknięcie albo hazmat. Przelicza nie częściej niż co 90 s.
+
+Wynik ma dwie postacie:
+* warstwy na mapie taktycznej;
+* **propozycje** do decyzji dowodzącego: Przyjmij / Zmień / Odrzuć.
+
+Po przyjęciu powstają zwykłe obiekty mapy (SD, PPS, miejsce zbiórki, droga ewakuacji, trasa) i wpis do dziennika. „AI” oznacza tu optymalizację na grafie dróg, model fizyczny i jawną ocenę wielokryterialną. Działa bez klucza, deterministycznie, a każdą liczbę da się wyjaśnić.
+
+| Element | Metoda | Propozycja |
+|---|---|---|
+| **Graf dróg** | Węzły OSM (skrzyżowania, jednokierunkowe, `maxweight` / `maxheight`, mosty, brody, nawierzchnia, `access`), cała Polska: ok. 4,4 mln węzłów i 5,3 mln odcinków. A* dla pary punktów, Dijkstra wieloźródłowa dla wielu zastępów, 2 trasy alternatywne (kara ×1,6 na krawędzie poprzedniej) | — |
+| **Profile pojazdów** | lekki 3,5 t / 2,8 m, średni 14 t / 3,2 m, ciężki 18 t / 3,4 m, drabina 16 t / 3,5 m, wóz dowodzenia 3,5 t / 2,9 m — **wartości typowe (założenie), do ustawienia w komendzie**. Limit z OSM poniżej profilu oznacza zakaz przejazdu | — |
+| **Zamknięcia** | Strefa z mapy i „droga zamknięta”: zakaz. Zgłoszenia „droga zablokowana” z kolejki: kara czasu, dopóki dyżurny nie potwierdzi. Hazmat: okrąg zakaz, klin kara. Zasięg pożaru 1 h: zakaz, 3 h: kara. Zalew GFM: zakaz | — |
+| **Dojazd sił** | Trasa każdego zastępu do zdarzenia, albo do PPS, jeśli jest wyznaczony. Przy pożarze i hazmacie **od nawietrznej**: kara ×3 w sektorze ±45° z wiatrem do 1,5 km. ETA uwzględnia wyjazd PSP 2 min, OSP 7 min | **zmiana trasy**, gdy na trasie jadącego zastępu pojawi się zamknięcie (z objazdem w minutach) |
+| **Ewakuacja** | Ludność z budynków w strefie (Kontur). Miejsca zbiórki z OSM (szkoły, hale, domy kultury, remizy, kościoły, duże parkingi) poza strefą + 500 m. Przydział z pojemnością, korytarze z kierunkiem „od zagrożenia”, kolizje z trasami dojazdu sił | **plan ewakuacji** (miejsca zbiórki + drogi) |
+| **Pożar na siatce 30 m** | Paliwo z ESA WorldCover (las C-3/M-1 wg BDL, trawy O-1b, woda i zabudowa niepalne), spadek z NMT, współczynnik FBP `SF = exp(3,533·(GS/100)^1,2)` pod górę. Czas dojścia z Dijkstry na komórkach, izochrony 1 / 3 / 6 h | **termin ewakuacji**: „decyzja najpóźniej za N min” = czas dojścia ognia − czas ewakuacji − zapas 30 min |
+| **SD / wóz dowodzenia** | Kandydaci 200–1500 m od zdarzenia, poza strefą i sektorem z wiatrem. Ocena: linia wzroku po NMT (oczy 3 m, cel 2 m) ×3, przewaga wysokości ×1,5, miejsce postoju ×1,5, płaski teren ×1, dojazd ×1, odległość ×0,5 | **miejsce SD**: 3 warianty z uzasadnieniem, wybór wariantu w „Zmień” |
+| **PPS** | 1–5 km, przy drodze ≥ secondary. Ocena: kierunek dojazdu sił ×2,5, droga główna ×2, postój ×2, nie na drodze ewakuacji ×2, dojazd ×1, płasko ×0,5 | **miejsce PPS** (przyjęcie zmienia cel tras) |
+
+**Założenia ewakuacji** są jawne w panelu „Metoda i założenia”:
+* powiadomienie i przygotowanie: 30 min;
+* 2,5 os. na samochód;
+* 2 m² na osobę w miejscu zbiórki, 100 os. dla obiektu bez obrysu;
+* przepustowość pasa od 200 poj./h (droga leśna) do 1800 poj./h (autostrada) — to rząd wielkości, nie norma.
+
+Wynik to przedział, np. „24–50 min”.
+
+**Trasa A→B na mapie:** prawy klik → „Trasa stąd” / „Trasa tutaj”. Karta trasy pokazuje profil pojazdu, czas, długość, główne drogi, ostrzeżenia (bród, most z limitem, droga gruntowa) i alternatywy.
+* Z serwerem liczy `GET /api/route` na grafie całej Polski.
+* **W demo** liczy przeglądarka (Web Worker, A* w TypeScript) na wycinku grafu obszaru ćwiczeń (`data/routing/*.bin`, ok. 4 MB), z tymi samymi czasami co serwer.
+
+**Ćwiczenia w demo:**
+* „Wichura”: plan pożaru lasu z terminami ewakuacji wsi, wariantami SD i planem ewakuacji. Potem drzewo na drodze jadącego zastępu i propozycja objazdu.
+* „Pożar budynku”: SD i PPS.
+* „Wypadek autobusu”: PPS i SD przy dojeździe, a po hazmacie zamknięcia w trasowaniu.
+
+**Dane i budowa:**
+* `python -m pozoga.routing.graph build` buduje graf Polski (`data/derived/roads/graph.npz`, ok. 10–20 min z PBF Geofabrik).
+* `… region NAZWA lon0 lat0 lon1 lat1` tworzy wycinek regionalny z POI.
+* `python -m pozoga.export_static routing` tworzy wycinek dla przeglądarki.
+* `python -m pozoga.demo_bundle terrain <checkout demo-ref>` dopisuje wycinki grafu, paliwo i kafle DEM do paczki potoku demo.
+* API: `GET /api/route`, `GET /api/route/profiles`, `GET|POST /api/live/incidents/{id}/terrain`, `GET /api/live/incidents/{id}/approach`.
+
+Ograniczenia:
+* **OSM nie zna wszystkich limitów mostów ani przejazdów.** Brak tagu oznacza brak ograniczenia, więc trasę ciężkiego wozu trzeba sprawdzić z wiedzą lokalną.
+* Czasy przejazdu są bez sygnałów uprzywilejowania, korków i warunków (śnieg, wiatrołomy), z prędkości wg klasy drogi.
+* **Model pożaru jest poglądowy:**
+  * stały wiatr, bez kanałowania w dolinach;
+  * bez działań gaśniczych, ognia wierzchołkowego i przerzutów;
+  * paliwo z klasy pokrycia, a nie z mapy paliw.
+* Termin ewakuacji to „najpóźniej”, a nie „bezpiecznie”.
+* **Czas ewakuacji to szacunek** z założeń o powiadomieniu, liczbie aut i przepustowości. Nie uwzględnia osób bez samochodu ani ewakuacji obiektów (szpitale, DPS) — te wymagają osobnego planu.
+* Linia wzroku SD liczona jest po rzeźbie terenu (NMT), **bez drzew i budynków**. Łączność radiowa nie jest modelowana; przewaga wysokości to tylko przesłanka.
+* W demo trasa zaczyna się i kończy w najbliższym węźle grafu (do kilkudziesięciu metrów), a działa tylko w obszarze ćwiczeń.
+* Optymalne dysponowanie sił (MILP / VRP z wieloma zdarzeniami) to następny etap; dziś AI proponuje trasy i miejsca dla sił już zadysponowanych.
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -885,7 +943,7 @@ Siatka analityczna to H3 rozdz. 6 (9 727 komórek, ok. 36 km²). Maska statyczna
 * **Pogoda punktowa.** Pogoda dnia i FWI pochodzą z najbliższej stacji synoptycznej IMGW (stacje górskie i morskie są wykluczone). Siatkową reanalizę (MERRA-2) wykorzystujemy tylko do stanu wolnozmiennego (gleba, opad 30 dni), bo nie ma dla niej prognozy.
 * **„Las” w WorldCover** to każde zadrzewienie, więc udziały są wyższe niż oficjalna lesistość.
 * **Maska przemysłu** jest heurystyczna. Kilka komórek z klasą „zabudowa” i pożarami co roku (np. Twardogóra) wymaga ręcznej weryfikacji; raport je wypisuje.
-* **Scenariusz rozprzestrzeniania** jest poglądowy, nie operacyjny: jednorodne paliwo, stały wiatr, brak topografii i działań gaśniczych.
+* **Scenariusz rozprzestrzeniania** jest poglądowy, nie operacyjny. Bez danych terenowych to elipsa FBP: jednorodne paliwo, stały wiatr, brak topografii. Z danymi (obszary z wycinkiem paliwa i NMT) to siatka 30 m z rzeźbą i paliwem, nadal bez działań gaśniczych (patrz „AI w terenie”).
 * **Spektrum PSP to narzędzie pomocnicze, nie SWD PSP.**
   * Pola IzZ są zgodne z „Zasadami ewidencjonowania” (2024), ale **nie ma integracji z SWD-ST**. IzZ trzeba przenieść
     do systemu ewidencji.

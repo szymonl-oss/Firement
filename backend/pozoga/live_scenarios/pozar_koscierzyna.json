@@ -21,6 +21,8 @@
     {"t": 180, "observe": 1, "key": "first"},
     {"t": 200, "decide": "first", "accept": true},
     {"t": 230, "stage": {"incident": 1, "unit": "@first", "stage": "w drodze"}, "requires": "first"},
+    {"t": 240, "terrain": 1, "keys": {"miejsce_sd*": "sd", "miejsce_pps*": "pps"}, "requires": "first"},
+    {"t": 260, "decide": "sd", "accept": true},
     {"t": 300, "unless": "first", "log": {"incident": 1, "kind": "zgloszenie",
       "text": "Zgłaszająca dzwoni ponownie: ogień widoczny w oknach, osoby nadal na balkonie. Nikt jeszcze nie dojechał."}},
     {"t": 380, "stage": {"incident": 1, "unit": "@first", "stage": "na miejscu"}, "requires": "first"},

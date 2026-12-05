@@ -27,7 +27,9 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const open = p.status === "oczekuje";
-  const editable = p.kind === "wpis" || p.kind === "komunikat" || (p.kind === "dysponowanie" && p.incident_id);
+  const site = (p.kind === "miejsce_sd" || p.kind === "miejsce_pps") && Array.isArray(p.params?.options);
+  const [opt, setOpt] = useState<number>(p.params?.option || 1);
+  const editable = p.kind === "wpis" || p.kind === "komunikat" || (p.kind === "dysponowanie" && p.incident_id) || site;
   const decide = async (accept: boolean, extra: any = {}) => {
     setBusy(true); setErr(null);
     try { await source.ai.decide(p.id, { accept, ...extra }); setMode(""); bump(); }
@@ -55,15 +57,22 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
       )}
       {open && mode === "edit" && (
         <div className="prop-edit">
-          {p.kind === "dysponowanie" ? (
+          {site ? (
+            <fieldset className="prop-opts small"><legend>Wariant (numery jak na mapie)</legend>
+              {(p.params.options as { rank: number; why: string[]; dist_m: number; drive_min: number | null }[]).map((o) => (
+                <label key={o.rank}><input type="radio" name={`opt-${p.id}`} checked={opt === o.rank} onChange={() => setOpt(o.rank)} />
+                  {" "}<b>{o.rank}.</b> {o.why.slice(0, 3).join("; ")}</label>))}
+            </fieldset>
+          ) : p.kind === "dysponowanie" ? (
             near == null ? <span className="small muted">…</span> : (
               <label className="small">Jednostka <select value={unit} onChange={(e) => setUnit(e.target.value)}>
                 {near.map((u) => <option key={u.id} value={u.id}>{cleanName(u.name)}{u.minutes != null ? ` — ${Math.round(u.minutes)} min` : ""}</option>)}
               </select></label>)
           ) : <textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Treść propozycji" />}
           <div className="prop-btns">
-            <button className="btn primary small" disabled={busy || (p.kind === "dysponowanie" ? !unit : !text.trim())}
-              onClick={() => decide(true, p.kind === "dysponowanie" ? { unit_id: unit } : { text })}>Przyjmij zmienioną</button>
+            <button className="btn primary small" disabled={busy || (site ? false : p.kind === "dysponowanie" ? !unit : !text.trim())}
+              onClick={() => decide(true, site ? { option: opt } : p.kind === "dysponowanie" ? { unit_id: unit } : { text })}>
+              {site ? `Przyjmij wariant ${opt}` : "Przyjmij zmienioną"}</button>
             <button className="btn small" onClick={() => setMode("")}>Anuluj</button>
           </div>
         </div>

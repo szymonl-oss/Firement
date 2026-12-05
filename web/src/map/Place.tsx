@@ -1,16 +1,18 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type maplibregl from "maplibre-gl";
-import { GeoJsonLayer, ScatterplotLayer } from "@deck.gl/layers";
+import { GeoJsonLayer, PathLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { BASES, setBase, useBasemap } from "./basemap";
 import { dms, elevationAt, inPoland, lineLength, profile, ringArea, toPuwg92 } from "./terrain";
 import { fmt } from "../api";
 import { Close } from "../icons";
+import { routeEnds } from "./RouteCard";
 
 /** „Co tu jest?” (prawy klik / przytrzymanie na mapie): współrzędne WGS84 i PUWG 1992, wysokość i nachylenie z NMT,
  *  działka z ULDK (GUGiK, bez danych właściciela), najbliższy adres z OSM w widoku. Oraz pomiar: długość z profilem
  *  wysokości albo powierzchnia. Wszystko liczone w przeglądarce z usług publicznych — działa też w demo. */
 
-export type Overlay = { type: "place" | "measure"; point?: [number, number]; geom?: any } | null;
+export type Overlay = { type: "place" | "measure" | "route"; point?: [number, number]; point2?: [number, number]; geom?: any;
+  paths?: { path: [number, number][]; main: boolean }[] } | null;
 
 const ULDK = "https://uldk.gugik.gov.pl/?request=GetParcelByXY&result=teryt,voivodeship,county,commune,region,parcel,geom_wkt&srid=4326&xy=";
 
@@ -51,10 +53,20 @@ function nearestAddress(m: maplibregl.Map | null, lon: number, lat: number): str
 
 const copy = (t: string) => { try { navigator.clipboard?.writeText(t); } catch { /* */ } };
 
-export function PlaceCard({ lon, lat, getMap, setOverlay, onClose, onReport }: {
+export function PlaceCard({ lon, lat, getMap, setOverlay, onClose, onReport, onRoute }: {
   lon: number; lat: number; getMap: () => maplibregl.Map | null; setOverlay: (o: Overlay) => void; onClose: () => void;
-  onReport?: (lon: number, lat: number) => void;
+  onReport?: (lon: number, lat: number) => void; onRoute?: (a: [number, number], b: [number, number]) => void;
 }) {
+  const [hint, setHint] = useState<string | null>(null);
+  const routeEnd = (role: "a" | "b") => {
+    routeEnds[role] = [lon, lat];
+    const other = role === "a" ? routeEnds.b : routeEnds.a;
+    if (other && onRoute && (other[0] !== lon || other[1] !== lat)) {
+      const a = routeEnds.a!, b = routeEnds.b!;
+      routeEnds.a = routeEnds.b = null;          // następna „Trasa stąd / tutaj” zaczyna nową parę
+      onRoute(a, b);
+    } else setHint(role === "a" ? "Początek zapamiętany — prawy klik w miejscu docelowym i „Trasa tutaj”." : "Cel zapamiętany — prawy klik w miejscu startu i „Trasa stąd”.");
+  };
   const [el, setEl] = useState<Awaited<ReturnType<typeof elevationAt>> | "err" | undefined>(undefined);
   const [parcel, setParcel] = useState<Parcel | null | "err" | undefined>(undefined);
   const [addr, setAddr] = useState<string | null>(null);
@@ -92,9 +104,12 @@ export function PlaceCard({ lon, lat, getMap, setOverlay, onClose, onReport }: {
             <div className="muted">TERYT {parcel.teryt} <button className="link" onClick={() => copy(parcel.teryt)}>kopiuj</button></div></>}</td></tr>
         <tr><th>Adres</th><td>{addr ?? <span className="muted">brak numeru w widoku (podkład „Szczegółowa” lub „Ortofoto”, przybliżenie ≥ 17, albo warstwa „Punkty adresowe”)</span>}</td></tr>
       </tbody></table>
+      {hint && <p className="small" role="status">{hint}</p>}
       <p className="small muted">Działka: Usługa Lokalizacji Działek Katastralnych (GUGiK) — dane ewidencji, bez danych właściciela.
         Adres: OpenStreetMap. Wysokość liczona w przeglądarce z kafli rzeźby terenu.</p>
       <div className="btn-row">
+        {onRoute && <button className="btn small" onClick={() => routeEnd("a")} title="Trasa dla wozu z tego miejsca">Trasa stąd</button>}
+        {onRoute && <button className="btn small" onClick={() => routeEnd("b")} title="Trasa dla wozu do tego miejsca">Trasa tutaj</button>}
         {onReport && <button className="btn small" onClick={() => onReport(lon, lat)}>Zgłoszenie w tym miejscu</button>}
         <a className="btn small" href={`https://mapy.geoportal.gov.pl/imap/Imgp_2.html?gpmap=gp0&bbox=${bbox}&crs=EPSG:4326`} target="_blank" rel="noreferrer">Geoportal</a>
         <button className="btn small" onClick={() => setBase({ base: "orto" })}>Ortofoto</button>
@@ -185,8 +200,16 @@ export function buildOverlay(o: Overlay) {
   if (o.geom) out.push(new GeoJsonLayer({ id: `ov-${o.type}`, data: { type: "Feature", geometry: o.geom, properties: {} } as any,
     stroked: true, filled: o.geom.type !== "LineString", getFillColor: [255, 196, 0, 50], getLineColor: [255, 170, 0, 255],
     lineWidthUnits: "pixels", getLineWidth: 3 }));
+  if (o.paths?.length) {
+    const ps = [...o.paths].sort((x, y) => Number(x.main) - Number(y.main));      // główna na wierzchu
+    out.push(new PathLayer({ id: "ov-route", data: ps, getPath: (x: any) => x.path, widthUnits: "pixels", capRounded: true, jointRounded: true,
+      getWidth: (x: any) => (x.main ? 5 : 3.5), getColor: (x: any) => (x.main ? [31, 79, 191, 235] : [90, 98, 110, 150]) }));
+  }
   if (o.point) out.push(new ScatterplotLayer({ id: "ov-pt", data: [o.point], getPosition: (p: any) => p, radiusUnits: "pixels", getRadius: 7,
-    stroked: true, lineWidthUnits: "pixels", getLineWidth: 3, getFillColor: [255, 196, 0, 255], getLineColor: [20, 20, 20, 255] }));
+    stroked: true, lineWidthUnits: "pixels", getLineWidth: 3, getFillColor: o.type === "route" ? [22, 130, 60, 255] : [255, 196, 0, 255],
+    getLineColor: [20, 20, 20, 255] }));
+  if (o.point2) out.push(new ScatterplotLayer({ id: "ov-pt2", data: [o.point2], getPosition: (p: any) => p, radiusUnits: "pixels", getRadius: 7,
+    stroked: true, lineWidthUnits: "pixels", getLineWidth: 3, getFillColor: [200, 32, 47, 255], getLineColor: [20, 20, 20, 255] }));
   return out;
 }
 

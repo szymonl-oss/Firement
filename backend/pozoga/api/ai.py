@@ -117,6 +117,7 @@ class DecideIn(BaseModel):
     note: str | None = Field(None, max_length=500)
     unit_id: str | None = Field(None, max_length=60)
     text: str | None = Field(None, max_length=2000)
+    option: int | None = Field(None, ge=1, le=5)        # wariant (miejsce SD / PPS)
 
 
 @router.post("/proposals/{pid}/decide")
@@ -131,7 +132,7 @@ def decide(pid: int, body: DecideIn):
         _inc(p["incident_id"], u, write=True)
     try:
         return proposals.decide(pid, u, body.accept, body.note,
-                                {k: v for k, v in (("unit_id", body.unit_id), ("text", body.text)) if v})
+                                {k: v for k, v in (("unit_id", body.unit_id), ("text", body.text), ("option", body.option)) if v})
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except ValueError as e:

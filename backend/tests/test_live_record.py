@@ -66,7 +66,15 @@ def test_record_wichura(tmp_path, monkeypatch):
             assert p["params"]["unit_name"] and set(p["params"]["calls"]) <= ids and len(p["params"]["legs"]) == len(p["params"]["calls"])
     tac = [e for e in ev if e["type"] == "tactical"]
     assert tac and len(tac[-1]["snap"]["spread"]) == 3 and tac[-1]["snap"]["conditions"]["wind_kmh"] == 55
-    assert {f["kind"] for f in tac[-1]["snap"]["features"]} == {"pps", "strefa"}
+    # obiekty z propozycji terenowych (SD, zbiórka, trasa) składa odtwarzacz z decyzji oglądającego — nie ma ich w migawkach;
+    # zamknięcie drogi narysowane w scenariuszu (meldunek patrolu) jest
+    assert {f["kind"] for f in tac[-1]["snap"]["features"]} == {"pps", "strefa", "zamkniecie"}
+    assert not any(f["kind"] in ("sd", "zbiorka", "trasa") for e in tac for f in e["snap"]["features"])
+    terr = [e["snap"]["terrain"] for e in tac if e["snap"].get("terrain")]
+    assert terr and terr[-1]["available"] and terr[-1]["approach"]["routes"]
+    assert {"miejsce_sd", "plan_ewakuacji", "trasa"} <= kinds
+    tr = next(p for p in props if p["kind"] == "trasa")
+    assert len(tr["params"]["geometry"]["coordinates"]) <= 500 and tr["params"]["reason"].startswith("drzewo na jezdni")
     cov = {c["kppsp_id"]: c for c in rec["cover"]}
     assert "kppsp:1331913" in cov
     for c in cov.values():

@@ -33,7 +33,38 @@ export const CALL_SPEEDUP = 10;
 const CALL_INC = 1000;          // zdarzenie z kolejki w ćwiczeniu: id = 1000 + numer zgłoszenia
 const OPEN_CALL = new Set(["nowe", "przydzielone", "w realizacji"]);
 const FEAT_LABEL: Record<string, string> = { strefa: "strefa zagrożenia", sektor: "sektor / odcinek bojowy", linia: "linia obrony",
-  ewakuacja: "droga ewakuacji", pps: "punkt przyjęcia sił (PPS)", sd: "stanowisko dowodzenia", woda: "punkt czerpania wody" };
+  ewakuacja: "droga ewakuacji", pps: "punkt przyjęcia sił (PPS)", sd: "stanowisko dowodzenia", woda: "punkt czerpania wody",
+  zamkniecie: "droga zamknięta", zbiorka: "miejsce zbiórki ewakuowanych", trasa: "trasa dojazdu" };
+const TERRAIN_KINDS = new Set(["miejsce_sd", "miejsce_pps", "plan_ewakuacji", "ewakuacja_termin", "trasa"]);
+/** Obiekty mapy z przyjętej propozycji planu terenowego (jak routing/plan.py na serwerze). */
+function terrainFeatures(p: Proposal, prm: any, at: string): TacFeature[] {
+  const f = (k: number, kind: string, geom: any, label: string): TacFeature =>
+    ({ id: 950000 + p.id * 10 + k, kind, kind_label: FEAT_LABEL[kind] || kind, label, geom, at, author: ME });
+  if (p.kind === "miejsce_sd" || p.kind === "miejsce_pps") {
+    const opts = prm.options || [];
+    const o = opts[Math.max(0, Math.min(opts.length - 1, (+prm.option || 1) - 1))];
+    if (!o) return [];
+    const sd = p.kind === "miejsce_sd";
+    return [f(0, sd ? "sd" : "pps", { type: "Point", coordinates: [o.lon, o.lat] }, `${sd ? "Stanowisko dowodzenia" : "PPS"} (wariant ${o.rank})`)];
+  }
+  if (p.kind === "plan_ewakuacji") return (prm.groups || []).flatMap((g: any, i: number) => {
+    const nm = g.shelter.name || g.shelter.label;
+    return [f(2 * i + 1, "zbiorka", { type: "Point", coordinates: [g.shelter.lon, g.shelter.lat] }, `zbiórka: ${nm}`),
+      f(2 * i + 2, "ewakuacja", g.route, `ewakuacja → ${nm}`)];
+  });
+  if (p.kind === "trasa" && prm.geometry) return [f(0, "trasa", prm.geometry, `trasa: ${prm.unit_name}`)];
+  return [];
+}
+function terrainLog(kind: string, prm: any, tag: string): string {
+  if (kind === "miejsce_sd" || kind === "miejsce_pps") {
+    const o = (prm.options || [])[(+prm.option || 1) - 1] || prm.options?.[0];
+    return `${kind === "miejsce_sd" ? "Stanowisko dowodzenia" : "PPS"}: wariant ${o?.rank ?? 1} — ${(o?.why || []).slice(0, 4).join("; ")} (${tag})`;
+  }
+  if (kind === "plan_ewakuacji") return `Plan ewakuacji (${prm.zone_label}): ok. ${prm.population} os., miejsca zbiórki: ` +
+    `${(prm.groups || []).map((g: any) => g.shelter.name || g.shelter.label).join("; ")}; szacunek ${prm.clearance_min?.[0]}–${prm.clearance_min?.[1]} min (${tag})`;
+  if (kind === "ewakuacja_termin") return `Decyzja: ewakuacja ${prm.place} (ok. ${prm.pop} os.) do: ${prm.shelter} (${tag})`;
+  return `Zmiana trasy ${prm.unit_name}: ${(prm.via || []).join(", ")} (ok. ${Math.round(prm.eta_min)} min) — powód: ${prm.reason} (${tag})`;
+}
 type Leg = { cid: number; leg: number; at: number };
 type Route = { unit_id: string; unit_name: string; unit_kind: string; equipment?: Record<string, number>; start?: [number, number];
   queue: Leg[]; cur: (Leg & { start: number; onscene: number; end: number }) | null; free: number;
@@ -149,6 +180,7 @@ class Player {
           } else if (p.kind === "etap") { if (setStage(d, prm.unit_id, prm.stage, s0)) addLog(d, s0, { kind: "status", text: `${prm.unit_name || prm.unit_id}: ${prm.stage}` }); }
           else if (p.kind === "status_zdarzenia") setStatus(d, prm.status, s0);
           else if (p.kind === "wpis") addLog(d, s0, { kind: prm.log_kind || "uwaga", text: prm.text });
+          else if (TERRAIN_KINDS.has(p.kind)) addLog(d, s0, { kind: p.kind === "trasa" ? "dysponowanie" : "uwaga", text: terrainLog(p.kind, prm, tag) });
           continue;
         }
         const d = inc.get(l.iid!);
@@ -174,7 +206,7 @@ class Player {
     // mapa taktyczna: ostatni nagrany obraz + rysunek oglądającego
     const tac = new Map<number, Tactical>();
     const at = (e: RecEv) => { const x = te(e); return x != null && x <= s; };   // migawki zależne od decyzji (requires/unless)
-    for (const e of this.rec.events) if (e.type === "tactical" && at(e) && inc.has(e.iid!)) tac.set(e.iid!, e.snap!);
+    for (const e of this.rec.events) if (e.type === "tactical" && at(e) && inc.has(e.iid!)) tac.set(e.iid!, this.rebase(e.snap!, te(e)!));
     // propozycje: decyzje oglądającego i wygasanie (sytuacja się zmieniła)
     const busy = new Set<string>();
     for (const d of inc.values()) for (const x of d.dispatches) if (x.status !== "zakończony") busy.add(x.unit_id);
@@ -401,11 +433,28 @@ class Player {
   state() { this.last = this.fold(); return this.last; }
   push(l: Omit<Local, "s">) { this.local.push({ ...l, s: this.now() + 0.001 * ++this.seq } as Local); }
 
+  /** Czasy planu terenowego z nagrania (policzono, ogień, termin decyzji) → zegar ćwiczenia oglądającego. */
+  rebase(t: Tactical, s: number): Tactical {
+    const p = t.terrain;
+    if (!p?.computed_at) return t;
+    const d = new Date(this.at(s)).getTime() - new Date(p.computed_at).getTime();
+    const sh = (iso?: string | null) => (iso ? new Date(new Date(iso).getTime() + d).toISOString() : iso);
+    return { ...t, terrain: { ...p, computed_at: sh(p.computed_at)!,
+      triggers: (p.triggers || []).map((x) => ({ ...x, fire_at: sh(x.fire_at)!, latest: sh(x.latest)! })) } };
+  }
+
   /** Obraz taktyczny z nagrania + rysunek oglądającego (bez analizy stref — tę liczy serwer). */
   tactical(t: Tactical, iid: number): Tactical {
     const s = this.now();
     const del = new Set(this.local.filter((l) => l.type === "feat_del" && l.iid === iid && l.s <= s).map((l) => l.fid));
     const add = this.local.filter((l) => l.type === "feat_add" && l.iid === iid && l.s <= s).map((l) => l.feat!);
+    // przyjęte propozycje planu terenowego (SD / PPS / zbiórka + drogi ewakuacji / trasa) → obiekty na mapie
+    const recProps = new Map(this.rec.events.filter((e) => e.type === "proposal").map((e) => [e.p.id, e.p]));
+    for (const l of this.local) {
+      if (l.type !== "decide" || !l.accept || l.s > s) continue;
+      const p = recProps.get(l.pid!);
+      if (p && p.incident_id === iid && TERRAIN_KINDS.has(p.kind)) add.push(...terrainFeatures(p, { ...p.params, ...(l.data || {}) }, this.at(l.s)));
+    }
     return JSON.parse(JSON.stringify({ ...t, features: [...t.features, ...add].filter((f) => !del.has(f.id)) }));
   }
 
@@ -442,7 +491,7 @@ class Player {
         const p = st().props.get(id);
         if (!p) throw new Error("Nie ma propozycji");
         if (p.status !== "oczekuje") throw new Error(`Propozycja jest już ${p.status}${p.decision_note ? ` (${p.decision_note})` : ""}`);
-        P.push({ type: "decide", pid: id, accept: b.accept, note: b.note, data: b.unit_id ? { unit_id: b.unit_id } : b.text ? { text: b.text } : undefined });
+        P.push({ type: "decide", pid: id, accept: b.accept, note: b.note, data: b.unit_id ? { unit_id: b.unit_id } : b.text ? { text: b.text } : b.option ? { option: b.option } : undefined });
         return st().props.get(id)!;
       },
       decideBatch: async (ids, accept, note) => {

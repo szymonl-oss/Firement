@@ -2,7 +2,8 @@
 import { PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { latLngToCell } from "h3-js";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
-import { CALL_PRIORITY, CALL_RGB, STATUS_RGB, type Call, type Incident, type Proposal, type Coverage, type TacFeature, type Tactical } from "./store";
+import { CALL_PRIORITY, CALL_RGB, STATUS_RGB, type Call, type Incident, type Proposal, type Coverage, type TacFeature, type Tactical,
+  type TerrainPlan, type AnyGeom } from "./store";
 import type { Tip, Pick } from "../map/types";
 
 export function buildLive(incidents: Incident[], o: { on: boolean; selId?: string; tip: Tip; pick: Pick }) {
@@ -89,8 +90,9 @@ export function buildCalls(calls: Call[], proposals: Proposal[], o: { on: boolea
 }
 
 const TAC_RGB: Record<string, [number, number, number]> = { strefa: [200, 32, 47], sektor: [31, 79, 191], linia: [140, 20, 30],
-  ewakuacja: [22, 130, 60], pps: [31, 79, 191], sd: [26, 30, 35], woda: [0, 150, 199], lkp: [124, 58, 237], sektor_p: [90, 98, 110] };
-const TAC_TXT: Record<string, string> = { pps: "PPS", sd: "SD", woda: "W", lkp: "LKP" };
+  ewakuacja: [22, 130, 60], pps: [31, 79, 191], sd: [26, 30, 35], woda: [0, 150, 199], lkp: [124, 58, 237], sektor_p: [90, 98, 110],
+  zamkniecie: [200, 32, 47], zbiorka: [22, 130, 60], trasa: [31, 79, 191] };
+const TAC_TXT: Record<string, string> = { pps: "PPS", sd: "SD", woda: "W", lkp: "LKP", zamkniecie: "×", zbiorka: "Z" };
 const SECTOR_RGB: Record<string, [number, number, number]> = { nieprzeszukany: [90, 98, 110], "w trakcie": [217, 119, 6], przeszukany: [22, 130, 60] };
 const HZ_RGB: Record<string, [number, number, number]> = { hz_zone: [200, 32, 47], hz_evac: [234, 88, 12] };
 
@@ -112,9 +114,12 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
     const c = f.geom.type === "Polygon" ? f.geom.coordinates[0].slice(0, -1) : f.geom.coordinates;
     return [c.reduce((a: number, p: number[]) => a + p[0], 0) / c.length, c.reduce((a: number, p: number[]) => a + p[1], 0) / c.length];
   };
-  return [
+  const terr = buildTerrain(t.terrain ?? null, o);
+  const layers: any[] = [
     new PolygonLayer({
-      id: "tac-spread", data: spread, getPolygon: (f: any) => f.geometry.coordinates, stroked: true, filled: true, lineWidthUnits: "pixels",
+      // izochrony z modelu siatkowego bywają MultiPolygonami — po jednym wieloboku na element
+      id: "tac-spread", data: spread.flatMap((f: any) => polysOf(f.geometry).map((c) => ({ ...f, poly: c }))),
+      getPolygon: (f: any) => f.poly, stroked: true, filled: true, lineWidthUnits: "pixels",
       getLineWidth: 1.5, getFillColor: (f: any) => [239, 125, 22, f.properties.hours <= 1 ? 90 : f.properties.hours <= 3 ? 55 : 30],
       getLineColor: [200, 90, 10, 230], pickable: true,
       onHover: (x: any) => o.tip(x.object ? `<b>Rozprzestrzenianie ${x.object.properties.hours} h</b> (poglądowo)<br/>` +
@@ -177,6 +182,92 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
       outlineColor: [255, 255, 255, 230], fontSettings: { sdf: true }, characterSet: "auto",
     }),
   ];
+  const at = layers.findIndex((l) => l.id === "tac-lines");
+  layers.splice(at, 0, ...terr.under);
+  return [...layers, ...terr.over];
+}
+
+/** Wieloboki z Polygon / MultiPolygon (deck.gl PolygonLayer bierze pojedyncze). */
+const polysOf = (g: AnyGeom | null | undefined): number[][][][] =>
+  !g ? [] : g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+const STAGE_RGB: Record<string, [number, number, number]> = { "w drodze": [31, 79, 191], zadysponowany: [124, 58, 237] };
+
+/** Plan terenowy (AI): strefa ewakuacji, korytarze (grubość ~ liczba osób), trasy dojazdu sił (kolor = etap), zamknięcia,
+ *  miejsca zbiórki, warianty SD / PPS z numerami, punkty terminów ewakuacji. Pod rysunkiem dowodzącego. */
+export function buildTerrain(p: TerrainPlan | null, o: { tip: Tip }) {
+  if (!p?.available) return { under: [], over: [] };
+  const ev = p.evacuation;
+  const routes = (p.approach?.routes || []).filter((r) => r.geometry);
+  const corr = ev?.corridors?.features || [];
+  const shelters = (ev?.groups || []).map((g) => ({ ...g.shelter, pop: g.pop, over: g.over_capacity, clr: g.clearance_min }));
+  const cl = (p.closures || []).filter((c) => c.kind === "zamkniecie" || c.kind === "zgloszenie");
+  const zal = (p.closures || []).filter((c) => c.kind === "zalew").flatMap((c) => polysOf(c.geometry).map((poly) => ({ poly, c })));
+  const sites = [...(p.sites?.sd || []).map((x) => ({ ...x, k: "SD" })), ...(p.sites?.pps || []).map((x) => ({ ...x, k: "PPS" }))];
+  const trig = p.triggers || [];
+  const under: any[] = [
+    new PolygonLayer({
+      id: "tp-zone", data: polysOf(ev?.zone), getPolygon: (x: any) => x, stroked: true, filled: false, lineWidthUnits: "pixels",
+      getLineWidth: 1.5, getLineColor: [22, 130, 60, 200], getDashArray: [6, 4],
+    }),
+    new PolygonLayer({
+      id: "tp-flood", data: zal, getPolygon: (x: any) => x.poly, stroked: false, filled: true, getFillColor: [0, 110, 199, 70], pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.c.label}</b><br/>droga zamknięta w trasowaniu` : null, x),
+    }),
+    new PathLayer({
+      id: "tp-corridors", data: corr, getPath: (f: any) => f.geometry.coordinates, widthUnits: "pixels",
+      getWidth: (f: any) => Math.min(9, 2 + Math.log2(1 + f.properties.pop / 10)), getColor: [22, 130, 60, 150], capRounded: true,
+      jointRounded: true, pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>Korytarz ewakuacji</b> (AI, propozycja)<br/>ok. ${x.object.properties.pop} os. przejeżdża tym odcinkiem` : null, x),
+    }),
+    new PathLayer({
+      id: "tp-routes", data: routes, getPath: (r: any) => r.geometry.coordinates, widthUnits: "pixels", getWidth: 3.5,
+      getColor: (r: any) => [...(STAGE_RGB[r.stage] || [90, 98, 110]), 210] as any, capRounded: true, jointRounded: true, pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.unit_name}</b> · ${x.object.stage}<br/>ETA ok. ${Math.round(x.object.eta_min)} min · ` +
+        `${x.object.length_km} km · ${x.object.profile_label}` + (x.object.detour_min ? `<br/>objazd +${Math.round(x.object.detour_min)} min` : "") +
+        ((x.object.warnings || []).length ? `<br/>${x.object.warnings.map((w: any) => w.text).join("<br/>")}` : "") : null, x),
+    }),
+  ];
+  const over: any[] = [
+    new TextLayer({
+      id: "tp-route-eta", data: routes, getPosition: (r: any) => r.geometry.coordinates[0], getText: (r: any) => `${Math.round(r.eta_min)} min`,
+      getSize: 11, getColor: (r: any) => [...(STAGE_RGB[r.stage] || [90, 98, 110]), 255] as any, fontWeight: 700, outlineWidth: 3,
+      outlineColor: [255, 255, 255, 235], getPixelOffset: [0, -12], fontSettings: { sdf: true }, characterSet: "auto",
+    }),
+    new ScatterplotLayer({
+      id: "tp-closures", data: cl, getPosition: (c: any) => c.geometry.coordinates, radiusUnits: "pixels", getRadius: 8, stroked: true,
+      lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: (c: any) => (c.mode === "block" ? [200, 32, 47, 235] : [239, 125, 22, 200]),
+      getLineColor: [255, 255, 255, 255], pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.label}</b><br/>${x.object.mode === "block" ? "zakaz przejazdu w trasowaniu" : "kara czasu (niepotwierdzone)"}` : null, x),
+    }),
+    new TextLayer({
+      id: "tp-closures-x", data: cl, getPosition: (c: any) => c.geometry.coordinates, getText: () => "×", getSize: 14, getColor: [255, 255, 255, 255],
+      fontWeight: 700, fontSettings: { sdf: true }, characterSet: "auto",
+    }),
+    new ScatterplotLayer({
+      id: "tp-shelters", data: shelters, getPosition: (s: any) => [s.lon, s.lat], radiusUnits: "pixels", getRadius: 8, stroked: true,
+      lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: (s: any) => (s.over ? [239, 125, 22, 230] : [22, 130, 60, 230]),
+      getLineColor: [255, 255, 255, 255], pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>Miejsce zbiórki: ${x.object.name || x.object.label}</b> (AI, propozycja)<br/>` +
+        `${x.object.pop} os. · pojemność ${x.object.capacity_known ? "" : "szac. "}${x.object.capacity}<br/>ewakuacja ok. ${x.object.clr[0]}–${x.object.clr[1]} min` : null, x),
+    }),
+    new ScatterplotLayer({
+      id: "tp-sites", data: sites, getPosition: (s: any) => [s.lon, s.lat], radiusUnits: "pixels", getRadius: 11, stroked: true, filled: true,
+      lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: [255, 255, 255, 215],
+      getLineColor: (s: any) => (s.k === "SD" ? [26, 30, 35, 255] : [31, 79, 191, 255]), pickable: true,
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.k} — wariant ${x.object.rank}</b> (AI, propozycja)<br/>${x.object.why.join("<br/>")}` : null, x),
+    }),
+    new TextLayer({
+      id: "tp-sites-n", data: sites, getPosition: (s: any) => [s.lon, s.lat], getText: (s: any) => `${s.k === "SD" ? "S" : "P"}${s.rank}`, getSize: 10,
+      getColor: (s: any) => (s.k === "SD" ? [26, 30, 35, 255] : [31, 79, 191, 255]), fontWeight: 700, fontSettings: { sdf: true }, characterSet: "auto",
+    }),
+    new TextLayer({
+      id: "tp-trig", data: trig, getPosition: (x: any) => [x.lon, x.lat],
+      getText: (x: any) => `ewakuacja do ${new Date(x.latest).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}`, getSize: 11,
+      getColor: [200, 32, 47, 255], fontWeight: 700, outlineWidth: 3, outlineColor: [255, 255, 255, 235], getPixelOffset: [0, 14],
+      fontSettings: { sdf: true }, characterSet: "auto",
+    }),
+  ];
+  return { under, over };
 }
 
 /** Podgląd rysowanego kształtu (wierzchołki + linia, obszar domknięty). */

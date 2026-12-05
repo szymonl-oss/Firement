@@ -43,7 +43,9 @@ NO_DATA = ["risk_daily", "ndvi_cell", "psp_daily", "power_daily", "opad_daily", 
            "reco_assign", "reco_comment", "team_event", "shift_handover", "delta_reco_log"]
 RISK_DAYS = 30
 DATA_PARTS = ["models", "derived", "glofas", "ens"]
-SKIP_FILES = {"training_set.parquet"}
+SKIP_FILES = {"training_set.parquet", "graph.npz", "poi.parquet"}   # graf drogowy całej Polski — za duży (wycinki: TERRAIN_PARTS)
+# plan terenowy w nagraniach ćwiczeń: wycinki grafu drogowego + POI, paliwo (siatka pożaru), kafle DEM — osobna paczka
+TERRAIN_PARTS = ["derived/roads/regions", "derived/fuel", "derived/dem_tiles"]
 STATE_TABLES = ["delta_issue", "hazard_forecast_archive", "forecast_archive", "radar_daily", "tele_station", "tele_daily",
                 "delta_eval"]
 TZ = ZoneInfo("Europe/Warsaw")
@@ -103,6 +105,32 @@ def ref(out: Path, pg: str) -> dict:
     return manifest
 
 
+def terrain(out: Path) -> dict:
+    """Dopisz do istniejącej paczki referencyjnej (`out` z manifest.json, np. checkout gałęzi demo-ref) dane terenowe
+    z DATA_DIR (TERRAIN_PARTS) jako `terrain.tar.gz`; poprzednia wersja tej paczki jest zastępowana."""
+    mf = out / "manifest.json"
+    m = json.loads(mf.read_text())
+    tmp = out / "_build"
+    tmp.mkdir(exist_ok=True)
+    f = tmp / "terrain.tar.gz"
+    with tarfile.open(f, "w:gz") as t:
+        for part in TERRAIN_PARTS:
+            for p in sorted((DATA_DIR / part).rglob("*")):
+                if p.is_file():
+                    t.add(p, arcname=str(p.relative_to(DATA_DIR)))
+    for old in [x for x in m["files"] if x["name"] == f.name]:
+        for part in old["parts"]:
+            (out / part["name"]).unlink(missing_ok=True)
+    m["files"] = [x for x in m["files"] if x["name"] != f.name]
+    m["files"].append({"name": f.name, "bytes": f.stat().st_size, "sha256": _sha(f), "parts": _split(f, out)})
+    m["terrain_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    f.unlink()
+    tmp.rmdir()
+    mf.write_text(json.dumps(m, indent=1))
+    log.info("Paczka terenowa: %.1f MB", m["files"][-1]["bytes"] / 1e6)
+    return m["files"][-1]
+
+
 def _join(src: Path, f: dict, dest: Path) -> Path:
     p = dest / f["name"]
     with p.open("wb") as o:
@@ -132,6 +160,10 @@ def restore(src: Path, pg: str, work: Path) -> None:
                 cp.write(b)
     with tarfile.open(by["data.tar.gz"], "r:gz") as t:
         t.extractall(DATA_DIR, filter="data")
+    if "terrain.tar.gz" in by:
+        with tarfile.open(by["terrain.tar.gz"], "r:gz") as t:
+            t.extractall(DATA_DIR, filter="data")
+        log.info("Dane terenowe (wycinki grafu, paliwo, DEM) rozpakowane")
     n = {t: db.query_rows(f"SELECT count(*) n FROM {t}")[0]["n"] for t in ("grid_cell", "admin_unit", "risk_daily", "ops_unit")}
     log.info("Odtworzono: %s", n)
     if not n["grid_cell"] or not n["admin_unit"]:
@@ -221,6 +253,8 @@ def main(argv=None) -> None:
         s.add_argument("path", type=Path)
         if name == "restore":
             s.add_argument("--work", type=Path, default=Path("/tmp/demo-ref-work"))
+    tr = sub.add_parser("terrain")
+    tr.add_argument("path", type=Path)
     v = sub.add_parser("validate")
     v.add_argument("data", type=Path)
     k = sub.add_parser("pack")
@@ -240,6 +274,8 @@ def main(argv=None) -> None:
         state_dump(a.path, a.pg)
     elif a.cmd == "state-restore":
         state_restore(a.path, a.pg)
+    elif a.cmd == "terrain":
+        print(json.dumps({k: v for k, v in terrain(a.path).items() if k != "parts"}))
     elif a.cmd == "validate":
         errs = validate(a.data)
         for e in errs:

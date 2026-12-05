@@ -14,7 +14,8 @@ Kroki scenariusza: `create`, `observe`, `decide`, `stage`, `log` (dziennik akcji
 kolejki), `plan` (planer przydziału; `accept` — nagranie przyjmuje trasy, żeby zastępy były zajęte), `tactical`
 (warunki z miejsca, rysunek), `forces` (obserwator sił: przesunięcia), a dla spektrum PSP (Z): `ewid` (rodzaj, parametry
 wielkości), `hazmat` (substancja i strefy od KDR), `casualties` (karty START: `add`, `update` wg kolejności), `checklist`
-(działania z pkt 16), `stage_all` (etap wszystkich zastępów z propozycji zestawu wg wytycznych) i `report` (migawka IzZ). Nagranie zawiera też obrazy taktyczne zdarzeń,
+(działania z pkt 16), `stage_all` (etap wszystkich zastępów z propozycji zestawu wg wytycznych), `report` (migawka IzZ)
+`close_route` (zamknięcie drogi na trasie jadącego zastępu) i `terrain` (plan terenowy AI: trasy sił, ewakuacja, terminy, SD/PPS — wymaga grafu drogowego, bez niego pomijany). Nagranie zawiera też obrazy taktyczne zdarzeń,
 macierz dojazdów zastępów do komórek komend (`cover` — odtwarzacz liczy z niej pokrycie po decyzjach oglądającego)
 i stałe kolejki (`settings`).
 """
@@ -30,6 +31,9 @@ from pathlib import Path
 from . import auth, db, live, team
 
 log = logging.getLogger("pozoga.live_record")
+
+# propozycje planu terenowego, których skutki (obiekty mapy) odtwarzacz składa z decyzji oglądającego
+TERRAIN_KINDS = {"miejsce_sd", "miejsce_pps", "plan_ewakuacji", "ewakuacja_termin", "trasa"}
 SCN_DIR = Path(__file__).parent / "live_scenarios"
 SCHEMA = "pozoga_live_rec"
 OUT_DEFAULT = Path(__file__).resolve().parents[2] / "web" / "public" / "data"
@@ -82,6 +86,7 @@ class Recorder:
         self.events: list[dict] = []
         self.keys: dict[str, int] = {}          # klucz scenariusza → id propozycji
         self.decided: dict[str, float] = {}     # klucz → czas przyjęcia w nagraniu
+        self.hide_feats: set[int] = set()       # obiekty mapy z przyjętych w nagraniu propozycji terenowych
         self.seen_log: set[int] = set()
         self.disp: dict[tuple, str] = {}
         self.status: dict[int, str] = {}
@@ -213,6 +218,35 @@ class Recorder:
                 tactical.check(live.get(iid))
                 self._diff(t, collect_keys=st.get("keys"))
                 self._tactical(t, iid)
+            elif "terrain" in st:
+                # plan terenowy (AI): trasy sił, zamknięcia, ewakuacja, terminy, SD/PPS → propozycje + obraz taktyczny z planem
+                from .routing import plan as terrain
+                iid = self.ids[st["terrain"]]
+                try:
+                    terrain.observe(live.get(iid), now=datetime.now(timezone.utc), force=True)
+                except Exception as e:  # noqa: BLE001 — brak grafu drogowego nie zatrzymuje nagrania (plan pominięty)
+                    log.warning("plan terenowy #%s: %s", iid, e)
+                self._diff(t, collect_keys=st.get("keys"))
+                self._tactical(t, iid)
+            elif "close_route" in st:
+                # zamknięcie drogi na trasie jadącego zastępu (np. drzewo z meldunku patrolu) — punkt w ułamku `frac` jego trasy
+                # z ostatniego planu terenowego; kolejny krok `terrain` daje propozycję zmiany trasy
+                from .routing import plan as terrain
+                c = st["close_route"]
+                iid = self.ids[c["incident"]]
+                uid = self._unit(c["unit"]) if c.get("unit") else None
+                d = terrain.latest(iid) or {}
+                rs = [r for r in ((d.get("approach") or {}).get("routes") or []) if r.get("geometry")
+                      and (uid is None or r["unit_id"] == uid)]
+                if rs:
+                    pts = rs[0]["geometry"]["coordinates"]
+                    pt = pts[min(len(pts) - 1, max(0, int(len(pts) * float(c.get("frac", 0.5)))))]
+                    tactical.add_feature(iid, user, "zamkniecie", {"type": "Point", "coordinates": [round(pt[0], 6), round(pt[1], 6)]},
+                                         c.get("label") or "droga zamknięta")
+                    self._diff(t, collect_keys=st.get("keys"))
+                    self._tactical(t, iid)
+                else:
+                    log.warning("close_route: brak trasy zastępu %s w planie #%s", uid, iid)
             elif "forces" in st:
                 forces_live.observe()
                 self._diff(t, collect_keys=st.get("keys"))
@@ -264,7 +298,11 @@ class Recorder:
                 self._diff(t, extra=self._dep(st))
             elif "decide" in st:
                 pid = self.keys[st["decide"]]
+                f0 = (db.query_rows("SELECT coalesce(max(id), 0) m FROM op_feature")[0]["m"]
+                      if (self.P.get(pid) or {}).get("kind") in TERRAIN_KINDS else None)
                 self.P.decide(pid, user, bool(st.get("accept", True)))
+                if f0 is not None:   # obiekty z przyjętej propozycji terenowej składa odtwarzacz — nie do migawek mapy
+                    self.hide_feats |= {r["id"] for r in db.query_rows("SELECT id FROM op_feature WHERE id > %s", (f0,))}
                 if st.get("accept", True):
                     self.decided[st["decide"]] = t
                 self._diff(t, discard=True)          # skutki przyjęcia składa odtwarzacz z parametrów propozycji
@@ -317,6 +355,7 @@ class Recorder:
         except Exception as e:  # noqa: BLE001 — brak warstw nie zatrzymuje nagrania
             log.warning("mapa taktyczna #%s: %s", iid, e)
             return
+        snap["features"] = [f for f in snap.get("features", []) if f.get("id") not in self.hide_feats]
         self.events.append({"t": t, "type": "tactical", "iid": iid, "snap": json.loads(json.dumps(snap, default=str))})
 
     def _settings(self) -> dict:
@@ -380,6 +419,7 @@ def record(path: Path) -> dict:
     from . import actions, calls, casualties, ewidencja, forces_live, objects, tactical
     from .ai import store
     from .config import DATABASE_URL
+    from .routing import plan as terrain
     scn = json.loads(path.read_text(encoding="utf-8"))
     with db.conn() as c:
         c.execute(f"DROP SCHEMA IF EXISTS {SCHEMA} CASCADE; CREATE SCHEMA {SCHEMA}")
@@ -387,7 +427,8 @@ def record(path: Path) -> dict:
     pool = ConnectionPool(DATABASE_URL, min_size=1, max_size=4, open=True, kwargs={"options": f"-c search_path={SCHEMA},public"})
     db._pool = pool
     flags = [(auth, "_DDL_DONE"), (team, "_DONE"), (live, "_DONE"), (store, "_DONE"), (calls, "_DONE"), (tactical, "_DONE"),
-             (forces_live, "_DONE"), (casualties, "_DONE"), (actions, "_DONE"), (ewidencja, "_DONE"), (objects, "_DONE")]
+             (forces_live, "_DONE"), (casualties, "_DONE"), (actions, "_DONE"), (ewidencja, "_DONE"), (objects, "_DONE"),
+             (terrain, "_DONE")]
     for m, f in flags:
         setattr(m, f, False)
     try:

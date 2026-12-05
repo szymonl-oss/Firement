@@ -1356,3 +1356,28 @@ svg.profile .ln { fill: none; stroke: #7a5426; stroke-width: 1.6; }
 svg.profile .lb { font-size: 9px; fill: var(--text-secondary); }
 svg.profile .hv { stroke: var(--text-secondary); stroke-dasharray: 2 2; }
 svg.profile .dot { fill: #ffc400; stroke: #222; }
+
+/* Plan terenowy (AI): trasy sił, ewakuacja, terminy, SD/PPS */
+.tp { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-1); }
+.tp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tp-head h4 { margin: 0; font-size: 14px; display: flex; align-items: center; gap: 6px; }
+.tp table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.tp caption { text-align: left; font-weight: 600; padding-bottom: 2px; }
+.tp th, .tp td { text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.tp th { font-weight: 500; color: var(--text-secondary); }
+.tp ul, .tp ol { margin: 2px 0 6px; padding-left: 18px; }
+.tp-evac, .tp-trig, .tp-sites, .tp-closures { margin-top: 6px; }
+.tp-closures summary { cursor: pointer; }
+.tp-closures ul { margin: 4px 0 0; padding-left: 18px; }
+.tp-trig { border-left: 3px solid var(--critical); padding-left: 8px; }
+.tp-score { display: inline-block; min-width: 3.2em; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.tp-assume p { margin: 4px 0; }
+.prop-opts { border: 0; padding: 0; margin: 4px 0; display: grid; gap: 3px; }
+.prop-opts legend { padding: 0; color: var(--text-secondary); }
+.tf.tk-zamkniecie { border-left-color: var(--critical); }
+.tf.tk-zbiorka { border-left-color: #16823c; }
+.tf.tk-trasa { border-left-color: #1f4fbf; }
+.route-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.route-list li { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; border-left: 3px solid var(--line-strong); }
+.route-list li.on { border-left-color: #1f4fbf; background: var(--surface-2); }
+.route-card select { max-width: 100%; }

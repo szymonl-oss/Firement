@@ -32,6 +32,9 @@ FEATURES = {   # rodzaj → (geometria, etykieta)
     "woda": ("Point", "punkt czerpania wody"),
     "lkp": ("Point", "ostatnie miejsce widzenia (LKP)"),
     "sektor_p": ("Polygon", "sektor poszukiwań"),
+    "zamkniecie": ("Point", "droga zamknięta"),
+    "zbiorka": ("Point", "miejsce zbiórki ewakuowanych"),
+    "trasa": ("LineString", "trasa dojazdu"),
 }
 SPREAD_KINDS = {"pozar_lasu"}
 HOURS = (1, 3, 6)
@@ -280,12 +283,30 @@ def seveso_near(lat: float, lon: float, km: float = SEVESO_KM) -> list[dict]:
     return [{**r, "label": SEVESO[r["kind"]]} for r in rows]
 
 
-def spread(inc: dict, cond: dict | None = None, evac: list[dict] | None = None) -> list[dict]:
+SPREAD_NOTE = {
+    "siatka": "Poglądowo: siatka 30 m — paliwo z pokrycia terenu (WorldCover, sosna wg BDL), rzeźba z NMT (stok przyspiesza "
+              "ogień pod górę), wody i zabudowa zatrzymują; stały wiatr, bez działań gaśniczych i przerzutów.",
+    "elipsa": "Poglądowo: model eliptyczny, jednorodne paliwo, stały wiatr, bez działań gaśniczych.",
+}
+
+
+def spread_model(inc: dict, cond: dict | None = None):
+    """Model na siatce (czas dojścia ognia) — None, gdy brak danych o paliwie (wtedy elipsa)."""
+    from .analytics import spread_grid
     cond = cond or conditions(inc)
+    return spread_grid.run(inc["lat"], inc["lon"], cond, max(HOURS))
+
+
+def spread(inc: dict, cond: dict | None = None, evac: list[dict] | None = None, model=None) -> list[dict]:
+    cond = cond or conditions(inc)
+    model = model if model is not None else spread_model(inc, cond)
     out = []
     for h in HOURS:
-        f = ellipse(inc["lat"], inc["lon"], float(cond["isi"]), float(cond["wind_kmh"]), float(cond["wind_from"]), float(h),
-                    cond["landcover"])
+        f = model.feature(float(h)) if model else None
+        if f is None:
+            f = ellipse(inc["lat"], inc["lon"], float(cond["isi"]), float(cond["wind_kmh"]), float(cond["wind_from"]), float(h),
+                        cond["landcover"])
+            f["properties"]["model"] = "elipsa"
         f["properties"]["exposure"] = exposure(f["geometry"], evac=evac)
         out.append(f)
     return out
@@ -303,12 +324,24 @@ def tactical(iid: int) -> dict:
             f["analysis"] = exposure(f["geom"], with_roads=f["kind"] == "strefa", evac=evac)
     sp = spread(inc, cond, evac) if inc["kind"] in SPREAD_KINDS else []
     from . import hazmat, search
+    sp_model = (sp[0]["properties"].get("model") if sp else None) or "elipsa"
     out = {"incident_id": iid, "kind": inc["kind"], "conditions": cond, "features": feats, "spread": sp,
            "water": water(inc["lat"], inc["lon"]), "seveso": seveso_near(inc["lat"], inc["lon"]),
-           "hours": list(HOURS), "spread_note": "Poglądowo: model eliptyczny, jednorodne paliwo, stały wiatr, bez działań gaśniczych.",
+           "hours": list(HOURS), "spread_note": SPREAD_NOTE[sp_model], "spread_model": sp_model,
            "hazmat": hazmat.block(inc, cond, exposure), "search": search.summary(feats)}
     out["warnings"] = warnings(inc, out) + hazmat.warnings(out["hazmat"])
+    out["terrain"] = _terrain(iid)
     return out
+
+
+def _terrain(iid: int) -> dict | None:
+    """Ostatni plan terenowy (AI: trasy, ewakuacja, SD/PPS) — liczony przez obserwatora albo na żądanie."""
+    try:
+        from .routing import plan
+        return plan.compact(plan.latest(iid))
+    except Exception as e:  # noqa: BLE001 — brak grafu / tabeli nie może zepsuć mapy taktycznej
+        log.debug("plan terenowy #%s: %s", iid, e)
+        return None
 
 
 def warnings(inc: dict, t: dict) -> list[dict]:

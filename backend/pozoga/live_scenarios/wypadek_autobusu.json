@@ -20,10 +20,13 @@
     {"t": 40, "ewid": {"incident": 1, "params": {"persons": 12, "object_code": "502"}}, "keys": {"wg:*": "wg"}},
     {"t": 90, "decide": "wg", "accept": true},
     {"t": 120, "stage_all": {"incident": 1, "key": "wg", "stage": "w drodze"}, "requires": "wg"},
+    {"t": 130, "terrain": 1, "keys": {"miejsce_pps*": "pps", "miejsce_sd*": "sd"}, "requires": "wg"},
+    {"t": 150, "decide": "pps", "accept": true},
     {"t": 200, "unless": "wg", "log": {"incident": 1, "kind": "zgloszenie", "text": "Kolejny zgłaszający: w autobusie są dzieci, kierowca ciężarówki ranny. Nikt jeszcze nie dojechał."}},
     {"t": 420, "stage_all": {"incident": 1, "key": "wg", "stage": "na miejscu"}, "requires": "wg"},
     {"t": 440, "log": {"incident": 1, "kind": "meldunek", "text": "KDR: autobus na prawym boku w rowie, 12 osób poszkodowanych, w tym 2 zakleszczone przy kierowcy. Wyciek oleju napędowego ze zbiornika do rowu, ok. 200 l. Strefa zagrożenia 50 m, prąd wody w gotowości, ruch na DK20 wstrzymany."}, "requires": "wg"},
     {"t": 455, "hazmat": {"incident": 1, "un": "1202", "kemler_code": "30", "name": "olej napędowy (rozpoznanie KDR)", "zone_m": 50, "evac_m": 150, "note": "strefy wpisane przez KDR"}, "requires": "wg"},
+    {"t": 462, "terrain": 1, "requires": "wg"},
     {"t": 470, "checklist": {"incident": 1, "codes": ["10", "4", "25"]}, "requires": "wg"},
     {"t": 490, "casualties": {"incident": 1, "add": [
       {"color": "czerwony", "age": 54, "note": "zakleszczony, uraz klatki piersiowej"},
