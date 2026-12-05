@@ -773,6 +773,52 @@ Ograniczenia:
 * Krytyczność nie uwzględnia zależności między obiektami (np. szpital zasilany z konkretnej stacji).
 * Obrysy pochodzą z OSM i zależą od jego kompletności: część lotnisk i kopalń to w OSM tylko punkt. Obrys zakładu Seveso to teren przemysłowy, a nie granica zakładu z dokumentacji — jest przybliżony.
 
+## Podkład i teren: ortofoto, rzeźba 1 m, działki, „Co tu jest?”
+
+Mapa sytuacyjna ma cztery podkłady do przełączania w lewym górnym rogu mapy. Na telefonie są zwinięte pod przyciskiem „Podkład”. Wybór jest zapamiętywany w przeglądarce, a zmiana podkładu nie gubi widoku.
+
+| Podkład | Co pokazuje | Źródło |
+|---|---|---|
+| **Mapa** | lekki podkład zależny od motywu (jak dotąd) | CARTO, © OSM |
+| **Szczegółowa** | budynki (od z15 w 3D z wysokością OSM), numery domów, ścieżki, nazwy | OpenFreeMap (styl liberty / dark), © OSM |
+| **Ortofoto** | zdjęcia lotnicze: do z14 rozdzielczość standardowa, od z15 wysoka (~5–25 cm, widać pojedyncze drzewa), na wierzchu nazwy ulic i miejscowości | Geoportal GUGiK (WMS ORTO) + etykiety OpenFreeMap |
+| **Teren** | cieniowanie rzeźby z NMT | Mapterhorn (w Polsce NMT 1 m GUGiK) |
+
+Przełączniki obok podkładów:
+* **3D** — teren z przewyższeniem 1,3×, mapa pochylona o 60°. Obrót: prawy przycisk lub Ctrl i przeciąganie, kompas w prawym górnym rogu.
+* **Warstwice** — izolinie liczone w przeglądarce z tych samych kafli DEM (`maplibre-contour`). Odstęp zależy od przybliżenia: 50 m przy z10, 10 m przy z12–13, 5 m przy z14, 2 m przy z15, 1 m od z16. Co piąta warstwica jest pogrubiona i opisana.
+* **Zmierz / Pole** — rysowanie linii lub wielokąta (Enter kończy, Esc anuluje).
+  * Linia: długość i profil wysokości (SVG z podglądem po najechaniu), suma podejść i zejść, wysokość min / max, największy spadek. Spadek liczony jest na odcinku co najmniej 10 m, żeby szum DEM nie dawał fałszywych 100%.
+  * Wielokąt: powierzchnia w m² / ha i obwód (wzory sferyczne).
+
+W panelu warstw jest grupa **„Teren i ewidencja”** (WMS GUGiK, przezroczyste, nad każdym podkładem):
+* **Działki ewidencyjne** z numerami (KIEG), od z15;
+* **Punkty adresowe** (PRG), od z16;
+* **Budynki z ewidencji** (KIEG), od z16.
+
+Poniżej progu przybliżenia legenda „Co widzisz” podpowiada „przybliż”.
+
+**„Co tu jest?”** — prawy klik na mapie (na telefonie długie przytrzymanie) otwiera kartę miejsca:
+* współrzędne WGS84 (stopnie dziesiętne i DMS) oraz **PUWG 1992 (EPSG:2180)** — liczone w przeglądarce wzorem Gaussa–Krügera; zgodność z pyproj poniżej 2 cm, test `npm run test:terrain`;
+* **wysokość n.p.m. i nachylenie** z kafli DEM z16: dekodowanie terrarium, interpolacja dwuliniowa, nachylenie metodą Horna z okna 3×3;
+* **działka** z ULDK GUGiK: numer, obręb, gmina, powiat, województwo, identyfikator TERYT, powierzchnia z obrysu. Obrys jest rysowany na mapie. Usługa nie zwraca danych właściciela;
+* najbliższy adres z kafla wektorowego (podkład Szczegółowa lub Ortofoto);
+* skróty: Geoportal, Ortofoto, Widok 3D.
+
+Wszystko działa bez kluczy i bez serwera: kafle i zapytania idą z przeglądarki prosto do źródeł (CORS). Tak samo działa to w demo statycznym.
+
+Dokładność:
+* NMT 1 m GUGiK ma błąd średni wysokości ok. 0,1–0,3 m na terenie otwartym, więcej w lesie i na skarpach. Mapterhorn kompresuje kafle WebP i podaje je z rozdzielczością ~1 m/piksel przy z16, więc karta podaje wysokość z dokładnością rzędu 0,5–1 m.
+* Poza Polską źródłem jest Copernicus GLO-30 (ok. ±5 m).
+* NMT to model terenu bez budynków i drzew: wysokość na dachu to wysokość gruntu pod budynkiem.
+
+Ograniczenia:
+* Ortofoto ma datę nalotu zależną od powiatu (zwykle 1–3 lata). To nie jest obraz bieżący; do bieżącej sytuacji służą warstwy satelitarne (Sentinel-1, FIRMS).
+* W 3D warstwy aplikacji (siatka zagrożeń, obrysy, punkty deck.gl) są rysowane na poziomie morza. Na terenie płaskim to niewidoczne, w górach mogą się przesuwać względem podkładu. Mapa pokazuje o tym notkę; do dokładnej lokalizacji wyłącz 3D.
+* Usługi GUGiK (ORTO, KIEG, PRG, ULDK) bywają wolne lub chwilowo niedostępne. Wtedy karta miejsca pisze „usługa niedostępna”, a mapa działa dalej bez tej warstwy.
+* WMS BDOT10k i mapa topograficzna GUGiK nie mają CORS, więc nie są używane.
+* Dane ewidencji w KIEG pochodzą z powiatów, a ich kompletność i aktualność jest różna.
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -787,6 +833,10 @@ Ograniczenia:
 | IBL / traxelektronik.pl | dzienny stopień zagrożenia pożarowego lasów | dane publiczne; pobierane z umiarem, tylko w sezonie |
 | EFFIS (JRC) | warstwa WMS FWI w UI | © European Union, EFFIS |
 | CARTO basemap | podkład mapy | © CARTO, © OpenStreetMap |
+| GUGiK — ortofotomapa (WMS ORTO Standard/HighResolution) | podkład Ortofoto | zasób otwarty, art. 40a Prawa geodezyjnego i kartograficznego; „Ortofotomapa © GUGiK” |
+| GUGiK — NMT 1 m przez Mapterhorn (`tiles.mapterhorn.com`) | rzeźba, 3D, warstwice, wysokość i profil | NMT: zasób otwarty GUGiK; kafle Mapterhorn z przypisaniem źródeł (poza PL Copernicus GLO-30) |
+| GUGiK — KIEG (działki, budynki ewidencji), PRG punkty adresowe (WMS), ULDK | nakładki ewidencyjne, działka w karcie miejsca | zasób otwarty GUGiK; bez danych osobowych |
+| OpenFreeMap (`tiles.openfreemap.org`) | podkład Szczegółowa, etykiety na ortofoto, budynki 3D | ODbL, © współtwórcy OpenStreetMap; OpenMapTiles |
 | GUS, Bank Danych Lokalnych (API) | pożary lasów, upraw i nieużytków wg województw i przyczyn (dane PSP i LP) | otwarte dane publiczne, „Źródło: GUS” |
 | Lasy Państwowe, Bank Danych o Lasach (WMS) | gatunek panujący, wiek, typ siedliskowy drzewostanów (próbka punktów) | dane publiczne BDL; pobierane z umiarem |
 | NASA POWER (MERRA-2) | wilgotność gleby, opad, temperatura (siatka 0,5° × 0,625°) | NASA, bez ograniczeń; wymagane przypisanie |

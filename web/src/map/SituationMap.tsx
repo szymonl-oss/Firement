@@ -5,6 +5,7 @@ import { areaMaskLayer, areaOutlineLayer, fitArea, useFocusMask } from "../ui";
 import type { AreaInfo } from "../context";
 import type { Focus } from "./types";
 import { BASEMAP, getTheme, useTheme } from "../theme";
+import { applyCadastre, applyTerrain, buildStyle, useBasemap, type BaseId } from "./basemap";
 
 /** Jedna instancja MapLibre + nakładka deck.gl dla wszystkich warstw sytuacyjnych. Rastry WMS (ISOK od z12, EFFIS FWI)
  *  jako warstwy MapLibre; zrzut do meldunku (preserveDrawingBuffer); `compact` — bez kontrolek (pulpit, druk). */
@@ -17,39 +18,75 @@ export type MapApi = { snapshot: () => string | null; map: () => maplibregl.Map 
 
 type Props = Parameters<typeof Inner>[0];
 
-/** Zmiana motywu = nowa instancja mapy z innym podkładem (warstwy WMS dodawane w `load` wracają same). */
+/** Zmiana motywu albo podkładu = nowa instancja mapy (warstwy WMS dodawane w `load` wracają same, kamera też). */
 export default function SituationMap(p: Props) {
   const theme = useTheme();
-  return <Inner key={theme} {...p} />;
+  const bm = useBasemap();
+  const base = p.compact ? "mapa" : bm.base;
+  return <Inner key={`${theme}:${base}`} base={base} {...p} />;
 }
 
-function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = null, compact = false, apiRef, onZoom, tipRef, children }: {
+/** Kamera przy przebudowie mapy (zmiana podkładu / motywu): zapis przy odmontowaniu, odczyt przy montażu tuż po nim. */
+let lastView: { at: number; area: string; center: [number, number]; zoom: number; pitch: number; bearing: number } | null = null;
+
+function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = null, compact = false, apiRef, onZoom, tipRef, children,
+  base = "mapa", cadastre = [], onContext }: {
   layers: any[]; area: AreaInfo; focus?: Focus; isok?: boolean; effisDay?: string | null; gfmRange?: string | null; compact?: boolean;
   apiRef?: React.MutableRefObject<MapApi | null>; onZoom?: (z: number) => void; tipRef?: React.RefObject<HTMLDivElement>; children?: React.ReactNode;
+  base?: BaseId; cadastre?: string[]; onContext?: (lon: number, lat: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const overlay = useRef<MapboxOverlay | null>(null);
   const mask = useFocusMask();
+  const bm = useBasemap();
+  const theme = getTheme();
   const [ready, setReady] = useState(false);
+  const [styleErr, setStyleErr] = useState<string | null>(null);
+  const ctxRef = useRef(onContext);
+  ctxRef.current = onContext;
+  const focusRef = useRef(focus);
+  focusRef.current = focus;
+  const areaIdRef = useRef(area.id);
+  areaIdRef.current = area.id;
 
   useEffect(() => {
-    const m = new maplibregl.Map({ container: ref.current!, style: BASEMAP[getTheme()], center: [19.3, 52.0], zoom: compact ? 5 : 5.6,
-      attributionControl: { compact: true }, canvasContextAttributes: { preserveDrawingBuffer: true }, interactive: true });
-    if (compact) m.scrollZoom.disable();   // na pulpicie przewijanie strony nie przybliża mapy
-    else {
-      m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
-      m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
-    }
-    const ov = new MapboxOverlay({ interleaved: false, layers: [] });
-    m.addControl(ov as any);
-    m.on("zoomend", () => onZoom?.(m.getZoom()));
-    m.on("load", () => {
-      // podgląd stref ISOK na żywo z WMS Wód Polskich (usługa renderuje dopiero od skali ok. 1:50 000)
-      m.addSource("isok", { type: "raster", tileSize: 256, minzoom: 12, attribution: "Strefy zagrożenia powodziowego: Wody Polskie / ISOK",
-        tiles: [ISOK_WMS + "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=NZ.Fluvial&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true"] });
-      m.addLayer({ id: "isok", type: "raster", source: "isok", minzoom: 12, layout: { visibility: "none" }, paint: { "raster-opacity": 0.9 } });
-      setReady(true);
+    let alive = true;
+    let m: maplibregl.Map | null = null;
+    const restore = !compact && lastView && Date.now() - lastView.at < 3000 && lastView.area === area.id ? lastView : null;
+    buildStyle(base, theme).catch((e) => { setStyleErr(String(e.message || e)); return BASEMAP[theme]; }).then((style) => {
+      if (!alive) return;
+      m = new maplibregl.Map({ container: ref.current!, style, center: restore?.center ?? [19.3, 52.0], zoom: restore?.zoom ?? (compact ? 5 : 5.6),
+        pitch: restore?.pitch ?? 0, bearing: restore?.bearing ?? 0, maxPitch: 75,
+        attributionControl: { compact: true }, canvasContextAttributes: { preserveDrawingBuffer: true }, interactive: true });
+      if (compact) { m.scrollZoom.disable(); m.dragRotate.disable(); m.touchZoomRotate.disableRotation(); }   // na pulpicie przewijanie strony nie przybliża mapy
+      else {
+        m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
+        m.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+      }
+      const ov = new MapboxOverlay({ interleaved: false, layers: [] });
+      m.addControl(ov as any);
+      m.on("zoomend", () => onZoom?.(m!.getZoom()));
+      if (!compact) {
+        m.on("contextmenu", (e) => { e.preventDefault(); ctxRef.current?.(e.lngLat.lng, e.lngLat.lat); });
+        // telefon: przytrzymanie palca ~0,6 s = „co tu jest?”
+        let lp: number | undefined;
+        const clear = () => { window.clearTimeout(lp); lp = undefined; };
+        m.on("touchstart", (e) => { clear(); if (e.points.length === 1) { const ll = e.lngLat; lp = window.setTimeout(() => ctxRef.current?.(ll.lng, ll.lat), 600); } });
+        for (const ev of ["touchend", "touchcancel", "touchmove", "movestart"] as const) m.on(ev, clear);
+      }
+      m.on("load", () => {
+        // podgląd stref ISOK na żywo z WMS Wód Polskich (usługa renderuje dopiero od skali ok. 1:50 000)
+        m!.addSource("isok", { type: "raster", tileSize: 256, minzoom: 12, attribution: "Strefy zagrożenia powodziowego: Wody Polskie / ISOK",
+          tiles: [ISOK_WMS + "?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=NZ.Fluvial&STYLES=&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true"] });
+        m!.addLayer({ id: "isok", type: "raster", source: "isok", minzoom: 12, layout: { visibility: "none" }, paint: { "raster-opacity": 0.9 } });
+        setReady(true);
+      });
+      map.current = m; overlay.current = ov;
+      if (!compact) (window as any).__pozogaMap = m;    // do testów E2E (Playwright) i diagnostyki
+      if (restore) { /* kamera z poprzedniej instancji */ }
+      else if (focusRef.current) m.jumpTo({ center: [focusRef.current.lon, focusRef.current.lat], zoom: focusRef.current.zoom ?? 9 });   // link z kamerą (?ll=) przed utworzeniem mapy
+      else if (area.id !== "pl") fitArea(m, area, compact ? 10 : 40);
     });
     if (apiRef) apiRef.current = {
       map: () => map.current,
@@ -63,11 +100,24 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
         try { cs.forEach((c) => ctx.drawImage(c, 0, 0, w, h)); return out.toDataURL("image/png"); } catch { return null; }
       },
     };
-    map.current = m; overlay.current = ov;
-    if (focusRef.current) m.jumpTo({ center: [focusRef.current.lon, focusRef.current.lat], zoom: focusRef.current.zoom ?? 9 });   // link z kamerą (?ll=) przed utworzeniem mapy
-    else if (area.id !== "pl") fitArea(m, area, compact ? 10 : 40);
-    return () => { m.remove(); map.current = null; };
-  }, []);
+    return () => {
+      alive = false;
+      if (m && !compact) { const c = m.getCenter(); lastView = { at: Date.now(), area: areaIdRef.current, center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() }; }
+      m?.remove(); map.current = null;
+    };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  // teren (DEM, cieniowanie, warstwice, 3D) i nakładki ewidencyjne — bez przebudowy mapy
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready || compact) return;
+    applyTerrain(m, maplibregl, { ...bm, base }, theme);
+  }, [ready, bm.t3d, bm.contours]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const cadKey = cadastre.join(",");
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !ready || compact) return;
+    applyCadastre(m, new Set(cadastre));
+  }, [ready, cadKey]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const m = map.current;
@@ -97,8 +147,6 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
       m.addLayer({ id: "gfm", type: "raster", source: "gfm", minzoom: 9, paint: { "raster-opacity": 0.9, "raster-hue-rotate": 211 } }, firstSymbol);
     }
   }, [gfmRange, ready]);
-  const focusRef = useRef(focus);
-  focusRef.current = focus;
   useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 9, speed: 1.6 }); }, [focus]);
   const first = useRef(true);
   useEffect(() => {
@@ -116,6 +164,7 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
     <div className={`map-wrap${compact ? " compact" : ""}`}>
       <div ref={ref} className="map" />
       <div ref={tipRef} className="map-tip" style={{ display: "none" }} />
+      {styleErr && <div className="map-note small">Podkład niedostępny ({styleErr}) — pokazuję zwykłą mapę.</div>}
       {children}
     </div>
   );

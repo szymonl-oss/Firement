@@ -12,6 +12,8 @@ import { useLive } from "../live/store";
 import { CallCard, LivePanel } from "../live/Calls";
 import IncidentCard from "../live/IncidentCard";
 import { Assistant } from "../live/ai";
+import type maplibregl from "maplibre-gl";
+import { MeasureCard, PlaceCard, type Overlay } from "./Place";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
@@ -23,6 +25,7 @@ export default function Inspector(p: {
   warn: any; summary: any; units: Unit[]; reloadUnits: () => void; openRegistry: () => void; brief: any; wantBrief: () => void;
   ncMeta: any; hot: any[]; infraKinds: Kind[]; addInfra: (id: string) => void; alerts: any[]; danger: any[];
   onScenario: (fc: any) => void; onBurned: (g: any) => void; onPrint: () => void;
+  getMap: () => maplibregl.Map | null; setOverlay: (o: Overlay) => void; onMeasure: (t: "LineString" | "Polygon") => void;
 }) {
   const { scenario, mode, deltaMeta, area, areaId, go, time, setTime, setRday } = useApp();
   const { sel, setSel, setFocus } = p;
@@ -40,7 +43,11 @@ export default function Inspector(p: {
   }
   const byKind = Object.fromEntries(p.infraKinds.map((k) => [k.id, k]));
   let body: React.ReactNode;
-  if (sel?.type === "op") {
+  if (sel?.type === "place") {
+    body = <PlaceCard lon={sel.lon!} lat={sel.lat!} getMap={p.getMap} setOverlay={p.setOverlay} onClose={p.onClose} />;
+  } else if (sel?.type === "measure") {
+    body = <MeasureCard geom={sel.props} setOverlay={p.setOverlay} onClose={p.onClose} onAgain={p.onMeasure} />;
+  } else if (sel?.type === "op") {
     body = <IncidentCard id={+sel.id} onClose={p.onClose} onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 11 })} />;
   } else if (sel?.type === "call") {
     body = <CallCard id={+sel.id} onPickIncident={(iid) => { const i = live.incidents.find((x) => x.id === iid);

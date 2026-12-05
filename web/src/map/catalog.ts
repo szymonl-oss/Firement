@@ -32,6 +32,11 @@ export const GROUPS: Group[] = [
     { id: "bigareas", label: "Duże obiekty (obrysy)", hint: "jeziora i zbiorniki ≥ 1 km², lotniska, elektrownie, kopalnie, bazy paliw, porty, zakłady Seveso — cały obszar zamiast punktu; mniejsze od progu czytelności jako punkt", source: "OpenStreetMap (© współtwórcy OSM); zakłady Seveso: GIOŚ + teren z OSM" },
     { id: "hotinfra", label: "Zagrożona infrastruktura", hint: "obiekty krytyczne w komórkach z zagrożeniem ≥ wysokie w 72 h; obwódka = poziom", source: "OSM + silnik Delta" },
   ] },
+  { id: "terrain", label: "Teren i ewidencja", layers: [
+    { id: "parcels", label: "Działki ewidencyjne", hint: "granice i numery działek; od przybliżenia 15", source: "Krajowa Integracja Ewidencji Gruntów (GUGiK)" },
+    { id: "addresses", label: "Punkty adresowe", hint: "numery porządkowe z PRG; od przybliżenia 16", source: "Krajowa Integracja Numeracji Adresowej (GUGiK)" },
+    { id: "egib_bld", label: "Budynki z ewidencji", hint: "obrysy budynków z EGiB; od przybliżenia 16", source: "Krajowa Integracja Ewidencji Gruntów (GUGiK)" },
+  ] },
   { id: "forces", label: "Siły i środki", layers: [
     { id: "psp", label: "Jednostki PSP (rejestr)" },
     { id: "osp", label: "OSP KSRG (od przybliżenia)" },

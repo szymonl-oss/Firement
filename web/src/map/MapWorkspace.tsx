@@ -19,6 +19,8 @@ import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
 import { useForceData, buildForces } from "./layers/forces";
 import { useInfraData, useInfraLayers, buildHotInfra, useBigAreas, buildBigAreas, splitBig } from "./layers/infra";
 import { MapLegend, useSourceStatus, isStale, type LegendRow } from "./Legend";
+import { BaseBar, buildOverlay, type Overlay } from "./Place";
+import { CADASTRE, useBasemap } from "./basemap";
 import { LEVEL_NAMES } from "../ui";
 import { useRadar, buildRadar } from "./layers/radar";
 import { useObserved, buildObserved } from "./layers/observed";
@@ -66,6 +68,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const addInfra = (k: string) => setOn((s) => (s.has(`infra:${k}`) ? s : new Set([...s, `infra:${k}`])));
 
   const [sel, setSel] = useState<Selection>(null);
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  const bm = useBasemap();
+  const startDrawRef = useRef<((type: any, cb: any, label?: string) => () => void) | null>(null);
   // tryb akcji: otwarta karta zdarzenia dokłada (bez zapisu) warstwy istotne dla rodzaju zdarzenia; zamknięcie przywraca
   const [actionOff, setActionOff] = useState(false);
   const actInc = sel?.type === "op" ? live.incidents.find((i) => String(i.id) === sel.id) : undefined;
@@ -121,7 +126,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       ? { type: "LineString", coordinates: pts } : { type: "Point", coordinates: pts[0] });
   };
   useEffect(() => {
-    live.setPickShape((type, cb, label) => {
+    const start = (type: any, cb: any, label?: string) => {
       const m = mapApi.current?.map();
       if (!m) return () => {};
       drawEnd.current?.();
@@ -146,7 +151,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       };
       drawEnd.current = end;
       return () => { drawRef.current = null; setDraw(null); end(); };
-    });
+    };
+    startDrawRef.current = start;
+    live.setPickShape(start);
     const key = (e: KeyboardEvent) => {
       if (!drawRef.current || (e.target as HTMLElement)?.tagName === "INPUT" || (e.target as HTMLElement)?.tagName === "TEXTAREA") return;
       if (e.key === "Enter") { e.preventDefault(); finishDraw(true); }
@@ -369,6 +376,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       const n = forces.units.filter((u: any) => u[2] !== "PSP" && u[3]).length;
       rows.push({ id: "osp", shown: zoom >= 8 ? `${fmt(n)} jednostek` : "0", hidden: zoom < 8 ? { text: `${fmt(n)} jednostek — od przybliżenia 8`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(8) } } : undefined });
     }
+    for (const [id, c] of Object.entries(CADASTRE)) if (on.has(id)) rows.push(zoom >= c.minzoom ? { id, shown: "widoczne" }
+      : { id, hidden: { text: `${c.label} — od przybliżenia ${c.minzoom} (usługa GUGiK)`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(c.minzoom + 0.2) } } });
     return rows;
   }, [on, hz.cells, hz.warn, hazard, minLevel, hiddenModerate, shownRecs, recs, bigFeats, Math.floor(zoom * 2), hot, forces.units]);
   const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
@@ -399,9 +408,12 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const covL = useMemo(() => buildCoverage(live.cov, (live.cov || []).flatMap((c) => c.moves || []).map((m) => ({
     from: [m.from_lon, m.from_lat] as [number, number], to: [m.to_lon, m.to_lat] as [number, number],
     label: `Przesunięcie: ${m.unit_name} → ${m.to_name || ""}` })), { tip }), [live.cov]);
+  const startMeasure = (t: "LineString" | "Polygon") => startDrawRef.current?.(t, (g: any) => setTimeout(() => pick({ type: "measure", id: String(Date.now()), props: g }), 0),   // po zwolnieniu trybu rysowania
+    t === "LineString" ? "Zmierz: klikaj kolejne punkty linii" : "Pole: klikaj wierzchołki obszaru");
+  const ovL = useMemo(() => buildOverlay(overlay), [overlay]);
   const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
-    ...tacL, ...callsL, ...liveL, ...drawL],
-    [underL, rainL, obsL, hzL, covL, bigL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL]);
+    ...tacL, ...callsL, ...liveL, ...drawL, ...ovL],
+    [underL, rainL, obsL, hzL, covL, bigL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL, ovL]);
 
   const closeSel = () => { if (sel) { setSel(null); setSpread(null); setBurned(null); } else setRightOpen(false); };
   const st = status?.status;
@@ -440,10 +452,14 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           onlyHot={onlyHot} setOnlyHot={setOnlyHot} onClose={() => setLeftOpen(false)} rainH={rainH} setRainH={setRainH} />}
         <SituationMap layers={layers} area={area} focus={focus} isok={on.has("isok")} effisDay={on.has("effis") ? time.fireDay : null}
           gfmRange={on.has("observed") && observed?.day ? `${observed.from}/${observed.day}` : null}
-          apiRef={mapApi} onZoom={setZoom} tipRef={tipRef}>
+          apiRef={mapApi} onZoom={setZoom} tipRef={tipRef}
+          cadastre={Object.keys(CADASTRE).filter((id) => on.has(id))} onContext={(lon, lat) => pick({ type: "place", id: `${lon.toFixed(6)},${lat.toFixed(6)}`, lon, lat })}>
+          <BaseBar onMeasure={startMeasure} />
           {!leftOpen && <button className="map-btn map-btn-left" onClick={() => setLeftOpen(true)}>☰ Warstwy</button>}
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}
           <div className="map-notes">
+          {bm.t3d && <div className="map-note small" title="Rzeźba terenu z NMT 1 m GUGiK (Mapterhorn). Warstwy aplikacji (siatka zagrożeń, obrysy, punkty) leżą na poziomie morza — w górach mogą się przesuwać względem podkładu; do dokładnej lokalizacji wyłącz 3D.">
+            3D: rzeźba terenu · nakładki rysowane płasko</div>}
           {pickingPoint && <div className="map-note map-banner small pick-banner"><b>{pickingPoint}</b></div>}
           {draw && <div className="map-note map-banner small pick-banner draw-banner">
             <b>{draw.label}</b>{draw.type !== "Point" && <span> · punkty: {draw.pts.length}</span>}
@@ -479,7 +495,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           recs={recs} reloadRecs={reloadRecs} hazard={hazard} whole={whole} setWhole={setWhole}
           warn={hz.warn} summary={hz.summary} units={forces.units} reloadUnits={forces.reloadUnits} openRegistry={() => setRegistry(true)}
           brief={brief} wantBrief={() => setBriefWanted(true)} ncMeta={ncMeta} hot={hot} infraKinds={infraMeta?.kinds || []} addInfra={addInfra}
-          alerts={alerts} danger={danger} onScenario={setSpread} onBurned={setBurned} onPrint={() => setPrinting(true)} />}
+          alerts={alerts} danger={danger} onScenario={setSpread} onBurned={setBurned} onPrint={() => setPrinting(true)}
+          getMap={() => mapApi.current?.map() ?? null} setOverlay={setOverlay} onMeasure={startMeasure} />}
       </div>
       {printing && <PrintBriefing brief={brief} recs={shownRecs.slice(0, 15)} summary={hz.summary}
         label={[scope ? area.name : null, m.kind === "exercise" ? `ĆWICZENIE · ${m.name}` : m.kind === "replay" ? `ODTWORZENIE · ${m.name.split(" — ").pop()}${rday ? ` · wydanie ${rday}` : ""}` : null].filter(Boolean).join(" · ") || null}

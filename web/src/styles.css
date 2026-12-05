@@ -1328,3 +1328,31 @@ select, input:not([type=checkbox]):not([type=range]):not([type=radio]), textarea
 .map-legend .legend-mode { background: var(--lv2-soft); padding: 3px 6px; border-radius: 5px; margin: 0 0 4px; }
 .map-legend .lg-mask { display: block; margin-top: 6px; }
 @media (max-width: 760px) { .map-legend { width: calc(100% - 20px); max-height: 38%; } }
+
+/* ---- Podkład i teren (etap T): pasek podkładu, karta „Co tu jest?”, pomiar z profilem ---- */
+.base-bar { position: absolute; top: 10px; left: 10px; z-index: 6; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; pointer-events: none; }
+.map-wrap:has(.map-btn-left) .base-bar { left: 104px; }
+.base-bar > * { pointer-events: auto; }
+.base-bar .base-toggle { display: none; }
+.base-bar .base-body { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.base-bar .seg { margin-top: 0; background: var(--overlay); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.base-bar .seg button { padding: 4px 8px; }
+.base-bar .base-tip { background: var(--overlay); padding: 2px 6px; border-radius: 4px; }
+.map-wrap:has(.base-bar) .map-notes { top: 48px; }
+@media (max-width: 900px) {
+  .base-bar .base-toggle { display: inline-flex; background: var(--overlay); box-shadow: var(--shadow); }
+  .base-bar .base-body { display: none; flex-direction: column; align-items: flex-start; }
+  .base-bar.open .base-body { display: flex; }
+  .base-bar .base-tip { display: none; }
+}
+.card.place .kv th, .card.measure .kv th { text-align: left; vertical-align: top; padding-right: 10px; white-space: nowrap; color: var(--text-secondary); font-weight: 500; }
+.card.place .kv td { padding-bottom: 6px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+svg.profile { width: 100%; height: auto; background: var(--surface-2); border-radius: 6px; margin: 6px 0; cursor: crosshair; }
+svg.profile .ax { stroke: var(--line); }
+svg.profile .area { fill: rgba(122, 84, 38, 0.18); }
+svg.profile .ln { fill: none; stroke: #7a5426; stroke-width: 1.6; }
+[data-theme="dark"] svg.profile .ln { stroke: #d8c6a0; }
+svg.profile .lb { font-size: 9px; fill: var(--text-secondary); }
+svg.profile .hv { stroke: var(--text-secondary); stroke-dasharray: 2 2; }
+svg.profile .dot { fill: #ffc400; stroke: #222; }
