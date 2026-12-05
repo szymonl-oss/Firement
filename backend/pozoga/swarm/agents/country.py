@@ -64,6 +64,7 @@ def observe(tick: dict) -> int:
     for t in ts:
         p = proposals.create("zadanie_kw", t, "Rekomendacje Delty ≥ wysoki dla województwa — zadanie dla SK KW "
                              "(reguła jawna w opisie agenta).", area_id=t["area_id"], source="rój",
+                             evidence={"hazards": f"{t.get('hazard')} {t.get('date') or ''}".strip(), "issued": d.get("issued")},
                              dedup=f"zkw:{t['area_id']}:{t['hazard']}:{t.get('date')}", ttl_min=6 * 60)
         made += bool(p)
     day = now.strftime("%Y%m%d")
@@ -71,7 +72,8 @@ def observe(tick: dict) -> int:
     rep = (f"Raport krajowy (AI): zagrożenia ≥ wysoki — " + (", ".join(f"{h['name']} {h['level_name']}" for h in hz) or "brak")
            + f"; zadania dla KW: {len(ts)}" + (f" ({', '.join(sorted({t['area_id'] for t in ts}))})" if ts else "") + ".")
     p = proposals.create("meldunek_zbiorczy", {"area_id": "pl", "text": rep}, "Dobowy raport krajowy z Delty.",
-                         area_id="pl", source="rój", dedup=f"rkr:{day}", ttl_min=24 * 60)
+                         area_id="pl", source="rój", evidence={"hazards": [h["name"] for h in hz] or "brak ≥ wysoki",
+                                                               "issued": d.get("issued")}, dedup=f"rkr:{day}", ttl_min=24 * 60)
     return made + bool(p)
 
 

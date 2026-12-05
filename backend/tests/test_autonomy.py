@@ -12,6 +12,8 @@ from pozoga.swarm import blackboard
 
 from test_live import KOSCIERZYNA, _client, _new, _unit_status, ldb  # noqa: F401 — fixture
 
+EV_T = {"sources": [{"zrodlo": "test", "metoda": "propozycja testowa"}]}   # jawna podstawa (kontrakt „Na podstawie”)
+
 
 # ------------------------------------------------------------------ czyste reguły
 def test_risk_classes_and_levels():
@@ -143,14 +145,14 @@ def test_irreversible_never_auto_and_safeguards(adb, monkeypatch):
     a = _client("dyz")
     iid = _new(a, mode="exercise")["id"]
     with A.acting("taktyka"):
-        k = proposals.create("komunikat", {"text": "Komunikat do mieszkańców"}, "t", incident_id=iid, source="rój")
-        e = proposals.create("status_zdarzenia", {"status": "zakończone"}, "t", incident_id=iid, source="rój")
+        k = proposals.create("komunikat", {"text": "Komunikat do mieszkańców"}, "t", incident_id=iid, source="rój", evidence=EV_T)
+        e = proposals.create("status_zdarzenia", {"status": "zakończone"}, "t", incident_id=iid, source="rój", evidence=EV_T)
     assert k["status"] == "oczekuje" and not k["auto"]
     assert e is None or (e["status"] == "oczekuje" and not e["auto"])
     # limit sił AI na zdarzenie
     monkeypatch.setattr(autonomy, "MAX_AUTO_UNITS", 0)
     with A.acting("dysponent"):
-        d = proposals.create("dysponowanie", {"unit_id": "osp-3"}, "t", incident_id=iid, source="rój")
+        d = proposals.create("dysponowanie", {"unit_id": "osp-3"}, "t", incident_id=iid, source="rój", evidence=EV_T)
     assert d["status"] == "oczekuje" and "limit" in d["reason"]
     # niepewna lokalizacja / kategoria: bezpiecznik zwraca powód
     inc = live.get(iid)

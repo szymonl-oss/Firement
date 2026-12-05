@@ -15,6 +15,8 @@ from pozoga.swarm.agents import critic, forecast, optimizer, water
 
 from test_live import KOSCIERZYNA, _client, _new, ldb  # noqa: F401 — fixture
 
+EV_T = {"sources": [{"zrodlo": "test", "metoda": "propozycja testowa"}]}   # jawna podstawa (kontrakt „Na podstawie”)
+
 
 # ------------------------------------------------------------------ czyste obliczenia
 def test_registry_order_and_risk():
@@ -144,11 +146,11 @@ def test_autopilot_low_risk_and_undo(sdb):
     a = _client("dyz")
     iid = _new(a)["id"]
     # poza taktem roju (ręcznie, z czatu, z nagrania) wpis czeka na decyzję
-    p = proposals.create("wpis", {"text": "ręcznie"}, "t", incident_id=iid, source="test")
+    p = proposals.create("wpis", {"text": "ręcznie"}, "t", incident_id=iid, source="test", evidence=EV_T)
     assert p["status"] == "oczekuje" and not p.get("auto")
     with A.acting("sytuacja"):
-        q = proposals.create("wpis", {"text": "Wiatr skręca na N"}, "t", incident_id=iid, source="rój")
-        z = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=iid, source="rój")
+        q = proposals.create("wpis", {"text": "Wiatr skręca na N"}, "t", incident_id=iid, source="rój", evidence=EV_T)
+        z = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=iid, source="rój", evidence=EV_T)
     assert q["status"] == "przyjęta" and q["auto"] and q["agent"] == "sytuacja" and q["risk"] == "low"
     assert z["status"] == "oczekuje" and not z.get("auto")     # siły nigdy automatycznie
     lg = [x for x in live.log(iid) if (x.get("data") or {}).get("proposal") == q["id"]]
@@ -156,7 +158,7 @@ def test_autopilot_low_risk_and_undo(sdb):
     # poziom „tylko propozycje” — wpis agenta czeka
     blackboard.set_level("sytuacja", "propose", f"incident:{iid}")
     with A.acting("sytuacja"):
-        w = proposals.create("wpis", {"text": "Druga uwaga"}, "t", incident_id=iid, source="rój")
+        w = proposals.create("wpis", {"text": "Druga uwaga"}, "t", incident_id=iid, source="rój", evidence=EV_T)
     assert w["status"] == "oczekuje"
     # „Cofnij” przez API: wpis zostaje, ale przekreślony
     r = a.post(f"/api/swarm/proposals/{q['id']}/undo")
@@ -171,11 +173,11 @@ def test_autopilot_low_risk_and_undo(sdb):
 def test_push_out_and_supersede(sdb):
     a = _client("dyz")
     iid = _new(a)["id"]
-    low = [proposals.create("komunikat", {"text": f"k{k}"}, "t", incident_id=iid, source="test")
+    low = [proposals.create("komunikat", {"text": f"k{k}"}, "t", incident_id=iid, source="test", evidence=EV_T)
            for k in range(proposals.MAX_PER_INCIDENT)]
     assert all(low)
-    assert proposals.create("przypomnienie", {"text": "mniej ważne"}, "t", incident_id=iid, source="test") is None
-    hi = proposals.create("dysponowanie", {"unit_id": "osp-3"}, "t", incident_id=iid, source="test")
+    assert proposals.create("przypomnienie", {"text": "mniej ważne"}, "t", incident_id=iid, source="test", evidence=EV_T) is None
+    hi = proposals.create("dysponowanie", {"unit_id": "osp-3"}, "t", incident_id=iid, source="test", evidence=EV_T)
     assert hi and hi["agent"] == "dysponent"
     gone = proposals.get(low[0]["id"])
     assert gone["status"] == "wygasła" and "ustąpiła ważniejszej" in gone["decision_note"]
@@ -187,8 +189,8 @@ def test_push_out_and_supersede(sdb):
 def test_critic_conflict_annotation(sdb):
     a = _client("dyz")
     i1, i2 = _new(a)["id"], _new(a, lat=KOSCIERZYNA[0] + 0.01)["id"]
-    p1 = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=i1, source="test")
-    p2 = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=i2, source="test")
+    p1 = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=i1, source="test", evidence=EV_T)
+    p2 = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=i2, source="test", evidence=EV_T)
     pend = db.query_rows("SELECT * FROM ai_proposal WHERE status = 'oczekuje'")
     assert critic._rule_conflicts(pend) == 2
     assert critic._rule_conflicts(pend) == 0                 # bez powtórzeń
@@ -241,7 +243,7 @@ def test_optimizer_plan_end_to_end(sdb):
     a = _client("dyz")
     i1, i2 = _new(a)["id"], _new(a, lat=KOSCIERZYNA[0] + 0.01, kind="pozar_lasu")["id"]
     db.execute("UPDATE op_incident SET created_at = now() - interval '5 minutes'")
-    single = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=i1, source="test")
+    single = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "t", incident_id=i1, source="test", evidence=EV_T)
     r = coordinator.tick([i1, i2], only={"optymalizator"})
     assert r["agents"]["optymalizator"] == 1
     pl = db.query_rows("SELECT * FROM ai_proposal WHERE kind = 'dysponowanie_plan'")

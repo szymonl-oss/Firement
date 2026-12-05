@@ -129,6 +129,13 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
     p = _validate(kind, dict(params or {}), inc)
     if (inc is not None or kind in EXT) and check(kind, p, inc):
         return None
+    # kontrakt „Na podstawie” (etap K): bez rekordu danych propozycja nie powstaje
+    from . import evidence as EV
+    EV.ensure()
+    basis = EV.build(kind, p, reason, evidence, source, inc)
+    if not basis.ok:
+        EV.reject(kind, p, reason, "brak podstawy w danych (evidence)", incident_id, source, who)
+        return _skip(who, kind, "brak podstawy w danych")
     if dedup:
         if db.query_rows("""SELECT 1 FROM ai_proposal WHERE dedup = %s AND (status IN ('oczekuje', 'przyjęta')
                             OR decided_at > now() - interval '60 minutes')""", (dedup,)):
@@ -144,6 +151,11 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
     auto = bool(A.CURRENT.get() and who != "asystent" and lvl and A.may_auto(kind, p, lvl)
                 and (inc is not None or kind in EXT or A.risk(kind, p) == "low"))
     held = None
+    if basis.stale:     # nieaktualne dane → nigdy automatycznie; człowiek decyduje, widząc etykietę
+        if auto:
+            reason = ((reason or "") + f" [AI nie wykonało samo: dane nieaktualne — {'; '.join(basis.stale)}.]").strip()
+        auto = False
+        basis.labels.append("dane nieaktualne")
     if auto and A.risk(kind, p) == "ops":
         from . import autonomy
         from .team_ai import ai_user
@@ -160,12 +172,14 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
             _expire(open_[0]["id"], f"ustąpiła ważniejszej: {title[:120]}")
     aid = inc["area_id"] if inc else area_id
     r = db.query_rows("""INSERT INTO ai_proposal (incident_id, area_id, kind, title, params, reason, evidence, source, dedup,
-                                                  provider, expires_at, agent, priority)
-                         VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, %s, %s, %s, now() + %s * interval '1 minute', %s, %s)
+                                                  provider, expires_at, agent, priority, basis, labels)
+                         VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, %s, %s, %s, now() + %s * interval '1 minute', %s, %s,
+                                 %s::jsonb, %s::jsonb)
                          ON CONFLICT (dedup) WHERE status = 'oczekuje' DO NOTHING RETURNING *""",
                       (incident_id, aid, kind, title, sig, (reason or "")[:1500] or None,
                        json.dumps(evidence, ensure_ascii=False, default=str) if evidence else None, source, dedup,
-                       provider, ttl_min, who, prio))
+                       provider, ttl_min, who, prio, json.dumps(basis.records, ensure_ascii=False, default=str),
+                       json.dumps(list(dict.fromkeys(basis.labels)), ensure_ascii=False)))
     if not r:
         return None
     out = _out(r[0])

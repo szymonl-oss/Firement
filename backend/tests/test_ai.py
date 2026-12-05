@@ -13,6 +13,8 @@ from pozoga.ai import observer, proposals, providers, reports, store, team_ai, t
 
 from test_live import KOSCIERZYNA, PW, _client, _new, _unit_status, ldb  # noqa: F401 — fixture
 
+EV_T = {"sources": [{"zrodlo": "test", "metoda": "propozycja testowa"}]}   # jawna podstawa (kontrakt „Na podstawie”)
+
 
 @pytest.fixture()
 def adb(ldb, monkeypatch):
@@ -61,10 +63,16 @@ def test_offline_chat_and_scope(adb):
 def test_proposal_accept_reject_expire(adb):
     a, b, bot = _client("dyz"), _client("dyz2"), _client("bot")
     iid = _new(a)["id"]
-    # agent z rolą asystent może tylko proponować
+    # agent z rolą asystent może tylko proponować — i tylko z podstawą w danych
     r = bot.post("/api/ai/proposals", json={"rodzaj": "dysponowanie", "zdarzenie_id": iid, "jednostka_id": "psp-1",
                                             "uzasadnienie": "najkrótszy dojazd"})
+    assert r.status_code == 409 and "podstaw" in r.text
+    assert db.query_rows("SELECT count(*) n FROM ai_rejected")[0]["n"] >= 1
+    BASIS = [{"zrodlo": "rejestr sił", "rekord": "psp-1", "metoda": "najkrótszy dojazd"}]
+    r = bot.post("/api/ai/proposals", json={"rodzaj": "dysponowanie", "zdarzenie_id": iid, "jednostka_id": "psp-1",
+                                            "uzasadnienie": "najkrótszy dojazd", "podstawa": BASIS})
     assert r.status_code == 200, r.text
+    assert any(x.get("zrodlo") == "rejestr sił" for x in r.json()["basis"])
     p1 = r.json()
     assert p1["status"] == "oczekuje" and "JRG Kościerzyna" in p1["title"] and p1["params"]["minutes"] == 6.5
     assert bot.post(f"/api/ai/proposals/{p1['id']}/decide", json={"accept": True}).status_code == 403
@@ -72,9 +80,9 @@ def test_proposal_accept_reject_expire(adb):
     assert _unit_status("psp-1") == "gotowa"
     # duplikat nie powstaje
     assert bot.post("/api/ai/proposals", json={"rodzaj": "dysponowanie", "zdarzenie_id": iid, "jednostka_id": "psp-1",
-                                               "uzasadnienie": "jeszcze raz"}).status_code == 409
+                                               "uzasadnienie": "jeszcze raz", "podstawa": BASIS}).status_code == 409
     # odrzucenie nic nie zmienia
-    p2 = proposals.create("dysponowanie", {"unit_id": "osp-3"}, "test", incident_id=iid, source="test")
+    p2 = proposals.create("dysponowanie", {"unit_id": "osp-3"}, "test", incident_id=iid, source="test", evidence=EV_T)
     r = b.post(f"/api/ai/proposals/{p2['id']}/decide", json={"accept": False, "note": "za daleko"})
     assert r.json()["status"] == "odrzucona" and not live.dispatches(iid)
     # przyjęcie wykonuje działanie istniejącą ścieżką i trafia do dziennika zmian
@@ -86,13 +94,13 @@ def test_proposal_accept_reject_expire(adb):
     assert b.post(f"/api/ai/proposals/{p1['id']}/decide", json={"accept": True}).status_code == 409
     assert auth.verify_chain()["ok"]
     # wygasanie: jednostka zajęta w międzyczasie
-    p3 = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "test", incident_id=iid, source="test")
+    p3 = proposals.create("dysponowanie", {"unit_id": "osp-2"}, "test", incident_id=iid, source="test", evidence=EV_T)
     live.dispatch(iid, "osp-2", _user("dyz"))
     r = b.post(f"/api/ai/proposals/{p3['id']}/decide", json={"accept": True})
     assert r.status_code == 409 and "nieaktualna" in r.json()["detail"]
     assert proposals.get(p3["id"])["status"] == "wygasła"
     # „Zmień”: przyjęcie z inną jednostką
-    p4 = proposals.create("wpis", {"text": "Uwaga: wiatr"}, "test", incident_id=iid, source="test")
+    p4 = proposals.create("wpis", {"text": "Uwaga: wiatr"}, "test", incident_id=iid, source="test", evidence=EV_T)
     r = b.post(f"/api/ai/proposals/{p4['id']}/decide", json={"accept": True, "text": "Uwaga: silny wiatr z zachodu"})
     assert r.status_code == 200 and live.log(iid)[-1]["text"] == "Uwaga: silny wiatr z zachodu"
     kinds = [e["kind"] for e in team.events(None, lambda x: [], 0, 200)]

@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 ROTATE_MIN = float(os.environ.get("POZOGA_ROTATE_MIN", "240"))
 COVER_MIN = float(os.environ.get("POZOGA_COVER_MIN", "15"))
 COVER_LOST = float(os.environ.get("POZOGA_COVER_LOST", "2000"))
-SPEED_KMH = 50.0
+SPEED_KMH = float(os.environ.get("POZOGA_MOVE_SPEED_KMH", "50"))   # założenie: średnia prędkość przejazdu bez trasy z grafu
 
 DDL = """
 CREATE TABLE IF NOT EXISTS op_move (id bigserial PRIMARY KEY, unit_id text NOT NULL, to_station_id bigint, to_name text,
@@ -378,7 +378,9 @@ def propose_rotation(mode: str) -> list[dict]:
             name = db.query_rows("SELECT name FROM ops_unit WHERE id = %s", (new,))
             p = proposals.create("etap", {"unit_id": old, "stage": "powrót"},
                                  f"Zmiana na miejscu ({name[0]['name'] if name else new}) — zluzowany zastęp może wracać.",
-                                 incident_id=r["incident_id"], source="obserwator", dedup=f"rotback:{r['incident_id']}:{old}", ttl_min=60)
+                                 incident_id=r["incident_id"], source="obserwator",
+                                 evidence={"relief": f"{new} na miejscu, {old} na miejscu (dziennik akcji #{r['incident_id']})"},
+                                 dedup=f"rotback:{r['incident_id']}:{old}", ttl_min=60)
             if p:
                 out.append(p)
     return out

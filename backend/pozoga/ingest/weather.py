@@ -277,7 +277,13 @@ def fetch_imgw_now() -> pd.DataFrame:
     except httpx.HTTPError as e:
         log.warning("IMGW API: %s", e)
         return pd.DataFrame()
-    df = pd.DataFrame(r.json())
+    items = r.json()
+    try:   # wspólny magazyn obserwacji (prognoza punktowa i weryfikacja)
+        from ..weather import obs as OBS
+        OBS.store("imgw_synop", *OBS.from_synop(items))
+    except Exception as e:  # noqa: BLE001
+        log.warning("IMGW synop → obs_value: %s", e)
+    df = pd.DataFrame(items)
     df = df.rename(columns={"id_stacji": "wmo", "temperatura": "temp", "predkosc_wiatru": "wind",
                             "kierunek_wiatru": "wdir", "wilgotnosc_wzgledna": "rh", "suma_opadu": "precip",
                             "cisnienie": "pressure"})

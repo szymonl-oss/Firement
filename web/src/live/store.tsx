@@ -200,7 +200,10 @@ export type Proposal = { id: number; at: string; incident_id: number | null; are
   critique?: Critique[] | null; superseded_by?: number | null;
   /** autonomia „z oknem Cofnij”: czynność wykonana przez AI czeka na potwierdzenie człowieka do `confirm_by` */
   confirm_by?: string | null; confirmed_at?: string | null; confirmed_by_name?: string | null; awaiting_confirm?: boolean;
-  effects_text?: string | null; effects?: { features?: number[]; dispatch?: { incident_id: number; unit_id: string }[] } | null };
+  effects_text?: string | null; effects?: { features?: number[]; dispatch?: { incident_id: number; unit_id: string }[] } | null;
+  /** „Na podstawie”: rekordy danych, z których wynika propozycja (bez nich backend ją odrzuca) + etykiety */
+  basis?: BasisRec[] | null; labels?: string[] | null };
+export type BasisRec = { zrodlo: string; rekord?: string; czas?: string; wartosc?: string; metoda?: string; typ?: string; source_id?: string };
 export type Critique = { agent: string; level: "konflikt" | "ryzyko" | "uwaga" | string; text: string; ref?: number | null };
 /** Rój agentów: karty agentów z poziomem autonomii i „co widzi”, strumień czynności, fakty. */
 export type SwarmLevel = "auto" | "auto_low" | "propose" | "off";

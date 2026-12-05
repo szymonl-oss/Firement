@@ -2,8 +2,9 @@
 
 Źródła (od najważniejszego):
 1. prognoza ćwiczeniowa (fakt `prognoza_cwiczeniowa`, ustawiany w ćwiczeniu — oznaczony jako dane ćwiczeniowe);
-2. godzinowa prognoza punktowa Open-Meteo (wiatr 10 m, kierunek, porywy) dla zdarzeń rzeczywistych — pobierana co
-   najwyżej raz na 30 min na zdarzenie (POZOGA_SWARM_FETCH=0 wyłącza);
+2. pogoda w punkcie zdarzenia (`weather.point`): „teraz” z najbliższej stacji pomiarowej (IMGW/DWD, z odległością
+   i wiekiem pomiaru), dalej ICON-D2/ICON-EU z DWD skorygowany o zmierzony błąd — z etykietami braków
+   (POZOGA_SWARM_FETCH=0 wyłącza); gdy brak prognozy DWD na serwerze — zapasowo Open-Meteo (oznaczone);
 3. nowcasting siatkowy (`nowcast_cell`, porywy / burze w komórce zdarzenia).
 
 Fakty na tablicy: `wiatr_za_60` (teraz → za 60 min, zmiana kierunku), `burza_eta`, `ogien_za_60` (wielobok zasięgu
@@ -68,6 +69,23 @@ def _point_forecast(inc: dict, now: datetime) -> list[dict] | None:
     return out
 
 
+def _point_weather(inc: dict, now: datetime) -> dict | None:
+    """Pogoda w punkcie zdarzenia (obserwacja + ICON z korektą), cache 15 min na tablicy (`pogoda_punkt`)."""
+    if os.environ.get("POZOGA_SWARM_FETCH", "1") == "0" or inc.get("mode") != "real":
+        return None
+    cached = B.get("pogoda_punkt", incident_id=inc["id"])
+    if cached:
+        return cached
+    try:
+        from ...weather import point as WP
+        p = WP.point(inc["lat"], inc["lon"], now, hours=6)
+    except Exception as e:  # noqa: BLE001
+        log.info("prognosta: pogoda w punkcie niedostępna: %s", e)
+        return None
+    B.put("prognosta", "pogoda_punkt", p, incident_id=inc["id"], ttl_min=15, now=now)
+    return p
+
+
 def _at(series: list[dict], minute: float) -> dict | None:
     """Wartość z szeregu na minutę `minute` (interpolacja liniowa; kierunek po najkrótszym łuku)."""
     s = sorted(series, key=lambda x: x["min"])
@@ -98,8 +116,24 @@ def outlook(ctx) -> dict | None:
             + [{"min": w["min"] - el, "kmh": w["kmh"], "from": w["from"]} for w in ex["wind"]]
         source = "prognoza ćwiczeniowa" + (f" ({ex['note']})" if ex.get("note") else "")
     else:
-        series = _point_forecast(inc, now)
-        source = "prognoza godzinowa Open-Meteo (punkt zdarzenia)"
+        pw = _point_weather(inc, now)
+        series, source, evidence, labels, usable = None, None, [], [], True
+        if pw and pw["forecast"]["rows"]:
+            series = [{"min": round(r["in_h"] * 60), "kmh": r["value"]["wind"], "from": r["value"]["wdir"], "gust": r["value"].get("gust")}
+                      for r in pw["forecast"]["rows"] if r["value"].get("wind") is not None and r["value"].get("wdir") is not None
+                      and r["in_h"] <= 4]
+            nw, nd = pw["now"].get("wind", {}), pw["now"].get("wdir", {})
+            if nw.get("near") and nd.get("near"):   # „teraz” = pomiar, nie prognoza
+                series = [{"min": 0, "kmh": nw["value"], "from": nd["value"]}] + [x for x in series if x["min"] > 0]
+                source = (f"pomiar {nw['station']} ({nw['source']}, {nw['dist_km']} km, {nw['age_min']} min temu) + "
+                          f"{pw['forecast']['label']}")
+            else:
+                source = f"{pw['forecast']['label']} (brak bliskiej obserwacji wiatru)"
+            evidence, labels, usable = pw["evidence"], pw["labels"], pw["usable_for_auto"]
+        if not series:
+            series = _point_forecast(inc, now)
+            source = "prognoza godzinowa Open-Meteo (zapas — brak prognozy DWD; licencja niekomercyjna)"
+            labels = ["źródło zapasowe"]
         if not series:
             return None
         # „teraz” wg meldunku z miejsca, jeśli KDR podał wiatr
@@ -115,9 +149,16 @@ def outlook(ctx) -> dict | None:
             eta = m
             break
     shift = angle_diff(w0["from"], w60["from"])
-    return {"now": {"kmh": round(w0["kmh"]), "from": round(w0["from"])},
-            "t60": {"kmh": round(w60["kmh"]), "from": round(w60["from"]), "gust": round(w60.get("gust") or 0) or None},
-            "shift_deg": round(shift), "eta_min": eta, "significant": eta is not None, "source": source}
+    out = {"now": {"kmh": round(w0["kmh"]), "from": round(w0["from"])},
+           "t60": {"kmh": round(w60["kmh"]), "from": round(w60["from"]), "gust": round(w60.get("gust") or 0) or None},
+           "shift_deg": round(shift), "eta_min": eta, "significant": eta is not None, "source": source}
+    if not (ex and ex.get("wind")):
+        out.update({"sources": evidence, "labels": labels, "usable_for_auto": usable})
+    else:
+        out.update({"sources": [{"source": "prognoza ćwiczeniowa", "id": f"zdarzenie #{inc['id']}", "time": ex.get("at"),
+                                 "value": f"{len(ex['wind'])} kroków", "method": "dane ćwiczeniowe (nie prognoza rzeczywista)"}],
+                    "labels": ["ćwiczenie"], "usable_for_auto": True})
+    return out
 
 
 def _wind_text(o: dict) -> str:

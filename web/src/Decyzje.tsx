@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { useApp } from "./context";
 import { useAttention, type Item } from "./attention";
-import { useLive } from "./live/store";
+import { useLive, type Proposal } from "./live/store";
+import { BasisView } from "./live/ai";
 
 /** Panel „Do decyzji” (pierwsza zakładka panelu mapy): gotowe wnioski zamiast surowych list.
  *  - „Sytuacja” w trzech zdaniach: co się dzieje, co przyjdzie w 72 h, co zrobić teraz;
@@ -18,7 +19,7 @@ function loadSnooze(): Record<string, number> {
     return Object.fromEntries(Object.entries(m).filter(([, t]) => (t as number) > now)) as Record<string, number>; } catch { return {}; }
 }
 
-type Pack = { id: string; title: string; why: string; ids: number[]; incident: number | null; t: number };
+type Pack = { id: string; title: string; why: string; ids: number[]; incident: number | null; t: number; props: Proposal[] };
 type Row = { item?: Item & { t: number }; pack?: Pack };
 
 /** Gotowe zalecenie przy pozycji — co zrobić, a nie tylko co się dzieje. Ogólne kroki postępowania (nie normy). */
@@ -68,10 +69,10 @@ export function DecisionPanel({ statusText, onOpenItem, onAllTabs, allLabel }: {
     for (const [k, ps] of by) {
       const inc = ps[0].incident_id ? live.incidents.find((i) => i.id === ps[0].incident_id) : null;
       out.push(ps.length > 1
-        ? { id: `pack:${k}`, ids: ps.map((p) => p.id), incident: ps[0].incident_id ?? null, t: 1,
+        ? { id: `pack:${k}`, ids: ps.map((p) => p.id), incident: ps[0].incident_id ?? null, t: 1, props: ps,
             title: `AI: ${ps.length} ${plural(ps.length, "propozycja", "propozycje", "propozycji")}${inc ? ` dla #${inc.id} ${inc.title}` : ""}`,
             why: ps.slice(0, 4).map((p) => p.title).join(" · ") + (ps.length > 4 ? ` · i ${ps.length - 4} więcej` : "") }
-        : { id: `prop:${ps[0].id}`, ids: [ps[0].id], incident: ps[0].incident_id ?? null, t: 1,
+        : { id: `prop:${ps[0].id}`, ids: [ps[0].id], incident: ps[0].incident_id ?? null, t: 1, props: ps,
             title: `AI proponuje: ${ps[0].title}`, why: ps[0].reason || ps[0].kind_label || "propozycja asystenta AI" });
     }
     return out;
@@ -130,6 +131,12 @@ export function DecisionPanel({ statusText, onOpenItem, onAllTabs, allLabel }: {
             <li key={r.pack.id} className="dec-item t1">
               <div className="dec-title"><span className="ai-tag">AI</span> {r.pack.title}</div>
               <div className="small muted dec-why">{r.pack.why}</div>
+              {r.pack.props.length === 1
+                ? <BasisView basis={r.pack.props[0].basis} labels={r.pack.props[0].labels} />
+                : <details className="prop-basis small dec-basis" data-basis={r.pack.props.reduce((n, p) => n + (p.basis?.length || 0), 0)}>
+                    <summary>Na podstawie — każda propozycja osobno</summary>
+                    <ul>{r.pack.props.map((p) => <li key={p.id}><b>{p.title}</b><BasisView basis={p.basis} labels={p.labels} /></li>)}</ul>
+                  </details>}
               <div className="dec-act">
                 <button className="btn primary small" disabled={!live.canWrite || busy === r.pack.id} onClick={() => decide(r.pack!, true)}>
                   {r.pack.ids.length > 1 ? "Przyjmij wszystkie" : "Przyjmij"}</button>

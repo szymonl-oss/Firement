@@ -1480,3 +1480,20 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 .dec-msg { background: var(--surface-2); padding: 4px 8px; border-radius: 6px; }
 .dec-foot { margin-top: 10px; }
 .dec-adv { margin-top: 3px; line-height: 1.35; }
+
+/* „Na podstawie” — źródła propozycji AI (kontrakt: bez danych nie ma propozycji) */
+.prop-basis { margin: 4px 0 2px; }
+.prop-basis summary { cursor: pointer; color: var(--text-secondary); list-style-position: inside; }
+.prop-basis ul { margin: 4px 0 0; padding-left: 16px; }
+.prop-basis li { margin: 2px 0; line-height: 1.35; }
+.basis-lab { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border, #8884);
+  font-size: 0.85em; color: var(--text-secondary); }
+.basis-lab.warn { border-color: var(--warning); color: var(--warning); }
+.basis-missing { display: block; color: var(--warning); }
+.wx-box, .obj-box { margin: 8px 0; }
+.wx-box .wx-now { font-weight: 600; }
+.wx-box table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.wx-box td, .wx-box th { padding: 1px 6px; text-align: right; }
+.wx-box th:first-child, .wx-box td:first-child { text-align: left; }
+.obj-box li { margin: 2px 0; }
+.obj-cat { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }

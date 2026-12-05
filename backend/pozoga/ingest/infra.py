@@ -79,13 +79,43 @@ KINDS: dict[str, tuple[str, str, str, int]] = {
     "maszt_telekom": ("Maszt / wieża telekomunikacyjna", "łączność", "point", 1),
     "wezel_telekom": ("Węzeł telekomunikacyjny / centrum danych", "łączność", "point", 2),
     "kopalnia": ("Kopalnia / odkrywka / szyb", "górnictwo", "point", 2),
+    # etap K — obiekty ważne dla PSP (OSM + BDOT10k; katalog z kategoriami: data/obiekty_psp.json)
+    "budynek_wysoki": ("Budynek ≥ 10 kondygnacji", "budynki wysokie", "point", 2),
+    "budynek_wysokosciowy": ("Budynek ≥ 19 kondygnacji", "budynki wysokie", "point", 3),
+    "obiekt_sakralny": ("Kościół / obiekt sakralny", "zgromadzenia ludzi", "point", 1),
+    "kino_teatr": ("Kino / teatr / sala widowiskowa", "zgromadzenia ludzi", "point", 2),
+    "klub_nocny": ("Klub nocny / dyskoteka", "zgromadzenia ludzi", "point", 2),
+    "hala_stadion": ("Hala sportowa / stadion", "zgromadzenia ludzi", "point", 2),
+    "centrum_handlowe": ("Centrum handlowe / dom towarowy", "zgromadzenia ludzi", "point", 2),
+    "hotel": ("Hotel / obiekt noclegowy", "zgromadzenia ludzi", "point", 2),
+    "uczelnia": ("Uczelnia", "zgromadzenia ludzi", "point", 1),
+    "muzeum": ("Muzeum", "zgromadzenia ludzi", "point", 1),
+    "dworzec_autobusowy": ("Dworzec autobusowy", "zgromadzenia ludzi", "point", 1),
+    "zaklad_karny": ("Zakład karny / areszt", "obiekty wrażliwe", "point", 3),
+    "placowka_opiekuncza": ("Dom dziecka / placówka opiekuńczo-wychowawcza", "obiekty wrażliwe", "point", 3),
+    "stacja_lpg": ("Stacja paliw z LPG", "materiały niebezpieczne", "point", 2),
+    "stacja_cng_lng": ("Stacja CNG / LNG / wodoru", "materiały niebezpieczne", "point", 2),
+    "biogazownia": ("Biogazownia", "materiały niebezpieczne", "point", 2),
+    "zbiornik_gazu": ("Zbiornik gazu / LPG", "materiały niebezpieczne", "point", 2),
+    "zbiornik_paliw": ("Zbiornik paliw / oleju", "materiały niebezpieczne", "point", 2),
+    "skladowisko_odpadow": ("Składowisko odpadów", "materiały niebezpieczne", "point", 2),
+    "zlomowisko": ("Złomowisko", "materiały niebezpieczne", "point", 1),
+    "silos": ("Silos / elewator", "pożar i wybuch", "point", 2),
+    "tartak": ("Tartak / zakład drzewny", "pożar i wybuch", "point", 2),
+    "farma_pv": ("Farma fotowoltaiczna", "pożar i wybuch", "point", 1),
+    "magazyn_energii": ("Magazyn energii (baterie)", "pożar i wybuch", "point", 2),
+    "stacja_ladowania": ("Stacja ładowania pojazdów", "pożar i wybuch", "point", 1),
+    "duzy_magazyn": ("Duży budynek magazynowy / produkcyjny", "pożar i wybuch", "point", 2),
+    "zabytek": ("Zabytek (oznaczony w OSM)", "dziedzictwo", "point", 1),
+    "drewniany_obiekt_sakralny": ("Drewniany kościół / kaplica", "dziedzictwo", "point", 3),
     # spoza OSM: wykazy GIOŚ (ingest/seveso.py)
     "seveso_zdr": ("Zakład dużego ryzyka (ZDR, Seveso)", "zakłady Seveso", "point", 3),
     "seveso_zzr": ("Zakład zwiększonego ryzyka (ZZR, Seveso)", "zakłady Seveso", "point", 2),
 }
 SECTORS = ["energetyka", "paliwa i gaz", "woda", "drogi", "kolej", "lotniska i porty", "ratownictwo i zdrowie",
-           "obiekty wrażliwe", "łączność", "górnictwo", "zakłady Seveso"]
-MIN_AREA = {"zbiornik": 0.05, "jezioro": 1.0, "kopalnia": 0.05}      # km²
+           "obiekty wrażliwe", "łączność", "górnictwo", "zakłady Seveso", "budynki wysokie", "zgromadzenia ludzi",
+           "materiały niebezpieczne", "pożar i wybuch", "dziedzictwo"]
+MIN_AREA = {"zbiornik": 0.05, "jezioro": 1.0, "kopalnia": 0.05, "farma_pv": 0.01}      # km²
 # obrys obszaru zostaje (kolumna `shape`) dla obiektów od tej powierzchni; mniejsze — tylko punkt
 SHAPE_MIN_KM2 = 0.02
 SHAPE_SIMPLIFY = 0.0001             # ~10 m
@@ -94,7 +124,9 @@ ATTRS = ("operator", "voltage", "plant:source", "plant:output:electricity", "gen
          "beds", "emergency", "electrified", "usage", "substance", "iata", "icao", "height", "maxspeed", "lanes",
          "highway", "railway", "bridge", "tunnel", "layer", "water", "dam:height", "website", "healthcare:speciality",
          "substation", "frequency", "cables", "circuits", "railway:traffic_mode", "gauge", "service", "resource",
-         "aerodrome:type", "aeroway")
+         "aerodrome:type", "aeroway", "fuel:lpg", "fuel:cng", "fuel:lng", "fuel:h2", "content", "building:levels",
+         "building:material", "heritage", "heritage:operator", "ref:nid", "historic", "denomination", "capacity:persons",
+         "plant:method", "religion", "tourism", "leisure", "shop", "amenity", "craft", "landuse", "man_made")
 
 # filtr wyciągu: (klucz, wartość) — wartości OR
 FILTER_TAGS = [
@@ -111,6 +143,13 @@ FILTER_TAGS = [
     ("telecom", "exchange"), ("telecom", "data_center"), ("building", "data_center"),
     ("landuse", "quarry"), ("industrial", "mine"), ("man_made", "mineshaft"), ("man_made", "adit"),
     ("landuse", "industrial"),
+    # etap K — obiekty ważne dla PSP
+    *[("amenity", v) for v in ("place_of_worship", "theatre", "cinema", "nightclub", "prison", "bus_station", "university",
+                               "college", "charging_station", "events_venue", "conference_centre")],
+    *[("tourism", v) for v in ("hotel", "motel", "hostel", "museum")], *[("leisure", v) for v in ("stadium", "sports_hall")],
+    *[("shop", v) for v in ("mall", "department_store")], ("landuse", "landfill"), ("industrial", "scrap_yard"),
+    ("industrial", "sawmill"), ("craft", "sawmill"), *[("man_made", v) for v in ("silo", "storage_tank", "bioreactor")],
+    ("power", "storage"), *[("heritage", v) for v in ("1", "2", "3", "4", "5", "6", "7", "yes")],
 ]
 _NUM = re.compile(r"\d+(?:\.\d+)?")
 
@@ -211,6 +250,9 @@ def classify(t: dict, g: str) -> list[str]:
             out.append("maszt_telekom")
         if get("telecom") in ("exchange", "data_center") or get("building") == "data_center":
             out.append("wezel_telekom")
+    k_ = _psp_kinds(t, g)
+    if k_:
+        out += k_
     # górnictwo: odkrywki i kopalnie (obszary), szyby i sztolnie (punkty); bez nieczynnych
     if not (get("disused") == "yes" or get("abandoned") == "yes" or get("historic")):
         if g == "area" and (get("landuse") == "quarry" or get("industrial") == "mine"):
@@ -218,6 +260,75 @@ def classify(t: dict, g: str) -> list[str]:
         elif g == "node" and (mm in ("mineshaft", "adit") or get("industrial") == "mine"):
             out.append("kopalnia")
     return list(dict.fromkeys(out))
+
+
+GAS = {"gas", "lpg", "natural_gas", "propane", "butane", "biogas", "hydrogen", "lng", "cng", "methane"}
+FUEL = {"oil", "fuel", "diesel", "petrol", "gasoline", "kerosene", "heating_oil", "crude_oil"}
+
+
+def _psp_kinds(t: dict, g: str) -> list[str]:
+    """Rodzaje z katalogu obiektów ważnych dla PSP (etap K). Tylko tagi OSM — bez zgadywania z nazw."""
+    get = t.get
+    pt = g in ("node", "area")
+    if not pt or get("disused") == "yes" or get("abandoned") == "yes" or get("demolished"):
+        return []
+    out: list[str] = []
+    am, mm, p = get("amenity"), get("man_made"), get("power")
+    bld = g == "area" or bool(get("building"))
+    if am == "fuel":
+        if get("fuel:lpg") == "yes":
+            out.append("stacja_lpg")
+        if any(get(k) == "yes" for k in ("fuel:cng", "fuel:lng", "fuel:h2", "fuel:hydrogen")):
+            out.append("stacja_cng_lng")
+    if am == "place_of_worship" and (bld or get("name")):
+        out.append("obiekt_sakralny")
+        if (get("building:material") or get("material") or "") in ("wood", "timber"):
+            out.append("drewniany_obiekt_sakralny")
+    if am in ("theatre", "cinema", "events_venue", "conference_centre"):
+        out.append("kino_teatr")
+    if am == "nightclub":
+        out.append("klub_nocny")
+    if am == "prison":
+        out.append("zaklad_karny")
+    if am == "bus_station":
+        out.append("dworzec_autobusowy")
+    if am in ("university", "college"):
+        out.append("uczelnia")
+    if am == "charging_station":
+        out.append("stacja_ladowania")
+    tour = get("tourism")
+    if tour in ("hotel", "motel", "hostel"):
+        out.append("hotel")
+    if tour == "museum":
+        out.append("muzeum")
+    if get("leisure") in ("stadium", "sports_hall"):
+        out.append("hala_stadion")
+    if get("shop") in ("mall", "department_store"):
+        out.append("centrum_handlowe")
+    if g == "area" and get("landuse") == "landfill":
+        out.append("skladowisko_odpadow")
+    if get("industrial") == "scrap_yard":
+        out.append("zlomowisko")
+    if mm == "silo":
+        out.append("silos")
+    if get("craft") == "sawmill" or get("industrial") == "sawmill":
+        out.append("tartak")
+    if mm == "storage_tank":
+        c = (get("content") or get("substance") or "").lower()
+        if c in GAS:
+            out.append("zbiornik_gazu")
+        elif c in FUEL:
+            out.append("zbiornik_paliw")
+    src = get("plant:source") or get("generator:source")
+    if mm == "bioreactor" or (p == "plant" and src == "biogas"):
+        out.append("biogazownia")
+    if p == "plant" and src == "solar" and g == "area":
+        out.append("farma_pv")
+    if p == "storage" or (p == "plant" and src == "battery"):
+        out.append("magazyn_energii")
+    if get("heritage") and bld and get("historic") not in ("wayside_cross", "wayside_shrine", "memorial", "boundary_stone"):
+        out.append("zabytek")
+    return out
 
 
 def crit(kind: str, t: dict) -> int:
@@ -562,6 +673,12 @@ def update() -> dict:
     except Exception as e:  # noqa: BLE001 — wykaz GIOŚ / geokoder niedostępny: reszta infrastruktury bez zmian
         log.warning("Seveso pominięte: %s", e)
     seveso_shapes()
+    try:   # BDOT10k (rejestr budynków) — województwa z pobraną warstwą budynków (TRUNCATE wyżej usunął poprzednie)
+        from . import bdot
+        for woj in bdot.POWIATY:
+            bdot.load(woj, download_missing=False)
+    except Exception as e:  # noqa: BLE001
+        log.warning("BDOT10k pominięte: %s", e)
     db.execute("ANALYZE infra")
     res = db.query_rows("""SELECT kind, count(*) n, round(sum(length_km)::numeric) km,
                                   count(*) FILTER (WHERE isok >= 2) q1 FROM infra GROUP BY 1 ORDER BY 1""")

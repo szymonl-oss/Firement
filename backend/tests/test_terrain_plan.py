@@ -103,6 +103,8 @@ def test_plan_via_names():
 from test_live import ldb  # noqa: E402,F401 — fixture
 from test_tactical import tdb  # noqa: E402,F401 — fixture
 
+EV_T = {"sources": [{"zrodlo": "test", "metoda": "propozycja testowa"}]}   # jawna podstawa (kontrakt „Na podstawie”)
+
 
 def test_site_proposal_accept_creates_feature(tdb):
     from pozoga import live, tactical
@@ -112,7 +114,7 @@ def test_site_proposal_accept_creates_feature(tdb):
     inc = live.create(None, "pozar_lasu", 54.088, 17.8, mode="exercise")
     opts = [{"rank": k, "lon": 17.79 + k * 0.001, "lat": 54.09, "score": 5.0 - k, "why": [f"powód {k}"]} for k in (1, 2, 3)]
     p = proposals.create("miejsce_sd", {"incident_id": inc["id"], "option": 1, "options": opts}, "test",
-                         incident_id=inc["id"], source="dowodzenie", dedup=f"t:sd:{inc['id']}")
+                         incident_id=inc["id"], source="dowodzenie", dedup=f"t:sd:{inc['id']}", evidence=EV_T)
     assert p and "Stanowisko dowodzenia" in p["title"]
     r = proposals.decide(p["id"], None, True, params={"option": 2})
     assert r["status"] == "przyjęta"
@@ -120,7 +122,7 @@ def test_site_proposal_accept_creates_feature(tdb):
     assert len(sd) == 1 and abs(sd[0]["geom"]["coordinates"][0] - 17.792) < 1e-9 and "wariant 2" in sd[0]["label"]
     # kolejna propozycja SD dla tego zdarzenia jest zbędna (SD już wyznaczone)
     assert proposals.create("miejsce_sd", {"incident_id": inc["id"], "option": 1, "options": opts}, "test",
-                            incident_id=inc["id"], dedup=f"t:sd2:{inc['id']}") is None
+                            incident_id=inc["id"], dedup=f"t:sd2:{inc['id']}", evidence=EV_T) is None
 
 
 def test_evacuation_proposal_accept(tdb):
@@ -133,7 +135,7 @@ def test_evacuation_proposal_accept(tdb):
     params = {"incident_id": inc["id"], "zone_label": "strefa", "population": 55, "clearance_min": [24, 50], "conflicts": [],
               "groups": [{"shelter": {"label": "szkoła", "name": "SP Lipusz", "lon": 17.81, "lat": 54.09, "capacity": 300},
                           "pop": 55, "clearance_min": [24, 50], "streets": ["Lipowa"], "route": line}]}
-    p = proposals.create("plan_ewakuacji", params, "test", incident_id=inc["id"], dedup=f"t:ew:{inc['id']}")
+    p = proposals.create("plan_ewakuacji", params, "test", incident_id=inc["id"], dedup=f"t:ew:{inc['id']}", evidence=EV_T)
     assert p and "SP Lipusz" in p["title"]
     proposals.decide(p["id"], None, True)
     kinds = sorted(f["kind"] for f in tactical.features(inc["id"]))

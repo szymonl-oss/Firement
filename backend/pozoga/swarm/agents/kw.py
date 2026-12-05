@@ -74,7 +74,8 @@ def observe(tick: dict) -> int:
         slot = now.strftime("%Y%m%d%H")
         p = proposals.create("meldunek_zbiorczy", {"area_id": woj, "text": text(s), "summary": s},
                              f"Meldunek co {EVERY_MIN} min z obrazu województwa (zdarzenia, siły, braki, rezerwa KP).",
-                             area_id=woj, source="rój", dedup=f"mkw:{mode}:{woj}:{slot}", ttl_min=EVERY_MIN)
+                             area_id=woj, source="rój", evidence={"summary": s},
+                             dedup=f"mkw:{mode}:{woj}:{slot}", ttl_min=EVERY_MIN)
         B.put("kw", key, {"text": s and text(s), "proposal": p and p["id"], "at": now.isoformat()}, area_id=woj,
               ttl_min=EVERY_MIN)
         made += bool(p)

@@ -173,6 +173,8 @@ class ProposeIn(BaseModel):
     jednostka_id: str | None = Field(None, max_length=60)
     wartosc: str | None = Field(None, max_length=2000)
     uzasadnienie: str = Field(..., min_length=3, max_length=1500)
+    podstawa: list[dict] | None = Field(None, max_length=30,
+                                        description="rekordy danych: {zrodlo, rekord, czas, wartosc, metoda} — bez nich propozycja agenta jest odrzucana")
 
 
 @router.post("/proposals")
@@ -180,7 +182,8 @@ def propose(body: ProposeIn):
     """Propozycja z zewnętrznego agenta (konto z rolą `asystent` — tylko propozycje) albo od człowieka z uprawnieniem."""
     u = require("propose") if auth.enabled() and auth.current() and auth.current()["role"] == "asystent" else _write("live")
     ctx = tools.Ctx(user=u, area_id=(u or {}).get("area_id") or "pl", source="agent" if (u or {}).get("role") == "asystent" else "człowiek")
-    out, err = tools.run(ctx, "zaproponuj", body.model_dump())
+    ctx.basis = body.podstawa or []
+    out, err = tools.run(ctx, "zaproponuj", body.model_dump(exclude={"podstawa"}))
     d = json.loads(out)
     if err:
         raise HTTPException(400, d.get("blad") or "błąd propozycji")

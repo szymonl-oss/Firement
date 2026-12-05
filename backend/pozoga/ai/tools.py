@@ -27,6 +27,8 @@ class Ctx:
     links: list = field(default_factory=list)
     proposals: list = field(default_factory=list)
     tools_used: list = field(default_factory=list)
+    outputs: list = field(default_factory=list)          # wyniki narzędzi (walidator liczb w odpowiedzi)
+    basis: list = field(default_factory=list)            # podstawa podana jawnie przez zewnętrznego agenta (REST)
 
     def link(self, kind: str, id, label: str, lat=None, lon=None):
         key = (kind, str(id))
@@ -162,6 +164,43 @@ def infrastruktura_w_poblizu(ctx: Ctx, zdarzenie_id: int | None = None, lat: flo
                                           "km": round(float(x["km"]), 2)} for x in rows]}
 
 
+def obiekty_w_poblizu(ctx: Ctx, zdarzenie_id: int | None = None, lat: float | None = None, lon: float | None = None,
+                      promien_km: float = 1.0, kategorie: str | None = None) -> dict:
+    """Obiekty ważne dla PSP (katalog: ludzie, materiały, pożar/wybuch, dziedzictwo, krytyczna, dostęp) — każdy ze
+    źródłem, identyfikatorem i dokładnością; z jawną uwagą o kompletności."""
+    from .. import objects_psp
+    if zdarzenie_id:
+        inc = _incident(ctx, zdarzenie_id)
+        lat, lon = inc["lat"], inc["lon"]
+    if lat is None or lon is None:
+        raise ValueError("podaj zdarzenie_id albo lat i lon")
+    cats = [c.strip() for c in (kategorie or "").split(",") if c.strip()] or None
+    res = objects_psp.near(lat, lon, promien_km or 1.0, cats, limit=25)
+    for o in res["obiekty"][:8]:
+        ctx.link("infra", o["id"], f"{o['nazwa'] or o['nazwa_rodzaju']} ({o['odleglosc_m']} m)", o["lat"], o["lon"])
+    for o in res["obiekty"]:
+        o.pop("lat", None), o.pop("lon", None)
+    return res
+
+
+def pogoda_w_punkcie(ctx: Ctx, zdarzenie_id: int | None = None, lat: float | None = None, lon: float | None = None,
+                     godzin: int = 6) -> dict:
+    """Pomiar z najbliższej stacji (odległość, wiek) + prognoza ICON z DWD skorygowana o zmierzony błąd, z etykietami."""
+    from ..weather import point as WP
+    if zdarzenie_id:
+        inc = _incident(ctx, zdarzenie_id)
+        lat, lon = inc["lat"], inc["lon"]
+    if lat is None or lon is None:
+        raise ValueError("podaj zdarzenie_id albo lat i lon")
+    p = WP.point(lat, lon, hours=max(1, min(int(godzin or 6), 48)))
+    rows = [{"za_h": r["in_h"], "wiatr_kmh": r["value"].get("wind"), "z_kierunku": r["value"].get("wdir"),
+             "poryw_kmh": r["value"].get("gust"), "temp_c": r["value"].get("temp"), "opad_mm": r["value"].get("precip")}
+            for r in p["forecast"]["rows"] if r["in_h"] >= 0][:12]
+    return {"podsumowanie": WP.brief(p), "teraz_pomiar": p["now"], "prognoza": rows, "model": p["forecast"]["label"],
+            "bieg": p["forecast"]["run"], "blad_30_dni": p["skill"], "zespol_ecmwf": p["ens"], "etykiety": p["labels"],
+            "zrodla": p["evidence"]}
+
+
 def zadania(ctx: Ctx, obszar: str | None = None) -> dict:
     from ..api import area as area_api
     aid = _resolve_area(ctx, obszar)
@@ -208,10 +247,22 @@ def zaproponuj(ctx: Ctx, rodzaj: str, zdarzenie_id: int | None, jednostka_id: st
         params["status"] = wartosc
     elif rodzaj in ("wpis", "komunikat"):
         params["text"] = wartosc
+    used = [t for t in ctx.tools_used if t != "zaproponuj"]
+    ext = [b for b in ctx.basis if isinstance(b, dict) and (b.get("zrodlo") or b.get("source"))]
+    if ctx.source == "człowiek":       # propozycja wpisana przez człowieka — jego ocena jest podstawą (jawnie opisaną)
+        ev: dict = {"sources": ext or [{"zrodlo": f"ocena człowieka ({(ctx.user or {}).get('login') or 'konto'})",
+                                        "metoda": "propozycja wpisana ręcznie"}]}
+    elif used or ext:
+        ev = {"tools": list(dict.fromkeys(used)), "sources": ext}
+    else:   # kontrakt „Na podstawie”: propozycja AI musi wynikać z danych (narzędzia z tej rozmowy albo jawna podstawa)
+        from . import evidence as EV
+        EV.reject(rodzaj, params, uzasadnienie, "asystent nie sprawdził danych narzędziami", iid, ctx.source, "asystent")
+        return {"utworzono": False, "powod": "najpierw sprawdź dane narzędziem (albo podaj `podstawa`: źródło, rekord, czas) — "
+                                             "propozycja bez podstawy w danych jest odrzucana"}
     p = proposals.create(rodzaj, params, uzasadnienie, incident_id=iid, area_id=ctx.area_id, source=ctx.source,
-                         provider=ctx.provider)
+                         provider=ctx.provider, evidence=ev)
     if p is None:
-        return {"utworzono": False, "powod": "propozycja zbędna (duplikat, nieaktualna albo limit na zdarzenie)"}
+        return {"utworzono": False, "powod": "propozycja zbędna (duplikat, nieaktualna, limit na zdarzenie albo brak podstawy w danych)"}
     ctx.proposals.append(p)
     return {"utworzono": True, "id": p["id"], "tytul": p["title"],
             "uwaga": "czeka na decyzję człowieka — nic nie zostało wykonane"}
@@ -219,11 +270,13 @@ def zaproponuj(ctx: Ctx, rodzaj: str, zdarzenie_id: int | None, jednostka_id: st
 
 FUNCS = {"sytuacja_obszaru": sytuacja_obszaru, "zdarzenia": zdarzenia, "zdarzenie": zdarzenie,
          "najblizsze_jednostki": najblizsze_jednostki, "infrastruktura_w_poblizu": infrastruktura_w_poblizu,
-         "zadania": zadania, "szukaj": szukaj, "zaproponuj": zaproponuj}
+         "zadania": zadania, "szukaj": szukaj, "zaproponuj": zaproponuj, "obiekty_w_poblizu": obiekty_w_poblizu,
+         "pogoda_w_punkcie": pogoda_w_punkcie}
 LABELS = {"sytuacja_obszaru": "sprawdzam sytuację w obszarze", "zdarzenia": "przeglądam otwarte zdarzenia",
           "zdarzenie": "czytam kartę zdarzenia", "najblizsze_jednostki": "liczę dojazdy",
           "infrastruktura_w_poblizu": "szukam obiektów w pobliżu", "zadania": "przeglądam zadania",
-          "szukaj": "szukam", "zaproponuj": "przygotowuję propozycję"}
+          "szukaj": "szukam", "zaproponuj": "przygotowuję propozycję", "obiekty_w_poblizu": "sprawdzam obiekty ważne dla PSP",
+          "pogoda_w_punkcie": "sprawdzam pomiary i prognozę w punkcie"}
 
 _EQ = ["GBA", "GCBA", "SLRt", "SCD", "PNP", "AGR", "PIL", "SRw", "ZBW"]
 _N = {"type": ["integer", "null"]}
@@ -247,6 +300,18 @@ SCHEMAS = [
      "woda, zakłady Seveso…) w promieniu od zdarzenia albo punktu, od najbardziej krytycznych.",
      "input_schema": {"type": "object", "properties": {"zdarzenie_id": {"type": "integer"}, "lat": {"type": "number"},
                       "lon": {"type": "number"}, "promien_km": {"type": "number"}}}},
+    {"name": "obiekty_w_poblizu", "description": "Obiekty, o których straż musi wiedzieć (kategorie: ludzie — szpitale, DPS, "
+     "szkoły, budynki ≥ 10 kondygnacji, hotele, zgromadzenia; materialy — Seveso, LPG, zbiorniki, składowiska; pozar — duże "
+     "magazyny, silosy, PV, magazyny energii; dziedzictwo; krytyczna; dostep) w promieniu od zdarzenia albo punktu. Każdy "
+     "obiekt ma źródło (OSM / BDOT10k / GIOŚ), identyfikator i odległość. Dane nie są kompletne — podawaj uwagę.",
+     "input_schema": {"type": "object", "properties": {"zdarzenie_id": {"type": "integer"}, "lat": {"type": "number"},
+                      "lon": {"type": "number"}, "promien_km": {"type": "number"},
+                      "kategorie": {"type": "string", "description": "lista po przecinku: ludzie,materialy,pozar,dziedzictwo,krytyczna,dostep"}}}},
+    {"name": "pogoda_w_punkcie", "description": "Wiatr, poryw, temperatura, opad w punkcie: pomiar z najbliższej stacji "
+     "(IMGW/DWD, z odległością i wiekiem) i prognoza ICON (DWD) z korektą zmierzonego błędu, błąd z 30 dni, rozrzut ECMWF ENS "
+     "i etykiety braków. Podawaj liczby wyłącznie stąd, ze źródłem.",
+     "input_schema": {"type": "object", "properties": {"zdarzenie_id": {"type": "integer"}, "lat": {"type": "number"},
+                      "lon": {"type": "number"}, "godzin": {"type": "integer"}}}},
     {"name": "zadania", "description": "Otwarte zadania (rekomendacje wyprzedzające) dla obszaru.",
      "input_schema": {"type": "object", "properties": {"obszar": {"type": "string"}}}},
     {"name": "szukaj", "description": "Szukaj obszaru (gmina, komenda, województwo) albo jednostki po nazwie.",
@@ -302,7 +367,9 @@ def run(ctx: Ctx, name: str, args) -> tuple[str, bool]:
         a = _check_args(name, args)
         ctx.tools_used.append(name)
         res = FUNCS[name](ctx, **a)
-        return json.dumps(res, ensure_ascii=False, default=str)[:30000], False
+        out = json.dumps(res, ensure_ascii=False, default=str)[:30000]
+        ctx.outputs.append(out)
+        return out, False
     except ValueError as e:
         if str(e) == "INVALID_JSON":
             return json.dumps({"INVALID_JSON": json.dumps(args, default=str)[:2000]}, ensure_ascii=False), True

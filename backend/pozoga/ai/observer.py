@@ -107,7 +107,7 @@ def check_incident(inc: dict, area_rules: bool = True, rules: tuple = (1, 2, 3, 
             add(proposals.create(
                 "przypomnienie", {"text": f"Brak meldunku z #{iid} od {quiet:.0f} min — poproś KDR o meldunek sytuacyjny."},
                 f"Zastępy na miejscu ({len(on)}), ostatni meldunek {quiet:.0f} min temu.", incident_id=iid,
-                source="obserwator", dedup=f"quiet:{iid}:{last['id'] or 0}", ttl_min=30))
+                source="obserwator", evidence={"quiet_min": round(quiet), "last_log": last["id"], "on_scene": len(on)}, dedup=f"quiet:{iid}:{last['id'] or 0}", ttl_min=30))
     return out
 
 

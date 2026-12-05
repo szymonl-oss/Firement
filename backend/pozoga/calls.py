@@ -633,6 +633,10 @@ def plan(area_id: str | None = None, mode: str = "real", max_units: int = 8) -> 
                "Rozważ zadysponowanie sił z sąsiedniej komendy lub odwodów KSRG.")
         p = proposals.create("komunikat", {"text": txt}, "Planer przydziału nie znalazł zastępu z potrzebnym sprzętem.",
                              area_id=urgent[0]["kppsp_id"] or urgent[0]["area_id"], source="kolejka",
+                             evidence={"sources": [{"zrodlo": "kolejka zgłoszeń", "rekord": f"zgłoszenie #{c['id']}",
+                                                    "wartosc": f"{c['category_label']}, pilne",
+                                                    "metoda": "brak wolnego zastępu z potrzebnym sprzętem w zasięgu (rejestr sił)"}
+                                                   for c in urgent[:10]]},
                              dedup=f"brak_sil:{mode}:{urgent[0]['id']}:{len(urgent)}", ttl_min=30)
         if p:
             out.append(p)

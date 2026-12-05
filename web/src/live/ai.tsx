@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { cleanName } from "../ui";
-import { useLive, ago, type AiEvent, type AiMeta, type Critique, type NearUnit, type Proposal } from "./store";
+import { useLive, ago, type AiEvent, type AiMeta, type Critique, type NearUnit, type Proposal, type BasisRec } from "./store";
 
 /** Warstwa AI w interfejsie: asystent (czat ze strumieniem), propozycje do akceptacji, szkic meldunku.
  *  Zasada widoczna wszędzie: AI proponuje, człowiek decyduje — każda decyzja trafia do dziennika zmian. */
@@ -94,6 +94,7 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
         {" "}· {p.kind_label} · {srcLabel(p.source)} · {ago(p.at)}</span>
       <b className="prop-title">{p.title}</b>
       {p.reason && !compact && <span className="small prop-why">{p.reason}</span>}
+      <BasisView basis={p.basis} labels={p.labels} />
       <Critiques c={p.critique} />
       {plan && <PlanTable p={p} sel={sel} setSel={setSel} edit={open && canWrite} />}
       {water && !compact && open && mode !== "edit" && (() => {
@@ -365,4 +366,41 @@ export function Assistant({ incidentId, onFocus, onPickIncident, onPickUnit, onC
       </div>
     </section>
   );
+}
+
+
+const TYP_LABEL: Record<string, string> = { pomiar: "pomiar", prognoza: "prognoza", meldunek: "meldunek", procedura: "procedura",
+  "założenie": "założenie", "ćwiczenie": "ćwiczenie", dane: "dane" };
+const WARN_LABELS = new Set(["dane nieaktualne", "prognoza niepewna", "założenie", "ćwiczenie", "dane przykładowe"]);
+
+/** „Na podstawie” — skąd wynika propozycja: źródło, rekord, czas danych, wartość, metoda; etykiety braków. */
+export function BasisView({ basis, labels, open = false }: { basis?: BasisRec[] | null; labels?: string[] | null; open?: boolean }) {
+  const recs = basis || [];
+  const labs = labels || [];
+  if (!recs.length && !labs.length) {
+    return <span className="small basis-missing" data-basis="0">Na podstawie: brak zapisanych danych źródłowych — sprawdź przed decyzją.</span>;
+  }
+  return (
+    <details className="prop-basis small" data-basis={recs.length} open={open}>
+      <summary>Na podstawie ({recs.length} {recs.length === 1 ? "źródło" : "źródeł"})
+        {labs.map((l) => <span key={l} className={`basis-lab${WARN_LABELS.has(l) ? " warn" : ""}`}>{l}</span>)}</summary>
+      <ul>
+        {recs.map((r, k) => (
+          <li key={k}>
+            <b>{r.zrodlo}</b>{r.typ ? <span className="muted"> · {TYP_LABEL[r.typ] || r.typ}</span> : null}
+            {r.rekord ? <> · {r.rekord}</> : null}
+            {r.wartosc ? <> · {r.wartosc}</> : null}
+            {r.czas ? <span className="muted"> · dane z {fmtTime(r.czas)}</span> : null}
+            {r.metoda ? <span className="muted"> · {r.metoda}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function fmtTime(s: string): string {
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return s;
+  return d.toLocaleString("pl-PL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }

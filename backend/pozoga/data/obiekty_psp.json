@@ -1,0 +1,80 @@
+{
+  "_opis": "Katalog obiektów, o których straż pożarna musi wiedzieć przy zdarzeniu. Kategoria → rodzaje (kody z ingest/infra.py KINDS). 'dlaczego' to ogólne uzasadnienie (bez wartości normatywnych). 'zrodla' — skąd bierzemy obiekty; 'regula' — jak je wybieramy. Kompletność liczy objects_psp.completeness().",
+  "uwaga": "OSM nie jest kompletny; brak obiektu na mapie ≠ brak obiektu w terenie. BDOT10k (rejestr) wczytany dla woj. pomorskiego; dla reszty kraju tylko OSM i wykazy krajowe.",
+  "kategorie": [
+    {"id": "ludzie", "nazwa": "Ludzie — ewakuacja i ratowanie", "kolor": "#d64545",
+     "dlaczego": "Wiele osób, osoby o ograniczonej zdolności samodzielnej ewakuacji (chorzy, dzieci, osadzeni, seniorzy) albo trudny dostęp na wysokości — decyduje o siłach na ratowanie ludzi i kolejności działań.",
+     "rodzaje": [
+       {"kind": "szpital", "zrodla": ["OSM amenity=hospital", "BDOT10k funkcja: szpital"]},
+       {"kind": "dps", "zrodla": ["OSM amenity=nursing_home, social_facility", "BDOT10k: dom opieki społecznej, hospicjum"]},
+       {"kind": "placowka_opiekuncza", "zrodla": ["BDOT10k: dom dziecka, placówka opiekuńczo-wychowawcza"]},
+       {"kind": "szkola", "zrodla": ["OSM amenity=school", "BDOT10k: szkoła podstawowa / ponadpodstawowa / specjalna"]},
+       {"kind": "przedszkole", "zrodla": ["OSM amenity=kindergarten", "BDOT10k: przedszkole, żłobek"]},
+       {"kind": "zaklad_karny", "zrodla": ["OSM amenity=prison", "BDOT10k: zakład karny, areszt śledczy"]},
+       {"kind": "budynek_wysoki", "zrodla": ["BDOT10k: liczba kondygnacji ≥ 10"], "regula": "z liczby kondygnacji w BDOT10k (bez wysokości w metrach)"},
+       {"kind": "budynek_wysokosciowy", "zrodla": ["BDOT10k: liczba kondygnacji ≥ 19"], "regula": "z liczby kondygnacji w BDOT10k (bez wysokości w metrach)"},
+       {"kind": "hotel", "zrodla": ["OSM tourism=hotel/motel/hostel", "BDOT10k: hotel, motel, pensjonat, dom wypoczynkowy, internat"]},
+       {"kind": "obiekt_sakralny", "zrodla": ["OSM amenity=place_of_worship", "BDOT10k: kościół, kaplica, cerkiew, klasztor"]},
+       {"kind": "kino_teatr", "zrodla": ["OSM amenity=theatre/cinema/events_venue/conference_centre", "BDOT10k: kino, teatr, filharmonia"]},
+       {"kind": "klub_nocny", "zrodla": ["OSM amenity=nightclub"]},
+       {"kind": "hala_stadion", "zrodla": ["OSM leisure=stadium/sports_hall", "BDOT10k: hala sportowa"]},
+       {"kind": "centrum_handlowe", "zrodla": ["OSM shop=mall/department_store", "BDOT10k: centrum handlowe, dom towarowy"], "regula": "z BDOT10k tylko budynki ≥ 2000 m² zabudowy (założenie, POZOGA_BDOT_MALL_M2) — rejestr obejmuje też małe sklepy"},
+       {"kind": "uczelnia", "zrodla": ["OSM amenity=university/college", "BDOT10k: szkoła wyższa"]},
+       {"kind": "muzeum", "zrodla": ["OSM tourism=museum", "BDOT10k: muzeum"]},
+       {"kind": "stacja_kolejowa", "zrodla": ["OSM railway=station/halt"]},
+       {"kind": "dworzec_autobusowy", "zrodla": ["OSM amenity=bus_station"]}
+     ]},
+    {"id": "materialy", "nazwa": "Materiały niebezpieczne", "kolor": "#8e44ad",
+     "dlaczego": "Ryzyko wybuchu, toksycznego uwolnienia lub skażenia — wpływa na strefę zagrożenia, kierunek podejścia (od nawietrznej), dobór sprzętu i powiadomienie wyspecjalizowanych grup.",
+     "rodzaje": [
+       {"kind": "seveso_zdr", "zrodla": ["GIOŚ — wykaz zakładów dużego ryzyka"]},
+       {"kind": "seveso_zzr", "zrodla": ["GIOŚ — wykaz zakładów zwiększonego ryzyka"]},
+       {"kind": "baza_paliw", "zrodla": ["OSM industrial=refinery/oil/fuel_depot"]},
+       {"kind": "stacja_paliw", "zrodla": ["OSM amenity=fuel", "BDOT10k: stacja paliw"]},
+       {"kind": "stacja_lpg", "zrodla": ["OSM amenity=fuel + fuel:lpg=yes"]},
+       {"kind": "stacja_cng_lng", "zrodla": ["OSM amenity=fuel + fuel:cng/lng/h2=yes"]},
+       {"kind": "zbiornik_gazu", "zrodla": ["OSM man_made=storage_tank + content=gas/lpg/…"]},
+       {"kind": "zbiornik_paliw", "zrodla": ["OSM man_made=storage_tank + content=oil/fuel/…"]},
+       {"kind": "stacja_gazowa", "zrodla": ["OSM pipeline=substation"]},
+       {"kind": "biogazownia", "zrodla": ["OSM power=plant + plant:source=biogas, man_made=bioreactor"]},
+       {"kind": "oczyszczalnia", "zrodla": ["OSM man_made=wastewater_plant"]},
+       {"kind": "skladowisko_odpadow", "zrodla": ["OSM landuse=landfill"]},
+       {"kind": "zlomowisko", "zrodla": ["OSM industrial=scrap_yard"]}
+     ]},
+    {"id": "pozar", "nazwa": "Pożar i wybuch — duże obciążenie ogniowe", "kolor": "#e67e22",
+     "dlaczego": "Duża ilość materiału palnego, zagrożenie wybuchem pyłów albo pożar instalacji pod napięciem — wymaga dużych ilości wody, innych środków gaśniczych lub wyłączenia zasilania przed podaniem prądów.",
+     "rodzaje": [
+       {"kind": "duzy_magazyn", "zrodla": ["BDOT10k: magazyn / budynek produkcyjny"], "regula": "powierzchnia zabudowy ≥ 2000 m² (założenie, POZOGA_BDOT_BIG_M2)"},
+       {"kind": "silos", "zrodla": ["OSM man_made=silo", "BDOT10k: elewator, silos"]},
+       {"kind": "tartak", "zrodla": ["OSM craft=sawmill, industrial=sawmill"]},
+       {"kind": "farma_pv", "zrodla": ["OSM power=plant + plant:source=solar (obszar)"]},
+       {"kind": "magazyn_energii", "zrodla": ["OSM power=storage, plant:source=battery"]},
+       {"kind": "stacja_ladowania", "zrodla": ["OSM amenity=charging_station"]},
+       {"kind": "elektrownia", "zrodla": ["OSM power=plant"]},
+       {"kind": "stacja_wn", "zrodla": ["OSM power=substation ≥ 110 kV"]}
+     ]},
+    {"id": "dziedzictwo", "nazwa": "Dziedzictwo — zabytki", "kolor": "#a0782c",
+     "dlaczego": "Konstrukcje drewniane i historyczne szybko się rozwijają pożarowo i mają ruchome zabytki do ewakuacji; planowanie działań uwzględnia ochronę mienia kultury.",
+     "rodzaje": [
+       {"kind": "drewniany_obiekt_sakralny", "zrodla": ["OSM place_of_worship + building:material=wood"]},
+       {"kind": "zabytek", "zrodla": ["OSM heritage=* (budynki)"], "regula": "rejestr zabytków NID nie jest pobierany automatycznie — oznaczenia z OSM są niepełne"}
+     ]},
+    {"id": "krytyczna", "nazwa": "Infrastruktura krytyczna", "kolor": "#2c7fb8",
+     "dlaczego": "Awaria albo zagrożenie przenosi skutki na duży obszar (energia, woda, łączność, transport) — informuj zarządcę i uwzględnij w priorytetach.",
+     "rodzaje": [
+       {"kind": "suw", "zrodla": ["OSM man_made=water_works"]}, {"kind": "zapora", "zrodla": ["OSM waterway=dam"]},
+       {"kind": "wezel_telekom", "zrodla": ["OSM telecom=exchange/data_center"]}, {"kind": "maszt_telekom", "zrodla": ["OSM man_made=mast/tower (communication)"]},
+       {"kind": "lotnisko", "zrodla": ["OSM aeroway=aerodrome"]}, {"kind": "port", "zrodla": ["OSM harbour, landuse=port"]},
+       {"kind": "pogotowie", "zrodla": ["OSM emergency=ambulance_station"]}, {"kind": "policja", "zrodla": ["OSM amenity=police"]},
+       {"kind": "kopalnia", "zrodla": ["OSM landuse=quarry, industrial=mine"]}
+     ]},
+    {"id": "dostep", "nazwa": "Woda i dostęp", "kolor": "#16a085",
+     "dlaczego": "Zaopatrzenie wodne, dojazd i ograniczenia dojazdu (tunele, mosty) — planowanie dojazdu, punktów czerpania i stanowisk.",
+     "rodzaje": [
+       {"kind": "tunel", "zrodla": ["OSM tunnel=* (drogi główne, kolej)"]},
+       {"kind": "most_drogowy", "zrodla": ["OSM bridge=* (drogi główne)"]},
+       {"kind": "most_kolejowy", "zrodla": ["OSM bridge=* (kolej)"]}
+     ],
+     "uwagi": "Hydranty, punkty czerpania wody i lądowiska LPR — warstwy operacyjne (ingest/osm_ops.py)."}
+  ]
+}

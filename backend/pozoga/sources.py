@@ -17,6 +17,12 @@ SOURCES: dict[str, tuple[str, str, str, int, list[str]]] = {
     "warn": ("Ostrzeżenia meteo i hydro", "IMGW-PIB", "SELECT max(fetched_at) t FROM hazard_warning", 360, ["warn"]),
     "synop": ("Obserwacje synoptyczne", "IMGW-PIB", "SELECT max(ts) t FROM imgw_obs", 180, []),
     "tele": ("Posterunki telemetryczne", "IMGW-PIB", "SELECT max(ts) t FROM tele_obs", 120, ["radar24"]),
+    "dwd_obs": ("Stacje przy granicy (Niemcy)", "DWD Open Data",
+                "SELECT max(ts) t FROM obs_value WHERE source = 'dwd'", 90, []),  # pliki „now” DWD: ~40–60 min opóźnienia
+    "icon_d2": ("Prognoza punktowa ICON-D2 (2,2 km)", "DWD Open Data", "SELECT run t FROM icon_run WHERE model = 'icon-d2'",
+                5 * 60, []),
+    "icon_eu": ("Prognoza punktowa ICON-EU (6,5 km)", "DWD Open Data", "SELECT run t FROM icon_run WHERE model = 'icon-eu'",
+                6 * 60, []),
     "radar": ("Radar (POLRAD)", "IMGW-PIB", "SELECT max(ts) t FROM radar_meta", 30, ["radar", "radar24"]),
     "nowcast": ("Najbliższe godziny (0–12 h)", "silnik Delta", "SELECT max(run_at) t FROM nowcast_cell", 90, []),
     "ens": ("Prognoza zespołowa", "ECMWF IFS ENS", "SELECT max(fetched_at) t FROM hazard_ensemble_meta", 36 * 60, ["prob"]),

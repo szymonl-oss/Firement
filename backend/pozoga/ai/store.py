@@ -58,6 +58,9 @@ def ensure() -> None:
         from .. import live
         live.ensure()
         db.execute(DDL)
+        from . import evidence
+        evidence._DONE = False
+        evidence.ensure()          # kolumny podstawy (basis, labels) i dziennik odrzuconych propozycji
         _DONE = True
 
 

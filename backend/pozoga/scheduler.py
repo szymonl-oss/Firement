@@ -82,6 +82,14 @@ def main():
     s.add_job(lambda: _safe("radar", radar.update), "interval", minutes=10, id="radar")
     # posterunki telemetryczne IMGW: API podaje tylko bieżący pomiar 10-min — szereg buduje się z odpytywania co 10 min
     s.add_job(lambda: _safe("telemetry", telemetry.update), "interval", minutes=10, id="telemetry")
+    # pogoda w punkcie (etap K): synop co godzinę, stacje DWD przy granicy co 10 min, ICON-D2/EU z DWD co 3 h
+    # (bieg dostępny ok. 1,5 h po terminie), weryfikacja prognozy na stacjach raz na dobę
+    from .ingest import dwd_icon, dwd_obs
+    from .weather import verify_point
+    s.add_job(lambda: _safe("synop", weather.fetch_imgw_now), "cron", minute=20, id="synop")
+    s.add_job(lambda: _safe("dwd_obs", dwd_obs.update), "interval", minutes=10, id="dwd_obs")
+    s.add_job(lambda: _safe("icon", dwd_icon.update), "cron", hour="2,5,8,11,14,17,20,23", minute=10, id="icon")
+    s.add_job(lambda: _safe("wx_verify", verify_point.verify_recent, 2), "cron", hour=3, minute=40, id="wx_verify")
     # prognoza zespołowa ECMWF ENS (przebiegi 00/12 UTC dostępne ~7 h później) i zalew z satelity GFM (raz dziennie,
     # po porannych przelotach Sentinel-1); silnik Delty bierze je przy najbliższym przeliczeniu
     # ENS z ECMWF Open Data (bieg 00 UTC publikowany ~8:00 UTC); przy awarii — Open-Meteo Ensemble

@@ -80,9 +80,24 @@ Zrzuty zapisują się w `.e2e-out/<przebieg>/`. Wynik: `OK` / `FAIL` przy każdy
 
 Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
 
+## F. Pogoda, obiekty PSP, „Na podstawie” (etap K)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| F1 | Ćwiczenie „Pożar budynku”, karta zdarzenia, propozycja AI | „Na podstawie (n)” z n ≥ 1; rozwinięte: źródło, typ, rekord, czas, metoda; etykieta „ćwiczenie” | sources-evidence |
+| F2 | Pulpit → „Do decyzji” | pozycja AI ma „Na podstawie”; żadna nie ma „brak zapisanych danych źródłowych” | sources-evidence |
+| F3 | Karta zdarzenia w demo → „Pogoda i obiekty w pobliżu” | informacja, że pogoda pochodzi ze scenariusza ćwiczenia | sources-evidence |
+| F4 | Serwer: `GET /api/wx/point?lat=54.12&lon=17.98` | pomiar z odległością i wiekiem albo „brak bliskiej obserwacji”; prognoza ICON-D2; etykiety; lista źródeł | test_weather_point |
+| F5 | Serwer: `POST /api/ai/proposals` bez `podstawa` (konto `asystent`) | 409 „propozycja bez podstawy w danych jest odrzucana”; wpis w `ai_rejected` | test_ai, test_evidence |
+| F6 | Serwer: źródło ICON-D2 przeterminowane | propozycja na jego podstawie bez autonomii, etykieta „dane nieaktualne” | test_evidence |
+| F7 | Czat: „jaki wiatr przy #N?” / „obiekty w pobliżu #N” | odpowiedź z pomiaru/prognozy ze źródłami; obiekty ze źródłem i uwagą o kompletności OSM | ręcznie |
+| F8 | Serwer: `GET /api/objects/psp/catalog?bbox=16.69,53.49,19.66,54.84` | liczby OSM / BDOT10k per rodzaj, rozbieżności, „brak danych w źródłach” | test_objects_psp |
+| F9 | Strefa zagrożenia obejmująca DPS / szkołę / stację LPG | Krytyk: pozycja z nazwą obiektu i źródłem | test_objects_psp (inside) |
+
 ## Czego automaty nie sprawdzają
 
 * wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px;
 * dyktowania meldunku głosem (zależy od przeglądarki);
 * pracy z prawdziwym SWD PSP i rejestrem sił komendy — demo używa danych przykładowych;
-* poprawności merytorycznej założeń stref wstępnych i liczby zastępów — to ustawienia komendy, nie normy.
+* poprawności merytorycznej założeń stref wstępnych i liczby zastępów — to ustawienia komendy, nie normy;
+* położenia obiektów w terenie — losowa kontrola na ortofoto jest ręczna (BDOT10k i OSM mogą się mylić).

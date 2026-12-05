@@ -10,7 +10,9 @@ Reguły:
 5. propozycja terenowa policzona przy innej sytuacji (inny podpis planu: wiatr, strefy, siły) → wygaszenie
    „nieaktualna”; Teren policzy nową;
 6. trasa zastępu w drodze przez obszar, do którego ogień może dojść w ciągu 60 min → uwaga w dzienniku (autopilot);
-7. SD / PPS / miejsce zbiórki wewnątrz strefy zagrożenia (także wstępnej z pakietu startowego AI) → jak w regule 1.
+7. SD / PPS / miejsce zbiórki wewnątrz strefy zagrożenia (także wstępnej z pakietu startowego AI) → jak w regule 1;
+8. strefa zagrożenia obejmuje obiekt z katalogu PSP w kategorii „ludzie” albo „materiały niebezpieczne”
+   (`objects_psp.inside`: OSM / BDOT10k / GIOŚ) → pozycja „Do decyzji” z nazwą obiektu, źródłem i identyfikatorem.
 Czynności wykonane samodzielnie przez AI podlegają tym samym regułom — Krytyk patrzy na obiekty mapy, nie na autora.
 Krytyk nie dysponuje i nie rysuje sam — tylko uwagi, wygaszenie nieaktualnych i propozycje korekty.
 """
@@ -18,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 
 from ... import db, live, tactical
 from ...ai import proposals
@@ -27,8 +30,9 @@ from .forecast import angle_diff, bearing, compass
 
 log = logging.getLogger(__name__)
 WIND_KINDS = {"pozar_budynku", "pozar_lasu", "chemiczne", "cbrne", "co_gaz"}
-SECTOR_DEG = 45.0
-SECTOR_M = 1500.0
+# założenia komendy (nie normy): szerokość sektora z wiatrem i jego zasięg od zdarzenia — do ustawienia w komendzie
+SECTOR_DEG = float(os.environ.get("POZOGA_CRITIC_SECTOR_DEG", "45"))
+SECTOR_M = float(os.environ.get("POZOGA_CRITIC_SECTOR_M", "1500"))
 SITE_LABEL = {"sd": "stanowisko dowodzenia", "pps": "punkt przyjęcia sił", "zbiorka": "miejsce zbiórki"}
 
 
@@ -224,8 +228,39 @@ def _rule_routes(ctx) -> int:
                 "wpis", {"text": f"Krytyk: trasa {r.get('unit_name') or r['unit_id']} przechodzi przez obszar, do którego "
                                  "ogień może dojść w ciągu 60 min (model poglądowy) — sprawdź objazd.", "log_kind": "uwaga"},
                 "Trasa dojazdu wobec zasięgu ognia za 60 min (Prognosta).", incident_id=ctx.iid, source="rój",
+                evidence={"route_unit": r.get("unit_name") or r["unit_id"], "sources": [
+                    {"source": "trasa dojazdu (graf drogowy OSM)", "id": r["unit_id"], "method": "przecięcie z wielobokiem ognia"},
+                    {"source": "model pożaru na siatce (Prognosta, poglądowy)", "id": f"zdarzenie #{ctx.iid}",
+                     "value": "zasięg za 60 min", "method": "rzeźba, paliwo, wiatr prognozowany"}]},
                 dedup=f"kryt:trasa:{ctx.iid}:{r['unit_id']}", ttl_min=60)
             n += bool(p)
+    return n
+
+
+def _rule_objects(ctx) -> int:
+    """Reguła 8: obiekty „ludzie” / „materiały” w strefie zagrożenia — z rejestru, nie z domysłu."""
+    from ... import objects_psp
+    n = 0
+    for z in ctx.features_of("strefa"):
+        g = z.get("geom") or {}
+        if g.get("type") not in ("Polygon", "MultiPolygon"):
+            continue
+        objs = objects_psp.inside(g, ["ludzie", "materialy"], limit=12)
+        if not objs:
+            continue
+        names = "; ".join(f"{o['nazwa'] or o['nazwa_rodzaju']} ({o['nazwa_rodzaju']}, {o['zrodlo']})" for o in objs[:6])
+        more = f" i {len(objs) - 6} kolejnych" if len(objs) > 6 else ""
+        zl = f" „{z['label']}”" if z.get("label") else ""
+        p = proposals.create(
+            "wpis", {"text": f"Krytyk: w strefie{zl} są obiekty wymagające decyzji (ewakuacja / ostrzeżenie / rozpoznanie): "
+                             f"{names}{more}. {objects_psp.NOTE}", "log_kind": "uwaga"},
+            "Strefa zagrożenia na mapie przecina obiekty z katalogu PSP (kategorie: ludzie, materiały niebezpieczne).",
+            incident_id=ctx.iid, source="rój",
+            evidence={"feature": z["id"], "sources": [{"zrodlo": o["zrodlo"], "rekord": o["identyfikator"],
+                                                       "czas": o["dane_z"], "wartosc": o["nazwa"] or o["nazwa_rodzaju"],
+                                                       "metoda": "obiekt wewnątrz strefy (ST_Intersects)"} for o in objs]},
+            dedup=f"kryt:obiekty:{ctx.iid}:{z['id']}:{len(objs)}", ttl_min=60)
+        n += bool(p)
     return n
 
 
@@ -235,7 +270,8 @@ def observe(ctx) -> int:
                             (ctx.iid, ctx.iid))
     n = 0
     for rule in (lambda: _rule_stale(ctx, pending), lambda: _rule_sites(ctx), lambda: _rule_conflicts(pending),
-                 lambda: _rule_coverage(pending), lambda: _rule_evac(ctx, pending), lambda: _rule_routes(ctx)):
+                 lambda: _rule_coverage(pending), lambda: _rule_evac(ctx, pending), lambda: _rule_routes(ctx),
+                 lambda: _rule_objects(ctx)):
         try:
             n += rule() or 0
         except Exception as e:  # noqa: BLE001 — jedna reguła nie zatrzymuje pozostałych

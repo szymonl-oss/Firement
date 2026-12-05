@@ -11,6 +11,7 @@ import { ReportSection } from "./Report";
 import { ActionsSection } from "./Actions";
 import { ObjectSection, WithinLine } from "./ObjectCard";
 import { SwarmSection } from "./Swarm";
+import { WxObjSection } from "./WxObj";
 import { useApp } from "../context";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
@@ -72,6 +73,7 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       {extra?.(d)}
       <WithinLine d={d} />
       <ObjectSection d={d} />
+      <WxObjSection d={d} />
       <EwidSection d={d} act={act} busy={busy} closed={closed} />
       <WymSection d={d} act={act} busy={busy} closed={closed} />
       <CasSection d={d} act={act} busy={busy} closed={closed} />

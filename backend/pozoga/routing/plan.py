@@ -305,7 +305,11 @@ def observe(inc: dict, now: datetime | None = None, force: bool = False) -> list
             continue
         p = proposals.create(label, {"incident_id": iid, "option": 1, "options": opts, "sig": data["sig"]},
                              "Warianty z oceną: " + " | ".join(f"{o['rank']}. " + "; ".join(o["why"][:3]) for o in opts),
-                             incident_id=iid, source="dowodzenie", evidence={"weights": data["sites"]["weights"][kind]},
+                             incident_id=iid, source="dowodzenie",
+                             evidence={"weights": data["sites"]["weights"][kind],
+                                       "sources": [{"zrodlo": "plan terenowy (graf drogowy OSM, rzeźba DEM, wiatr, strefy)",
+                                                    "rekord": f"wariant {o['rank']}", "wartosc": "; ".join(o["why"][:3]),
+                                                    "metoda": "ocena miejsca wg wag"} for o in opts[:3]]},
                              dedup=f"{label}:{iid}:{data['sig']}", ttl_min=45)
         if p:
             out.append(p)

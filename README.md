@@ -990,6 +990,106 @@ API: `GET /api/swarm/autonomy?incident_id=&area_id=`, `POST /api/swarm/autonomy`
 
 Ograniczenia: rejestr sił zna jednostki (JRG, OSP), a nie pojedyncze samochody — zadysponowanie zajmuje całą jednostkę w systemie. Promienie stref wstępnych i liczba zastępów bez wiersza wytycznych to założenia, nie normy. Zadania KCKRiOL wynikają z modelu zagrożeń 72 h i mają jego ograniczenia.
 
+## Pogoda w miejscu zdarzenia, obiekty ważne dla PSP i AI tylko z danych
+
+**Zasada:** AI nie sugeruje niczego bez podstawy w danych. Każda propozycja ma listę „Na podstawie”, czyli rekordy:
+źródło, identyfikator, czas danych, wartość i metoda. Propozycja bez takich rekordów jest **odrzucana przy zapisie** i trafia
+do dziennika `ai_rejected`. Wartości z ustawień komendy mają etykietę „założenie” i zmienną środowiskową.
+
+### Pogoda: pomiar przed prognozą, prognoza ze zmierzonym błędem
+
+* **Pomiar (0–1 h).** Najbliższe stacje z trzech źródeł, każda z odległością, wiekiem pomiaru i wysokością:
+  * IMGW-PIB synop: co godzinę, ~60 stacji;
+  * IMGW-PIB telemetria: co 10 min, ~790 posterunków; każde pole ma swój czas pomiaru, więc stary poryw nie udaje
+    bieżącego;
+  * DWD: obserwacje 10-min ze stacji niemieckich przy granicy zachodniej.
+
+  Stacja dalej niż 25 km albo pomiar starszy niż 30 min (synop 70 min) daje etykietę „brak bliskiej obserwacji”, bez
+  podstawiania wartości. Progi `POZOGA_OBS_KM` i `POZOGA_OBS_AGE_MIN` to założenia.
+* **Prognoza (1–48 h).** ICON-D2 (2,2 km) pobierany wprost z DWD Open Data, w GRIB2, co 3 h.
+  * Wschodnia część kraju leży poza obszarem ICON-D2 (≈ 20° E). Tam działa ICON-EU (6,5 km) z etykietą „model zgrubny”.
+  * Pola: wiatr, kierunek, poryw, temperatura, wilgotność, opad.
+  * Open-Meteo zostaje tylko jako zapas z etykietą „licencja niekomercyjna”.
+* **Korekta błędu (prosty MOS).** Liczy się średnią różnicę prognoza − pomiar z 7 dni na stacjach do 50 km, osobno dla
+  wyprzedzeń 0–6, 7–12, 13–24 i 25–48 h.
+  * Korekta działa tylko przy ≥ 24 parach (`POZOGA_MOS_MIN_PAIRS`, promień `POZOGA_MOS_RADIUS_KM`). W przeciwnym razie pokazujemy surowy model z etykietą „bez korekty błędu”.
+  * Surowa wartość zawsze zostaje obok skorygowanej.
+* **Weryfikacja codzienna** (`wx_skill`): MAE i obciążenie per model, pole, stacja i wyprzedzenie. W karcie zdarzenia
+  przy prognozie widać „zmierzony błąd z N dni”.
+  * Pierwszy pomiar (5.12.2026, ICON-EU, 30 stacji, 0–6 h): temperatura ±0,6 °C, wiatr ±0,6 m/s, kierunek ±20°,
+    wilgotność ±1,8 %.
+  * To jedna doba, więc nie jest to jeszcze ocena modelu. Wiarygodna statystyka będzie po kilku tygodniach.
+* **Niepewność.** Gdy ICON wychodzi poza przedział p10–p90 prognozy zespołowej ECMWF ENS, prognoza dostaje etykietę
+  „prognoza niepewna”.
+* **Nieaktualne źródła.** Przeterminowane źródło (`sources.py`: synop, telemetria, DWD, ICON-D2, ICON-EU) wyłącza autonomię.
+  Propozycja oparta na takich danych zostaje propozycją z etykietą „dane nieaktualne” i nie wykonuje się sama.
+
+**API:**
+* `GET /api/wx/point?lat=&lon=&hours=`: pomiar, prognoza, etykiety, źródła;
+* `GET /api/wx/skill?days=30`.
+
+**Narzędzie asystenta:** `pogoda_w_punkcie`.
+
+### Obiekty, o których straż musi wiedzieć
+
+Katalog `backend/pozoga/data/obiekty_psp.json` ma 6 kategorii i ~55 rodzajów. Przy każdym rodzaju jest źródło, reguła
+wyboru i ogólne „dlaczego”, bez wartości normatywnych.
+
+| Kategoria | Przykłady rodzajów | Źródła |
+|---|---|---|
+| Ludzie: ewakuacja i ratowanie | szpitale, DPS, placówki opiekuńcze, szkoły, przedszkola, zakłady karne, budynki wysokie (≥ 10 kondygnacji) i wysokościowe (≥ 19), hotele, obiekty sakralne, kina i teatry, kluby, hale i stadiony, centra handlowe, uczelnie, muzea, dworce | OSM, BDOT10k |
+| Materiały niebezpieczne | zakłady Seveso (ZDR/ZZR), bazy paliw, stacje paliw / LPG / CNG / LNG, zbiorniki gazu i paliw, stacje gazowe, biogazownie, oczyszczalnie, składowiska odpadów, złomowiska | GIOŚ, OSM, BDOT10k |
+| Pożar i wybuch | duże magazyny (≥ 2000 m², założenie), silosy, tartaki, farmy PV, magazyny energii, stacje ładowania, elektrownie, stacje WN | BDOT10k, OSM |
+| Dziedzictwo | zabytki, drewniane obiekty sakralne | OSM (rejestr NID nie jest pobierany automatycznie) |
+| Infrastruktura krytyczna | SUW, zapory, węzły i maszty łączności, lotniska, porty, pogotowie, policja, kopalnie | OSM |
+| Woda i dostęp | tunele, mosty (oraz hydranty, punkty czerpania i lądowiska w warstwach operacyjnych) | OSM |
+
+**BDOT10k (GUGiK)** jest pobierany per powiat: tylko warstwa budynków, przez zakresy HTTP, bez całych paczek. Daje funkcję
+budynku, liczbę kondygnacji, powierzchnię zabudowy i identyfikator EGiB. Wczytane jest **woj. pomorskie**: 20 powiatów,
+12 740 budynków z katalogu. Ten sam kod uruchomiony z innym kodem TERYT obsługuje resztę kraju.
+
+**Kompletność jest jawna** (`GET /api/objects/psp/catalog?bbox=`). Dla każdego rodzaju:
+* liczba z każdego źródła;
+* liczba budynków BDOT10k z odpowiednikiem w OSM do 150 m;
+* „rozbieżność — do weryfikacji”, gdy źródła różnią się o > 30 %;
+* „brak danych w źródłach”, gdy nic nie ma.
+
+BDOT10k liczy budynki, a OSM obiekty, więc liczby nie są wprost porównywalne. W UI i odpowiedziach asystenta zawsze stoi:
+„OSM nie jest kompletny; brak obiektu na mapie ≠ brak obiektu w terenie”.
+
+**Wpięcie w analitykę:**
+* karta zdarzenia: obiekty w promieniu 1 km, kategoriami, ze źródłem i potwierdzeniem w drugim źródle;
+* narzędzie asystenta `obiekty_w_poblizu`;
+* **Krytyk (reguła 8):** strefa zagrożenia na mapie obejmuje obiekt z kategorii „ludzie” albo „materiały” → pozycja
+  „Do decyzji” z nazwą obiektu, źródłem i identyfikatorem.
+
+**API:** `GET /api/objects/psp?lat=&lon=&km=&categories=`.
+
+### AI tylko z danych
+
+* **Propozycje.** `proposals.create` składa podstawę (`ai/evidence.py`) z jawnych rekordów agenta i z parametrów, które same
+  są danymi: czas dojazdu z grafu, zgłoszenie z kolejki, wiersz wytycznych.
+  * Bez rekordów propozycja jest odrzucona.
+  * Zewnętrzny agent (REST, rola `asystent`) musi podać `podstawa: [{zrodlo, rekord, czas, wartosc, metoda}]`.
+  * Asystent w czacie może proponować dopiero po sprawdzeniu danych narzędziem.
+* **Czat.** Po każdej odpowiedzi walidator sprawdza, czy każda liczba występuje w wynikach narzędzi z tej rozmowy (z
+  dokładnością do zaokrąglenia). Liczba spoza danych dostaje uwagę „Nie potwierdzone danymi narzędzi” i wpis w dzienniku.
+* **UI.** Przy każdej propozycji i pozycji AI w „Do decyzji” jest rozwijane „Na podstawie” z etykietami „ćwiczenie”,
+  „założenie”, „dane nieaktualne” i „prognoza niepewna”.
+  * Brak zapisanych danych źródłowych jest pokazany wprost.
+  * Test e2e `sources-evidence` sprawdza to w ćwiczeniu demo.
+* **Audyt stałych.** Progi Krytyka (sektor z wiatrem 45°, 1,5 km) i prędkość przejazdu bez grafu (50 km/h) to założenia.
+  Ustawia się je zmiennymi `POZOGA_CRITIC_SECTOR_DEG`, `POZOGA_CRITIC_SECTOR_M` i `POZOGA_MOVE_SPEED_KMH`.
+
+**Czego to nie obejmuje (uczciwie):**
+* stacji czeskich CHMI;
+* rejestru zabytków NID;
+* RSPO: API było niedostępne z serwera;
+* RPWDL.
+
+Szkoły, szpitale i zabytki pochodzą więc z OSM i BDOT10k. ICON-D2 nie sięga wschodniej Polski. Korekta błędu i statystyka
+weryfikacji rosną z każdym dniem pracy serwera.
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -1033,6 +1133,9 @@ Ograniczenia: rejestr sił zna jednostki (JRG, OSP), a nie pojedyncze samochody 
 | IMGW-PIB — dane dobowe posterunków opadowych | opad dobowy 2020–2025, trening podtopień, kalibracja radaru | Źródło: Instytut Meteorologii i Gospodarki Wodnej – Państwowy Instytut Badawczy (warunki IMGW-PIB) |
 | IMGW-PIB — automatyczne posterunki telemetryczne (`api/data/meteo/`) | opad 10-min i poryw 10-min ~790 posterunków (kalibracja radaru, doba 0) | „Źródłem pochodzenia danych jest IMGW-PIB”; dane przetworzone |
 | Copernicus EMS — Global Flood Monitoring (`observed_flood_extent`, WMS) | zasięg zalewu obserwowanego z Sentinel-1 (zalewy w silniku, zamknięcia dróg, warstwa mapy) | © European Union, Copernicus Emergency Management Service; dane Copernicus Sentinel |
+| DWD Open Data — ICON-D2 (2,2 km) i ICON-EU (6,5 km), `opendata.dwd.de/weather/nwp/v1/` | prognoza punktowa 0–48 h dla zdarzeń: wiatr, poryw, temperatura, wilgotność, opad | Deutscher Wetterdienst, dane otwarte (CC BY 4.0 / GeoNutzV); „Quelle: Deutscher Wetterdienst” |
+| DWD Open Data — obserwacje 10-min (`climate_environment/CDC/observations_germany/climate/10_minutes/`) | pomiary stacji przy granicy zachodniej (wiatr, poryw, temperatura, wilgotność), weryfikacja prognozy | jak wyżej |
+| GUGiK — BDOT10k (`opendata.geoportal.gov.pl/bdot10k/`), warstwa budynków OT_BUBD | funkcja budynku, kondygnacje, powierzchnia, EGiB — obiekty ważne dla PSP (woj. pomorskie) | zasób otwarty GUGiK, art. 40a Prawa geodezyjnego i kartograficznego |
 
 ## Architektura
 

@@ -90,7 +90,13 @@ def fetch(client: httpx.Client | None = None) -> list[dict]:
 def update(items: list[dict] | None = None) -> dict:
     """Jedno odpytanie: stacje (upsert), nowe pomiary 10-min, przeliczenie dób, których dotyczą, retencja 30 dni."""
     db.execute(DDL)
-    s, o = parse(items if items is not None else fetch())
+    items = items if items is not None else fetch()
+    try:   # wspólny magazyn obserwacji (wszystkie pola, każde z własnym czasem) — prognoza punktowa i weryfikacja
+        from ..weather import obs as OBS
+        OBS.store("imgw_tele", *OBS.from_tele(items))
+    except Exception as e:  # noqa: BLE001
+        log.warning("Telemetria IMGW → obs_value: %s", e)
+    s, o = parse(items)
     if not s.empty:
         s["h3"] = [h3.latlng_to_cell(a, b, H3_GRID) for a, b in zip(s.lat, s.lon)]
         with db.conn() as c, c.cursor() as cur:
