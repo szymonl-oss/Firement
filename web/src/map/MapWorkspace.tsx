@@ -408,8 +408,17 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     [live.incidents, live.available, sel]);
   const callsL = useMemo(() => buildCalls(live.calls, live.proposals, { on: live.available, selId: sel?.type === "call" ? sel.id : undefined,
     zoom, tip, pick }), [live.calls, live.proposals, live.available, sel, zoom < 10.5]);
-  const tacL = useMemo(() => buildTactical(sel?.type === "op" && live.tac && String(live.tac.incident_id) === sel.id ? live.tac : null, { tip }),
-    [live.tac, sel]);
+  // obiekty postawione przez AI, jeszcze niepotwierdzone (rejestr skutków czynności AI) — przerywany kontur na mapie
+  const aiFeat = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const p of live.proposals) if (p.awaiting_confirm) for (const f of p.effects?.features || []) m.set(f, p.id);
+    return m;
+  }, [live.proposals]);
+  const tacL = useMemo(() => {
+    const t = sel?.type === "op" && live.tac && String(live.tac.incident_id) === sel.id ? live.tac : null;
+    const t2 = t && aiFeat.size ? { ...t, features: t.features.map((f) => (aiFeat.has(f.id) ? { ...f, ai_pending: aiFeat.get(f.id) } : f)) } : t;
+    return buildTactical(t2, { tip });
+  }, [live.tac, sel, aiFeat]);
   const drawL = useMemo(() => buildDrawing(draw), [draw]);
   const covL = useMemo(() => buildCoverage(live.cov, (live.cov || []).flatMap((c) => c.moves || []).map((m) => ({
     from: [m.from_lon, m.from_lat] as [number, number], to: [m.to_lon, m.to_lat] as [number, number],

@@ -83,8 +83,13 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
     setBusy(true); setErr(null);
     try { await source.swarm.undo(p.id); bump(); } catch (e: any) { setErr(e?.message || String(e)); } finally { setBusy(false); }
   };
+  const confirm = async () => {
+    if (!source.swarm?.confirm) return;
+    setBusy(true); setErr(null);
+    try { await source.swarm.confirm(p.id); bump(); } catch (e: any) { setErr(e?.message || String(e)); } finally { setBusy(false); }
+  };
   return (
-    <li className={`prop st-${p.status}${p.auto ? " auto" : ""}`} data-proposal={p.id} data-kind={p.kind}>
+    <li className={`prop st-${p.status}${p.auto ? " auto" : ""}${p.awaiting_confirm ? " ai-pending" : ""}`} data-proposal={p.id} data-kind={p.kind}>
       <span className="eyebrow"><span className="ai-tag">AI</span> {p.agent_name ? <b className="agent-tag">{p.agent_name}</b> : "propozycja"}
         {" "}· {p.kind_label} · {srcLabel(p.source)} · {ago(p.at)}</span>
       <b className="prop-title">{p.title}</b>
@@ -95,9 +100,7 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
         const o = p.params.options[Math.max(0, (p.params.option || 1) - 1)];
         return o ? <span className="small prop-why">Wariant 1: {o.supply?.text}. {(o.why || []).slice(0, 2).join("; ")}.</span> : null;
       })()}
-      {p.auto && <span className="small auto-line"><span className="chip auto-chip">wykonane automatycznie</span>
-        {p.status === "cofnięta" ? " — cofnięte" : " czynność niskiego ryzyka (autopilot)"}
-        {p.status === "przyjęta" && canWrite && source.swarm && <button className="btn small" disabled={busy} onClick={undo}>Cofnij</button>}</span>}
+      {p.auto && <AutoLine p={p} busy={busy} undo={undo} confirm={confirm} canWrite={canWrite && !!source.swarm} />}
       {!open && !p.auto && <span className="small muted">{p.status}{p.decided_by_name ? ` — ${cleanName(p.decided_by_name)}` : ""}
         {p.decision_note ? ` (${p.decision_note})` : ""}{p.superseded_by ? ` · zastąpiona przez #${p.superseded_by}` : ""}</span>}
       {open && canWrite && mode === "" && (
@@ -152,10 +155,68 @@ export function ProposalCard({ p, compact }: { p: Proposal; compact?: boolean })
   );
 }
 
+/** Minuty do końca okna potwierdzenia (ujemne — po terminie). */
+export function confirmLeft(p: Proposal, now = Date.now()): number | null {
+  return p.confirm_by ? Math.round((new Date(p.confirm_by).getTime() - now) / 60000) : null;
+}
+
+/** Linia czynności wykonanej przez AI: „AI — do potwierdzenia” z odliczaniem, Potwierdź / Cofnij; potem kto potwierdził. */
+export function AutoLine({ p, busy, undo, confirm, canWrite }: { p: Proposal; busy: boolean; undo: () => void; confirm: () => void;
+  canWrite: boolean }) {
+  const left = confirmLeft(p);
+  const ops = p.risk === "ops";
+  return (
+    <span className="small auto-line">
+      <span className={`chip auto-chip${p.awaiting_confirm ? " pending" : ""}`}>{p.awaiting_confirm ? "AI — do potwierdzenia" : "wykonane przez AI"}</span>
+      {p.status === "cofnięta" ? " — cofnięte"
+        : p.awaiting_confirm ? (left != null ? (left >= 0 ? ` okno: ${left} min` : ` po oknie potwierdzenia (${-left} min) — zostaje, potwierdź albo cofnij`) : "")
+        : p.confirmed_at ? ` — potwierdzone${p.confirmed_by_name ? `: ${cleanName(p.confirmed_by_name)}` : ""}`
+        : ops ? " czynność operacyjna (z „Cofnij”)" : " czynność niskiego ryzyka (autopilot)"}
+      {p.effects_text && p.status === "przyjęta" ? <span className="muted"> · {p.effects_text}</span> : null}
+      {p.status === "przyjęta" && canWrite && <>
+        {p.awaiting_confirm && <button className="btn small primary" disabled={busy} onClick={confirm}>Potwierdź</button>}
+        <button className="btn small" disabled={busy} onClick={undo}>Cofnij</button></>}
+    </span>
+  );
+}
+
+/** Pakiet startowy: czynności AI przy zdarzeniu (siły, strefa wstępna, SD/PPS, trasy, lista działań) — każda z
+ *  „Potwierdź” / „Cofnij”, zbiorczo „Potwierdź wszystko”. Wstrzymane bezpiecznikiem czekają na decyzję jak zwykła propozycja. */
+export function StartPackage({ incidentId }: { incidentId: number }) {
+  const { proposals, source, canWrite, bump } = useLive();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const rows = proposals.filter((p) => p.incident_id === incidentId && (p.agent === "wstepny" || (p.auto && p.risk === "ops")))
+    .sort((a, b) => a.id - b.id);
+  if (!rows.length) return null;
+  const done = rows.filter((p) => p.auto && p.status === "przyjęta");
+  const pend = done.filter((p) => p.awaiting_confirm);
+  const held = rows.filter((p) => p.status === "oczekuje");
+  const all = async () => {
+    if (!source.swarm?.confirmAll) return;
+    setBusy(true); setErr(null);
+    try { await source.swarm.confirmAll(incidentId); bump(); } catch (e: any) { setErr(e?.message || String(e)); } finally { setBusy(false); }
+  };
+  return (
+    <section className="props start-pkg" data-testid="start-package">
+      <h3><span className="ai-tag">AI</span> Pakiet startowy <span className="small muted">— wykonane: {done.length}
+        {pend.length ? `, do potwierdzenia: ${pend.length}` : ""}{held.length ? `, czeka na decyzję: ${held.length}` : ""}</span></h3>
+      {pend.length > 1 && canWrite && source.swarm?.confirmAll &&
+        <button className="btn small primary" disabled={busy} onClick={all}>Potwierdź wszystko ({pend.length})</button>}
+      <ul className="prop-list">{rows.map((p) => <ProposalCard key={p.id} p={p} compact />)}</ul>
+      <p className="small muted">AI wykonało czynności odwracalne od razu przy zgłoszeniu — każdą możesz cofnąć. Polecenie ewakuacji
+        ludności, komunikaty i zakończenie zdarzenia zawsze czekają na człowieka. Poziom autonomii zmienisz w sekcji „Rój agentów”.</p>
+      {err && <span className="small err" role="alert">{err}</span>}
+    </section>
+  );
+}
+
 /** Lista oczekujących propozycji (cały obszar albo jedno zdarzenie). */
-export function ProposalList({ incidentId, compact, empty }: { incidentId?: number; compact?: boolean; empty?: React.ReactNode }) {
+export function ProposalList({ incidentId, compact, empty, exclude }: { incidentId?: number; compact?: boolean; empty?: React.ReactNode;
+  /** agent, którego propozycje pokazuje osobna karta (np. „wstepny” — Pakiet startowy) */
+  exclude?: string }) {
   const { proposals } = useLive();
-  const rows = proposals.filter((p) => p.status === "oczekuje" && (!incidentId || p.incident_id === incidentId
+  const rows = proposals.filter((p) => p.status === "oczekuje" && (!exclude || p.agent !== exclude) && (!incidentId || p.incident_id === incidentId
     || (p.incident_id == null && (p.params?.incidents || []).includes(incidentId))))
     .sort((a, b) => (b.priority ?? 30) - (a.priority ?? 30) || b.id - a.id);
   if (!rows.length) return <>{empty ?? null}</>;
@@ -163,7 +224,8 @@ export function ProposalList({ incidentId, compact, empty }: { incidentId?: numb
     <section className="props">
       <h3>Propozycje AI do decyzji ({rows.length})</h3>
       <ul className="prop-list">{rows.map((p) => <ProposalCard key={p.id} p={p} compact={compact} />)}</ul>
-      <p className="small muted">AI tylko proponuje — wykonuje człowiek. Decyzja trafia do dziennika zmian.</p>
+      <p className="small muted">Te czynności AI zostawiło do decyzji człowieka (nieodwracalne, wstrzymane bezpiecznikiem albo
+        poziom „propozycje”). Decyzja trafia do dziennika zmian.</p>
     </section>
   );
 }

@@ -22,6 +22,7 @@ def fdb(ldb, monkeypatch):
     monkeypatch.setattr(forces_live, "_DONE", False)
     monkeypatch.setattr(forces_live, "COVER_LOST", 100.0)
     monkeypatch.setenv("POZOGA_AI_PROVIDER", "offline")
+    monkeypatch.setenv("POZOGA_AUTONOMY_DEFAULT", "auto_low")      # praca na propozycjach (autonomia: test_autonomy.py)
     db.execute(f"UPDATE {SCHEMA}.ops_unit SET ksrg = true")
     db.execute(f"""INSERT INTO {SCHEMA}.ops_unit (id, station_id, name, kind, ksrg, geom) VALUES
                    ('psp-9', 9, 'JRG Bytów', 'PSP', true, ST_SetSRID(ST_MakePoint(%s, %s), 4326))""", (BYTOW[1], BYTOW[0]))

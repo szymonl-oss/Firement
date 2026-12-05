@@ -78,9 +78,19 @@ async function startExercise(p, base, name, speed = "×8") {
 
 async function openIncident(p, title) {
   const row = p.locator(`.inc-row:has-text('${title}')`);
+  // otwarta karta innego zdarzenia zasłania listę — najpierw ją zamknij
+  const close = p.locator("button[aria-label='Zamknij kartę zdarzenia']");
+  if (await close.count()) await close.first().click({ timeout: 5000 }).catch(() => {});
+  // telefon: panel z listą bywa zwinięty („Panel «”) — rozwiń, zanim zaczniesz szukać zakładki „Zdarzenia”
+  const panel = p.locator("button:has-text('Panel')");
+  if (!(await p.locator(".live-seg").count()) && await panel.count()) { await panel.first().click().catch(() => {}); await p.waitForTimeout(800); }
   for (let i = 0; i < 40 && !(await row.count()); i++) {
-    await p.locator(".live-seg button:has-text('Zdarzenia')").click().catch(() => {});
+    await p.locator(".live-seg button:has-text('Zdarzenia')").click({ timeout: 2000 }).catch(() => {});
     await p.waitForTimeout(1500);
+  }
+  for (let i = 0; i < 3 && !(await row.first().isVisible()) && await panel.count(); i++) {
+    await panel.first().click().catch(() => {});
+    await p.waitForTimeout(800);
   }
   await row.first().click();
   await p.waitForSelector(".inc-card", { timeout: 15000 });

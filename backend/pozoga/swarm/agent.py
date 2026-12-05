@@ -1,12 +1,17 @@
 """Agent roju: kto (id, nazwa, rola), co obserwuje (zakres: zdarzenie / obszar), w jakiej kolejności w takcie.
 
-Agenci nie wykonują działań operacyjnych — tworzą PROPOZYCJE (`ai.proposals.create`), a ich wiedza trafia na wspólną
-tablicę (`swarm.blackboard`). Kto zaproponował, zapisuje się sam: koordynator ustawia `CURRENT` na czas pracy agenta,
-a `proposals.create` czyta go do kolumny `ai_proposal.agent` (istniejące moduły bez przepisywania).
+Agenci działają przez PROPOZYCJE (`ai.proposals.create`), a ich wiedza trafia na wspólną tablicę (`swarm.blackboard`).
+Kto zaproponował, zapisuje się sam: koordynator ustawia `CURRENT` na czas pracy agenta, a `proposals.create` czyta go
+do kolumny `ai_proposal.agent` (istniejące moduły bez przepisywania).
 
-Ryzyko czynności:
-* `low` — wpis do dziennika, przypomnienie: przy poziomie „auto” wykonywane od razu, z „Cofnij” (przekreślenie wpisu);
-* `ops` — wszystko, co rusza siły, trasy, strefy i ewakuację: zawsze propozycja do decyzji człowieka.
+Autonomia (etap I, „auto z oknem Cofnij”) — co agent może wykonać sam, zależy od poziomu i od rodzaju czynności:
+* `low` — wpis do dziennika, przypomnienie, zbiorczy meldunek: wykonywane od razu przy poziomie „auto” i „auto wpisy”;
+* `ops` — czynności operacyjne, które da się w pełni cofnąć (dysponowanie, przydział zgłoszeń, strefa wstępna, SD/PPS,
+  trasy, plan ewakuacji jako rysunek, przesunięcie w obrębie województwa): przy poziomie „auto” wykonywane od razu, z rejestrem
+  skutków (`ai_proposal.effects`), „Cofnij” i oknem potwierdzenia przez człowieka;
+* `never` — czynności nieodwracalne albo z decyzją wobec ludzi: polecenie ewakuacji ludności, komunikat na zewnątrz,
+  zamknięcie zdarzenia, scalenie zgłoszeń, sprowadzenie sił spoza województwa — zawsze propozycja do decyzji
+  człowieka.
 
 Priorytet propozycji (przy limicie na zdarzenie ważniejsza wypycha najmniej ważną oczekującą): życie ludzi >
 bezpieczeństwo ratowników > rozwój zdarzenia > logistyka > dokumentacja.
@@ -21,9 +26,12 @@ from typing import Callable
 CURRENT: ContextVar[str | None] = ContextVar("swarm_agent", default=None)
 SKIPS: ContextVar[list | None] = ContextVar("swarm_skips", default=None)   # pominięte propozycje (do śladu taktu)
 
-LOW = {"wpis", "przypomnienie"}
-LEVELS = ("auto", "propose", "off")
-LEVEL_LABEL = {"auto": "autopilot niskiego ryzyka", "propose": "tylko propozycje", "off": "wyłączony"}
+LOW = {"wpis", "przypomnienie", "meldunek_zbiorczy", "zadanie_kw"}
+# nieodwracalne albo decyzja wobec ludzi — nigdy same, niezależnie od poziomu
+IRREVERSIBLE = {"ewakuacja_strefy", "ewakuacja_termin", "komunikat", "scalenie"}
+LEVELS = ("auto", "auto_low", "propose", "off")
+LEVEL_LABEL = {"auto": "autonomia z „Cofnij” (czynności odwracalne)", "auto_low": "autopilot tylko wpisów",
+               "propose": "tylko propozycje", "off": "wyłączony"}
 
 # klasa celu → priorytet (wyżej = ważniejsze)
 PRIORITY = {
@@ -37,7 +45,9 @@ PRIORITY = {
     # logistyka
     "przesuniecie": 55, "etap": 50, "status_zdarzenia": 50, "przydzial": 45, "scalenie": 40,
     # dokumentacja
-    "komunikat": 25, "wpis": 20, "przypomnienie": 20,
+    "komunikat": 25, "wpis": 20, "przypomnienie": 20, "meldunek_zbiorczy": 22, "zadanie_kw": 24,
+    # etap I: strefa wstępna i zdarzenie z pilnego zgłoszenia
+    "strefa_wstepna": 88, "zdarzenie_ze_zgloszenia": 91,
 }
 # kto „ma” rodzaj propozycji, gdy powstała poza taktem roju (meldunek, nagranie ćwiczenia, ręczne „przelicz”)
 KIND_OWNER = {
@@ -46,7 +56,8 @@ KIND_OWNER = {
     "przesuniecie": "sily", "podmiana": "sily", "scalenie": "zgloszenia", "przydzial": "zgloszenia",
     "ewakuacja_strefy": "hazmat", "punkt_wody": "woda", "zaopatrzenie_wodne": "woda",
     "etap": "sytuacja", "status_zdarzenia": "sytuacja", "wpis": "sytuacja", "przypomnienie": "sytuacja",
-    "komunikat": "dysponent", "korekta_miejsca": "krytyk",
+    "komunikat": "dysponent", "korekta_miejsca": "krytyk", "strefa_wstepna": "wstepny",
+    "zdarzenie_ze_zgloszenia": "zgloszenia", "meldunek_zbiorczy": "kw", "zadanie_kw": "kraj",
 }
 
 
@@ -54,8 +65,24 @@ def priority(kind: str) -> int:
     return PRIORITY.get(kind, 30)
 
 
-def risk(kind: str) -> str:
+def risk(kind: str, params: dict | None = None) -> str:
+    """low | ops | never — co agent może wykonać sam (patrz docstring modułu)."""
+    p = params or {}
+    if kind in IRREVERSIBLE:
+        return "never"
+    if kind == "status_zdarzenia" and p.get("status") == "zakończone":
+        return "never"
+    if kind == "przesuniecie" and p.get("cross_woj"):
+        return "never"          # sprowadzenie sił spoza województwa — decyzja KW / KCKRiOL
     return "low" if kind in LOW else "ops"
+
+
+def may_auto(kind: str, params: dict | None, level: str) -> bool:
+    """Czy przy danym poziomie agent wykonuje czynność sam (z „Cofnij”)."""
+    r = risk(kind, params)
+    if r == "never" or level in ("propose", "off"):
+        return False
+    return r == "low" or level == "auto"
 
 
 @dataclass

@@ -3,6 +3,7 @@
   "title": "Wichura nad Pomorzem — kolejka zgłoszeń, pożar lasu, pokrycie rejonu",
   "description": "Wichura nad powiatem kościerskim: do kolejki wpada 27 zgłoszeń (drzewa, linie, dachy, zalania). AI łączy duplikaty i układa trasy zastępów. Od zerwanej linii zapala się las w gminie Lipusz, więc dochodzi mapa taktyczna z rozprzestrzenianiem. AI pilnuje też pokrycia rejonu i proponuje przesunięcia. Decyzje podejmujesz Ty. Rój agentów: plan sił dla dwóch zdarzeń naraz (optymalizacja zamiast „najbliższy wolny po kolei”), front burzowy od Prognosty, woda dla pożaru lasu.",
   "area_id": "kppsp:1331913",
+  "autonomy": "auto_low",
   "duration_s": 960,
   "users": {"A": {"login": "dyz.cw2", "name": "Dyżurny SK KP (ćwiczenie)", "area": "woj:22"}},
   "asks": [200, 560, 900],

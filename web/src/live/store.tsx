@@ -90,7 +90,9 @@ export type Exposure = { ha: number; population: number; buildings: number; buil
   seveso: { id: string; kind: string; name: string | null }[]; roads: { kind: string; label: string; name: string | null }[];
   evac: { id: number; label: string }[] };
 export type TacFeature = { id: number; kind: string; kind_label: string; label: string | null; geom: Geom; at: string; author?: string | null;
-  analysis?: Exposure; props?: { status?: string; team?: string | null; pct?: number } | null };
+  analysis?: Exposure; props?: { status?: string; team?: string | null; pct?: number; wstepna?: boolean; basis?: string } | null;
+  /** obiekt postawiony przez AI samodzielnie, jeszcze niepotwierdzony przez człowieka (numer czynności AI) */
+  ai_pending?: number | null };
 export type HzZone = { kind: "hz_zone" | "hz_evac"; label: string; geom: Geom; toward?: number; analysis: Exposure };
 export type Hazmat = { un: string | null; name: string | null; kemler: string | null; adr_class: string | null; zone_m: number | null;
   evac_m: number | null; sector_deg: number; note: string | null; at: string; by?: string | null; evac_ordered: string[];
@@ -194,11 +196,14 @@ export type Proposal = { id: number; at: string; incident_id: number | null; are
   title: string; params: any; reason: string | null; source: string; status: string; decided_by_name?: string | null;
   decided_at?: string | null; decision_note?: string | null; provider?: string | null;
   /** rój: agent (podpis), ryzyko (low = autopilot może wykonać sam), priorytet, uwagi Krytyka, unieważnienie przez plan */
-  agent?: string | null; agent_name?: string | null; risk?: "low" | "ops"; priority?: number; auto?: boolean;
-  critique?: Critique[] | null; superseded_by?: number | null };
+  agent?: string | null; agent_name?: string | null; risk?: "low" | "ops" | "never"; priority?: number; auto?: boolean;
+  critique?: Critique[] | null; superseded_by?: number | null;
+  /** autonomia „z oknem Cofnij”: czynność wykonana przez AI czeka na potwierdzenie człowieka do `confirm_by` */
+  confirm_by?: string | null; confirmed_at?: string | null; confirmed_by_name?: string | null; awaiting_confirm?: boolean;
+  effects_text?: string | null; effects?: { features?: number[]; dispatch?: { incident_id: number; unit_id: string }[] } | null };
 export type Critique = { agent: string; level: "konflikt" | "ryzyko" | "uwaga" | string; text: string; ref?: number | null };
 /** Rój agentów: karty agentów z poziomem autonomii i „co widzi”, strumień czynności, fakty. */
-export type SwarmLevel = "auto" | "propose" | "off";
+export type SwarmLevel = "auto" | "auto_low" | "propose" | "off";
 export type SwarmAgent = { id: string; name: string; role: string; icon: string; scope: "incident" | "area"; order: number;
   level: SwarmLevel; level_label: string; last_tick: string | null; last_ms: number | null; last_error: string | null;
   pending: number; total: number; auto: number; sees: string[] };
@@ -210,13 +215,20 @@ export interface SwarmSource {
   incident(iid: number): Promise<SwarmStatus>;
   area?(): Promise<SwarmStatus>;
   setLevel?(agent: string, level: SwarmLevel, iid: number): Promise<unknown>;
+  /** poziom dla obszaru (KP / KW / kraj); agent „*” — wszyscy; „inherit” — jak obszar nadrzędny */
+  setAreaLevel?(agent: string, level: SwarmLevel | "inherit", areaId: string): Promise<unknown>;
   undo(pid: number): Promise<unknown>;
+  confirm?(pid: number): Promise<unknown>;
+  confirmAll?(iid: number): Promise<unknown>;
 }
 export const apiSwarm: SwarmSource = {
   incident: (iid) => get(`/api/swarm/incidents/${iid}`),
   area: () => get("/api/swarm/area"),
   setLevel: (agent, level, iid) => post("/api/swarm/autonomy", { agent, level, incident_id: iid }),
+  setAreaLevel: (agent, level, areaId) => post("/api/swarm/autonomy", { agent, level, area_id: areaId }),
   undo: (pid) => post(`/api/swarm/proposals/${pid}/undo`, {}),
+  confirm: (pid) => post(`/api/swarm/proposals/${pid}/confirm`, {}),
+  confirmAll: (iid) => post("/api/swarm/confirm-all", { incident_id: iid }),
 };
 export type AiEvent = { type: "start" | "tool" | "text" | "link" | "proposal" | "notice" | "error" | "done"; [k: string]: any };
 export type AiMeta = { provider: string; configured: string; model: string | null; daily_limit: number; used_today: number;

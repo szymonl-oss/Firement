@@ -9,7 +9,9 @@ Reguły:
 4. pojedyncze dysponowanie PSP zostawia komendę bez gotowego zastępu PSP → uwaga (z odesłaniem do planu sił, jeśli jest);
 5. propozycja terenowa policzona przy innej sytuacji (inny podpis planu: wiatr, strefy, siły) → wygaszenie
    „nieaktualna”; Teren policzy nową;
-6. trasa zastępu w drodze przez obszar, do którego ogień może dojść w ciągu 60 min → uwaga w dzienniku (autopilot).
+6. trasa zastępu w drodze przez obszar, do którego ogień może dojść w ciągu 60 min → uwaga w dzienniku (autopilot);
+7. SD / PPS / miejsce zbiórki wewnątrz strefy zagrożenia (także wstępnej z pakietu startowego AI) → jak w regule 1.
+Czynności wykonane samodzielnie przez AI podlegają tym samym regułom — Krytyk patrzy na obiekty mapy, nie na autora.
 Krytyk nie dysponuje i nie rysuje sam — tylko uwagi, wygaszenie nieaktualnych i propozycje korekty.
 """
 from __future__ import annotations
@@ -58,9 +60,29 @@ def _hazmat(iid: int) -> bool:
         return False
 
 
+def _in_zone(ctx, lon: float, lat: float) -> str | None:
+    """Miejsce wewnątrz strefy zagrożenia na mapie (także wstępnej z pakietu startowego AI)."""
+    from shapely.geometry import Point, shape
+    pt = Point(lon, lat)
+    for z in ctx.features_of("strefa"):
+        g = z.get("geom") or {}
+        if g.get("type") not in ("Polygon", "MultiPolygon"):
+            continue
+        try:
+            if shape(g).contains(pt):
+                return "wewnątrz strefy zagrożenia" + (" wstępnej (AI)" if (z.get("props") or {}).get("wstepna") else "") \
+                    + (f" „{z['label']}”" if z.get("label") else "")
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
 def _site_risk(ctx, lon: float, lat: float) -> str | None:
     wind = ctx.fact("wiatr_za_60")
     fire = ctx.fact("ogien_za_60")
+    zone = _in_zone(ctx, lon, lat)
+    if zone:
+        return zone
     if _in_fire(fire, lon, lat):
         return "w zasięgu ognia za 60 min (model poglądowy)"
     if wind and wind.get("significant") and (ctx.inc["kind"] in WIND_KINDS or _hazmat(ctx.iid)):
@@ -146,7 +168,7 @@ def _rule_coverage(pending: list[dict]) -> int:
             continue
         mode = (db.query_rows("SELECT mode FROM op_incident WHERE id = %s", (p["incident_id"],)) or [{"mode": "real"}])[0]["mode"]
         home = _home_kp(sorted(psp))
-        ready = _ready_psp(sorted(set(home.values())), mode)
+        ready = _ready_psp(sorted(set(home.values())), mode, engines=True)
         used: dict[str, int] = {}
         for u in psp:
             if home.get(u):

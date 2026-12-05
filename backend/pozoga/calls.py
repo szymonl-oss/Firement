@@ -42,6 +42,35 @@ NEEDS = {"drzewo_droga": "PIL", "drzewo_budynek": "PIL", "dach": "SCD", "zalanie
 WORK_MIN = {"drzewo_droga": 35, "drzewo_budynek": 60, "linia": 30, "dach": 75, "zalanie_piwnica": 60,
             "zalanie_droga": 45, "inne": 40}
 INCIDENT_KIND = {"zalanie_piwnica": "podtopienie", "zalanie_droga": "podtopienie"}
+# rodzaj zdarzenia z treści zgłoszenia spoza kategorii wichurowych (pilne → zdarzenie, etap I); kolejność ma znaczenie
+TEXT_KIND = [
+    ("chemiczne", r"wyciek|substancj|chemi|cystern|\bun\s*\d{4}|amoniak|chlor\b|opary"),
+    ("co_gaz", r"czad|tlenek węgla|ulatni|zapach gazu|\bgaz\b|gazu\b"),
+    ("pozar_lasu", r"(pali|pożar|ogień|dym).{0,40}(las|traw|łąk|ściern|nieużyt|torfow)|(las|traw|łąk|ściern).{0,40}(pali|pożar|ogień)"),
+    ("pozar_budynku", r"pali się|pożar|płonie|ogień|dym z|dymi|zadymien"),
+    ("mz_drogowe", r"wypadek|zderzen|kolizj|potrąc|dachował|uwięzion.{0,20}(aut|pojazd|samoch)"),
+    ("budowlane", r"zawal|runął|runęł|katastrofa budowlana|osunął się (strop|dach)"),
+    ("woda_lod", r"tonie|topi się|pod lodem|załamał.{0,10}lód|w wodzie"),
+    ("poszukiwania", r"zaginion|zaginął|zaginęł"),
+]
+STRONG_KIND = ("chemiczne", "co_gaz", "pozar_lasu", "pozar_budynku")
+PERSONS_RE = r"(w środku|wewnątrz|uwięzion|ludzie|osob|dzieci|ranny|ranni|nieprzytomn|poszkodowan)"
+
+
+def incident_kind(call: dict) -> str:
+    """Rodzaj zdarzenia dla zgłoszenia: kategoria kolejki (zalania → podtopienie, drzewa/linie/dachy → wichura),
+    dla „inne” — słowa kluczowe treści (reguła jawna, nie model); bez dopasowania — „inne”."""
+    import re
+    t = (call["text"] or "").lower()
+    # pożar / substancja / czad w treści są ważniejsze niż kategoria szkody wichurowej („pali się dom” to nie „uszkodzony dach”)
+    strong = next((k for k, rx in TEXT_KIND if k in STRONG_KIND and re.search(rx, t)), None)
+    if strong:
+        return strong
+    if call["category"] in INCIDENT_KIND:
+        return INCIDENT_KIND[call["category"]]
+    if call["category"] != "inne":
+        return "wichura"
+    return next((k for k, rx in TEXT_KIND if re.search(rx, t)), "inne")
 FLAGS = {"zycie": "zagrożenie życia", "droga": "blokuje drogę", "energia": "linia energetyczna", "budynek": "budynek / pojazd"}
 STATUS = ("nowe", "przydzielone", "w realizacji", "załatwione", "scalone", "odrzucone")
 OPEN = ("nowe", "przydzielone", "w realizacji")
@@ -84,7 +113,7 @@ def _iso(r: dict) -> dict:
 RX = {
     "drzewo": r"drzew\w*|konar\w*|gałę\w*|gałąź|świerk\w*|sosn\w*|topol\w*|brzoz\w*|wiatroł\w*|powalon\w*|złaman\w*",
     "linia": r"lini\w* (?:energetyczn|elektryczn|napowietrzn|średni|niskieg)\w*|przew[óo]d\w*|słup\w*|kabl\w*|iskrz\w*|zerwan\w* lini\w*|pod napięciem",
-    "dach": r"dach\w*|poszyci\w*|blach\w*|papa|pap[ęy]|komin\w*|zerwał\w* dach|pokryci\w*",
+    "dach": r"\bdach\w*|\bposzyci\w*|\bblach\w*|\bpapa\b|\bpap[ęy]\b|\bkomin\w*|\bpokryci\w*",
     "zalanie": r"zalan\w*|zalewa\w*|podtopi\w*|wod[ay] w piwnic\w*|woda w\w*|piwnic\w*|przepust\w*|kałuż\w*|rozlewisk\w*|wylał\w*|nawaln\w*",
     "droga_txt": r"\bdrog\w*|jezdni\w*|ulic\w*|\bul\.|przejazd\w*|przejeźdz\w*|\btor(?:y|ach|ów)\b|tras\w*|krajow\w*|wojewódzk\w*|\bDK\s?\d+|\bS\d+\b|autostrad\w*|nieprzejezdn\w*",
     "budynek": r"\bdom\w*|budyn\w*|garaż\w*|samoch[óo]d\w*|aut[oa]\b|autem|pojazd\w*|altan\w*|szkoł\w*|\bblok(?:u|i|ach|iem|ów)?\b|kamienic\w*|ogrodzeni\w*|wiat[ay]\b|\bdach\w*",
@@ -298,7 +327,49 @@ def create(user: dict | None, text: str, lat: float, lon: float, address: str | 
     dup = find_duplicate(call)
     if dup:
         _propose_merge(call, dup)
+    elif "zycie" in (c["flags"] or []) or pr == 1:
+        _propose_incident(get(cid))
     return get(cid)
+
+
+def _propose_incident(call: dict) -> dict | None:
+    """Etap I: zgłoszenie z zagrożeniem życia / pilne → zdarzenie od razu (agent Zgłoszenia; przy poziomie „auto”
+    wykonuje sam, z „Cofnij”), a utworzenie zdarzenia uruchamia pakiet startowy (siły, strefa, trasy)."""
+    import contextlib
+    import os
+    from .ai import proposals
+    from .swarm.agent import acting
+    # POZOGA_AUTONOMY_ON_CREATE=0 — bez autonomii przy wpływie (zostaje propozycja do decyzji)
+    on = os.environ.get("POZOGA_AUTONOMY_ON_CREATE", "1") != "0"
+    with acting("zgloszenia") if on else contextlib.nullcontext():
+        return proposals.create(
+            "zdarzenie_ze_zgloszenia", {"call_id": call["id"]},
+            f"Zgłoszenie #{call['id']} ({call['category_label']}, {call['reason'] or 'pilne'}) — zdarzenie od razu, bez "
+            "czekania na przydział z kolejki; pakiet startowy dobierze siły.",
+            area_id=call["kppsp_id"] or call["area_id"], source="zgloszenia", dedup=f"zdz:{call['id']}", ttl_min=15)
+
+
+def incident_from_call(cid: int, user: dict | None, note: str | None = None) -> dict:
+    """Zgłoszenie → zdarzenie (bez przydziału zastępu — siły dobiera pakiet startowy / dyżurny)."""
+    c = get(cid)
+    if c["status"] != "nowe":
+        raise ValueError(f"Zgłoszenie #{cid} jest już {c['status']}")
+    import re
+    kind = incident_kind(c)
+    label = c["category_label"] if c["category"] != "inne" else live.KINDS[kind]
+    title = f"{label.capitalize()} — {c['address'] or c['gmina'] or 'zgłoszenie'} (zgł. #{c['id']})"
+    inc = live.create(user, kind, c["lat"], c["lon"], title[:200], c["address"],
+                      c["text"] + (f" ({note})" if note else ""), c["priority"], c["mode"], hooks=False)
+    db.execute("UPDATE op_call SET status = 'w realizacji', incident_id = %s, updated_at = now() WHERE id = %s",
+               (inc["id"], cid))
+    # zagrożenie życia ze zgłoszenia → co najmniej 1 osoba zagrożona (wiersz wytycznych z osobami); dalej KDR
+    if "zycie" in (c["flags"] or []) or re.search(PERSONS_RE, (c["text"] or "").lower()):
+        try:
+            live.set_psp(inc["id"], user, params={"persons": 1})
+        except Exception as e:  # noqa: BLE001
+            log.warning("zgłoszenie #%s: osoby: %s", cid, e)
+    live.run_create_hooks(inc["id"])
+    return live.detail(inc["id"])
 
 
 GROUP = {"drzewo_droga": "drzewo", "drzewo_budynek": "drzewo", "zalanie_piwnica": "woda", "zalanie_droga": "woda"}
@@ -665,6 +736,17 @@ def _p_title_assign(p: dict) -> str:
     return f"Przydziel {name}: {ids}" + (f" (ok. {_hm(p['minutes'])})" if p.get("minutes") else "")
 
 
+def _p_validate_incident(p: dict) -> dict:
+    if not p.get("call_id"):
+        raise ValueError("brak zgłoszenia")
+    return {"call_id": int(p["call_id"])}
+
+
+def _call_status(cid) -> str | None:
+    r = db.query_rows("SELECT status FROM op_call WHERE id = %s", (int(cid),))
+    return r[0]["status"] if r else None
+
+
 def _register() -> None:
     from .ai import proposals
     if on_incident_closed not in live.CLOSE_HOOKS:
@@ -672,6 +754,11 @@ def _register() -> None:
     proposals.register("scalenie", "scalenie zgłoszeń", check=_p_check_merge,
                        title=lambda p: f"Scal zgłoszenie #{p['call_id']} z #{p['into']} (to samo miejsce)",
                        validate=_p_validate_merge, execute=lambda p, user, tag: merge(p["call_id"], p["into"], user))
+    proposals.register("zdarzenie_ze_zgloszenia", "zdarzenie z pilnego zgłoszenia",
+                       check=lambda p: None if _call_status(p["call_id"]) == "nowe" else "zgłoszenie już obsłużone",
+                       title=lambda p: f"Utwórz zdarzenie ze zgłoszenia #{p['call_id']} (pilne)",
+                       validate=_p_validate_incident,
+                       execute=lambda p, user, tag: incident_from_call(int(p["call_id"]), user, tag.strip()))
     proposals.register("przydzial", "przydział zgłoszeń", check=_p_check_assign, title=_p_title_assign,
                        validate=_p_validate_assign, editable=("unit_id",),
                        execute=lambda p, user, tag: assign(p["calls"], p["unit_id"], user, note=tag))

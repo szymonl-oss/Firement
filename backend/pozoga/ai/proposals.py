@@ -1,6 +1,10 @@
-"""Propozycje AI do akceptacji człowieka.
+"""Propozycje AI do akceptacji człowieka — albo czynności wykonane przez AI samodzielnie, z „Cofnij” (etap I).
 
-Zasada: AI tylko proponuje. Przyjęcie wykonuje działanie istniejącą ścieżką (live.dispatch, live.dispatch_status,
+Autonomia (`ai.autonomy`, `swarm.agent.may_auto`): agent roju z poziomem „auto” wykonuje sam czynności odwracalne
+(pakiet startowy: siły, strefa wstępna, SD/PPS, trasy), z rejestrem skutków, oknem potwierdzenia i „Cofnij”;
+czynności nieodwracalne (ewakuacja ludności, komunikaty, zamknięcie zdarzenia) zawsze czekają na człowieka.
+
+Zasada dla propozycji: Przyjęcie wykonuje działanie istniejącą ścieżką (live.dispatch, live.dispatch_status,
 live.set_status, live.add_log, team.emit) jako zatwierdzający człowiek, z jego uprawnieniem i obszarem — a dziennik
 zmian zapisuje „zaproponowało AI, zatwierdził(a) X”. Propozycja wygasa, gdy sytuacja się zmieni (jednostka zajęta,
 etap już zmieniony, zdarzenie zakończone) albo minie jej czas.
@@ -119,7 +123,8 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
     store.ensure()
     inc = live.get(incident_id) if incident_id else None
     who = A.CURRENT.get() or ("asystent" if source == "chat" else A.KIND_OWNER.get(kind))
-    if who and who != "asystent" and inc is not None and _level(who, inc) == "off":
+    lvl = _level(who, inc, area_id) if who and who != "asystent" else None
+    if lvl == "off":
         return _skip(who, kind, "agent wyłączony")
     p = _validate(kind, dict(params or {}), inc)
     if (inc is not None or kind in EXT) and check(kind, p, inc):
@@ -134,7 +139,18 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
         return None
     prio = A.priority(kind)
     title = _title(kind, p, inc)
-    auto = bool(A.CURRENT.get() and who != "asystent" and inc is not None and A.risk(kind) == "low" and _level(who, inc) == "auto")
+    # autonomia: tylko agent roju w takcie (nie czat), poziom „auto” (ops odwracalne) albo „auto wpisy” (tylko low),
+    # nigdy czynności nieodwracalne; ops dodatkowo przez bezpieczniki (limit, rezerwa KP, pewna lokalizacja)
+    auto = bool(A.CURRENT.get() and who != "asystent" and lvl and A.may_auto(kind, p, lvl)
+                and (inc is not None or kind in EXT or A.risk(kind, p) == "low"))
+    held = None
+    if auto and A.risk(kind, p) == "ops":
+        from . import autonomy
+        from .team_ai import ai_user
+        held = autonomy.safeguard(kind, p, inc, ai_user()["id"])
+        if held:
+            auto = False
+            reason = ((reason or "") + f" [AI nie wykonało samo: {held} — decyzja człowieka.]").strip()
     if incident_id and not auto:
         open_ = db.query_rows("""SELECT id, priority, title FROM ai_proposal WHERE incident_id = %s AND status = 'oczekuje'
                                  ORDER BY priority, at""", (incident_id,))
@@ -157,8 +173,9 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
         from .team_ai import ai_user
         try:
             return decide(out["id"], ai_user(), True, auto=True)
-        except ValueError as e:      # nieaktualna w chwili wykonania — zostaje jako wygasła
-            log.info("autopilot #%s: %s", out["id"], e)
+        except (ValueError, LookupError) as e:      # nieaktualna w chwili wykonania — zostaje jako wygasła
+            log.info("autonomia #%s: %s", out["id"], e)
+            _expire(out["id"], f"nie wykonano: {e}"[:300])
             return get(out["id"])
     if emit:
         team.emit("proposal", f"Propozycja AI: {title}", aid, "incident" if incident_id else "proposal",
@@ -166,9 +183,9 @@ def create(kind: str, params: dict, reason: str | None = None, *, incident_id: i
     return out
 
 
-def _level(agent: str, inc: dict) -> str:
+def _level(agent: str, inc: dict | None, area_id: str | None = None) -> str:
     from ..swarm import blackboard
-    return blackboard.level(agent, inc)
+    return blackboard.level(agent, inc, None if inc else area_id)
 
 
 def _skip(agent: str | None, kind: str, why: str) -> None:
@@ -198,18 +215,26 @@ def supersede(pid: int, by: int, why: str) -> None:
 
 
 def undo(pid: int, user: dict | None) -> dict:
-    """Cofnięcie czynności wykonanej przez autopilot: wpis w dzienniku zostaje, ale jest przekreślony (dziennik akcji
-    jest niezmienialny); propozycja dostaje status „cofnięta”."""
+    """Cofnięcie czynności wykonanej przez AI samodzielnie. Czynność operacyjna — według rejestru skutków
+    (`ai.autonomy.undo_effects`: odwołanie zastępów, usunięcie obiektów mapy, przywrócenie statusów i zgłoszeń);
+    wpisy w dzienniku zostają, ale przekreślone (dziennik akcji jest niezmienialny). Status „cofnięta”."""
+    from . import autonomy
     pr = get(pid)
     if not pr.get("auto") or pr["status"] != "przyjęta":
         raise ValueError("Cofnąć można tylko czynność wykonaną automatycznie")
-    db.execute("""UPDATE op_log SET retracted_at = now(), retracted_by = %s
-                  WHERE incident_id = %s AND data->>'proposal' = %s AND retracted_at IS NULL""",
-               ((user or {}).get("id"), pr["incident_id"], str(pid)))
-    db.execute("UPDATE ai_proposal SET status = 'cofnięta', decision_note = %s WHERE id = %s",
-               (f"cofnięte ({auth.signature(user) or 'system'})", pid))
-    auth.audit("ai_proposal_undo", "ai_proposal", str(pid), {"title": pr["title"], "agent": pr.get("agent")},
+    left = autonomy.undo_effects(pr.get("effects") or {}, user, pid) if pr.get("effects") else []
+    if pr["incident_id"]:
+        db.execute("""UPDATE op_log SET retracted_at = now(), retracted_by = %s
+                      WHERE incident_id = %s AND data->>'proposal' = %s AND retracted_at IS NULL""",
+                   ((user or {}).get("id"), pr["incident_id"], str(pid)))
+    note = f"cofnięte ({auth.signature(user) or 'system'})" + (f"; nie cofnięto: {'; '.join(left)}" if left else "")
+    db.execute("UPDATE ai_proposal SET status = 'cofnięta', decision_note = %s WHERE id = %s", (note[:500], pid))
+    auth.audit("ai_proposal_undo", "ai_proposal", str(pid), {"title": pr["title"], "agent": pr.get("agent"),
+                                                             "effects": pr.get("effects"), "left": left},
                pr["area_id"], user=user)
+    if pr.get("effects"):
+        team.emit("proposal_decision", f"Cofnięto czynność AI: {pr['title']} ({auth.signature(user) or 'system'})",
+                  pr["area_id"], "incident" if pr["incident_id"] else "proposal", str(pr["incident_id"] or pid), user)
     return get(pid)
 
 
@@ -218,7 +243,11 @@ def _out(r: dict) -> dict:
     x = _iso(r)
     x["kind_label"] = KINDS.get(r["kind"], r["kind"])
     x["agent_name"] = A.name_of(r.get("agent"))
-    x["risk"] = A.risk(r["kind"])
+    x["risk"] = A.risk(r["kind"], r.get("params"))
+    if r.get("effects"):
+        from . import autonomy
+        x["effects_text"] = autonomy.summary(r["effects"])
+    x["awaiting_confirm"] = bool(r.get("auto") and r["status"] == "przyjęta" and r.get("confirm_by") and not r.get("confirmed_at"))
     return x
 
 
@@ -295,8 +324,13 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
     if why:
         _expire(pid, why)
         raise ValueError(f"Propozycja nieaktualna: {why}")
-    tag = f"z propozycji AI #{pid}"
+    tag = f" (AI samodzielnie, #{pid} — do potwierdzenia)" if auto else f"z propozycji AI #{pid}"
     k = pr["kind"]
+    from ..swarm import agent as A
+    ops = auto and A.risk(k, p) == "ops"
+    if ops:
+        from . import autonomy
+        before = autonomy.snapshot()
     if k in EXT:
         EXT[k]["execute"](p, user, tag)
     elif k == "dysponowanie":
@@ -310,10 +344,20 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
                      author_kind="ai" if auto else "human")
     elif k == "komunikat":
         team.emit("ai", f"{p['text']} ({who}, {tag})", pr["area_id"], "proposal", str(pid), user)
+    effects = autonomy.diff(before, (user or {}).get("id")) if ops else None
     db.execute("""UPDATE ai_proposal SET status = 'przyjęta', decided_by = %s, decided_at = now(), decision_note = %s,
-                  params = %s::jsonb, auto = %s WHERE id = %s""",
-               ((user or {}).get("id"), (note or "")[:500] or None, json.dumps(p, ensure_ascii=False, default=str), auto, pid))
-    if auto:        # autopilot: bez powiadomień zespołu i wpisu „przyjęto” — czynność widać w dzienniku i w panelu roju
+                  params = %s::jsonb, auto = %s, effects = %s::jsonb,
+                  confirm_by = CASE WHEN %s THEN now() + %s * interval '1 minute' END WHERE id = %s""",
+               ((user or {}).get("id"), (note or "")[:500] or None, json.dumps(p, ensure_ascii=False, default=str), auto,
+                json.dumps(effects, ensure_ascii=False, default=str) if effects is not None else None, ops,
+                autonomy.CONFIRM_MIN if ops else 0, pid))
+    if ops:         # czynność operacyjna AI: zespół widzi ją od razu, z „Cofnij” i oknem potwierdzenia
+        team.emit("proposal", f"AI wykonało (do potwierdzenia): {pr['title']}", pr["area_id"],
+                  "incident" if inc else "proposal", str(inc["id"]) if inc else str(pid))
+        auth.audit("ai_autonomous", "ai_proposal", str(pid), {"title": pr["title"], "kind": k, "agent": pr.get("agent"),
+                                                              "effects": effects}, pr["area_id"], user=user)
+        return get(pid)
+    if auto:        # autopilot wpisów: bez powiadomień zespołu — czynność widać w dzienniku i w panelu roju
         return get(pid)
     team.emit("proposal_decision", f"Przyjęto propozycję AI: {pr['title']} ({who})", pr["area_id"],
               "incident" if inc else "proposal", str(inc["id"]) if inc else str(pid), user)
@@ -326,3 +370,4 @@ def decide(pid: int, user: dict | None, accept: bool, note: str | None = None, p
 from .. import calls as _calls  # noqa: E402,F401 — rejestruje rodzaje propozycji kolejki zgłoszeń
 from .. import forces_live as _forces  # noqa: E402,F401 — przesunięcia i podmiany zastępów
 from .. import dispatch_rules as _wg  # noqa: E402,F401 — dysponowanie wg ramowych wytycznych
+from ..swarm.agents import initial as _initial  # noqa: E402,F401 — strefa wstępna (pakiet startowy)

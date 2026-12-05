@@ -3,6 +3,7 @@
   "title": "Pożar budynku wielorodzinnego — Kościerzyna",
   "description": "Pożar mieszkania z osobami na balkonie, potem drzewo na drodze w sąsiedniej gminie. AI pilnuje dysponowania, odczytuje meldunki i proponuje sprzęt; decyzje podejmujesz Ty. Rój agentów: Prognosta (skręt wiatru), Krytyk (SD w zagrożeniu → nowe miejsce), Woda (cysterny na kilka minut → punkt czerpania).",
   "area_id": "kppsp:1331913",
+  "autonomy": "auto_low",
   "duration_s": 960,
   "users": {"A": {"login": "dyz.cw", "name": "Dyżurny SK KP (ćwiczenie)", "area": "woj:22"}},
   "asks": [0, 420, 700, 900],

@@ -40,6 +40,7 @@ PARAM_LABEL = {"persons": "osoby zagrożone", "area_m2": "powierzchnia [m²]", "
                "battalion": "kompania/batalion", "circ": "okoliczności", "object_code": "kod obiektu", "floors": "kondygnacje",
                "row": "wiersz wytycznych", "sgr": "grupy specjalistyczne", "limited": "ograniczenia"}
 CLOSE_HOOKS: list = []          # wywoływane po zamknięciu zdarzenia: fn(incident_id, user) — np. kolejka zgłoszeń
+CREATE_HOOKS: list = []         # wywoływane po utworzeniu zdarzenia: fn(incident_id) — np. pakiet startowy roju AI
 
 DDL = """
 CREATE TABLE IF NOT EXISTS op_incident (id bigserial PRIMARY KEY, kind text NOT NULL, title text NOT NULL,
@@ -335,7 +336,8 @@ def add_log(iid: int, user: dict | None, text: str, kind: str = "meldunek", data
 
 
 def create(user: dict | None, kind: str, lat: float, lon: float, title: str | None = None, address: str | None = None,
-           note: str | None = None, priority: int = 2, mode: str = "real") -> dict:
+           note: str | None = None, priority: int = 2, mode: str = "real", hooks: bool = True) -> dict:
+    """Nowe zdarzenie. `hooks=False` — bez haków (wywołujący uzupełnia dane i sam woła `run_create_hooks`)."""
     ensure()
     if kind not in KINDS:
         raise ValueError(f"rodzaj zdarzenia: {', '.join(KINDS)}")
@@ -360,7 +362,17 @@ def create(user: dict | None, kind: str, lat: float, lon: float, title: str | No
               "incident", str(iid), user)
     auth.audit("incident_create", "incident", str(iid), {"kind": kind, "title": title, "lat": lat, "lon": lon,
                                                          "mode": mode, "priority": priority}, loc["area_id"], user=user)
+    if hooks:
+        run_create_hooks(iid)
     return detail(iid)
+
+
+def run_create_hooks(iid: int) -> None:
+    for hook in list(CREATE_HOOKS):    # pakiet startowy AI: siły, strefa wstępna, SD/PPS, trasy — od razu przy zgłoszeniu
+        try:
+            hook(iid)
+        except Exception as e:  # noqa: BLE001 — błąd AI nie może zablokować przyjęcia zgłoszenia
+            logging.getLogger(__name__).exception("hak utworzenia zdarzenia #%s: %s", iid, e)
 
 
 def set_status(iid: int, status: str, user: dict | None, note: str | None = None) -> dict:
@@ -425,6 +437,30 @@ def dispatch(iid: int, unit_id: str, user: dict | None, note: str | None = None)
     team.emit("dispatch", f"#{iid} {inc['title']} — {txt}", inc["area_id"], "incident", str(iid), user)
     auth.audit("incident_dispatch", "incident", str(iid), {"unit_id": unit_id, "unit": u["name"], "minutes": eta,
                                                            "note": note}, inc["area_id"], user=user)
+    return detail(iid)
+
+
+def recall(iid: int, unit_id: str, user: dict | None, note: str | None = None) -> dict:
+    """Odwołanie zastępu (cofnięcie zadysponowania): etap „zakończony” z adnotacją „odwołany”, jednostka znów gotowa,
+    wpis w dzienniku. Zastęp na miejscu albo w powrocie nie jest odwoływany (to już decyzja KDR)."""
+    from .delta import resources
+    ensure()
+    inc = get(iid)
+    rows = db.query_rows("SELECT * FROM op_dispatch WHERE incident_id = %s AND unit_id = %s", (iid, unit_id))
+    u = _unit(unit_id)
+    if not rows or rows[0]["status"] == "zakończony":
+        raise ValueError(f"{u['name']} nie jest już w akcji przy #{iid}")
+    if rows[0]["status"] in ("na miejscu", "powrót"):
+        raise ValueError(f"{u['name']} jest już {rows[0]['status']} — odwołanie należy do KDR")
+    db.execute("""UPDATE op_dispatch SET status = 'zakończony', done_at = now(),
+                  note = trim(coalesce(note, '') || ' [odwołany]') WHERE id = %s""", (rows[0]["id"],))
+    if inc["mode"] == "real":
+        resources.set_status(unit_id, "gotowa", None)
+    txt = f"Odwołano: {u['name']}" + (f" ({note})" if note else "")
+    add_log(iid, user, txt, "dysponowanie", {"unit_id": unit_id, "recalled": True}, emit=False)
+    team.emit("dispatch", f"#{iid} {inc['title']} — {txt}", inc["area_id"], "incident", str(iid), user)
+    auth.audit("incident_recall", "incident", str(iid), {"unit_id": unit_id, "unit": u["name"], "note": note},
+               inc["area_id"], user=user)
     return detail(iid)
 
 
@@ -517,3 +553,4 @@ from . import casualties as _casualties  # noqa: E402,F401 — poszkodowani zasi
 from . import ewidencja as _ewidencja  # noqa: E402,F401 — przypomnienie o IzZ przy zamknięciu
 from . import hazmat as _hazmat  # noqa: E402,F401 — substancja → okoliczność „subst”, propozycja ewakuacji strefy
 from . import objects as _objects  # noqa: E402,F401 — karta obiektu → kod obiektu i kondygnacje (PSP_AUTO)
+from .swarm.agents import initial as _initial  # noqa: E402,F401 — pakiet startowy AI przy utworzeniu zdarzenia

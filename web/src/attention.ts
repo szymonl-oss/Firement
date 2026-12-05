@@ -63,6 +63,20 @@ export function liveItems(live: { incidents: Incident[]; proposals: any[]; calls
       tier: t, source: `asystent AI${p.provider ? ` (${p.provider})` : ""}`, at: p.at,
       link: { view: "mapa", area: areaId, params: { panel: "ai", ...(p.incident_id ? { op: String(p.incident_id) } : {}) } } });
   }
+  // czynności wykonane przez AI samodzielnie, czekające na potwierdzenie (autonomia „z oknem Cofnij”) — jedna pozycja
+  const un = live.proposals.filter((p) => p.awaiting_confirm && (() => {
+    const inc = p.incident_id ? incById.get(p.incident_id) : null;
+    return inc ? inArea(inc, areaId) : !p.area_id || areaId === "pl" || p.area_id === areaId || p.area_id.startsWith(areaId);
+  })());
+  if (un.length) {
+    const over = un.filter((p) => p.confirm_by && Date.parse(p.confirm_by) < now);
+    const ids = [...new Set(un.map((p) => p.incident_id).filter(Boolean))];
+    out.push({ id: "ai:unconfirmed", kind: "ai", title: `Niepotwierdzone czynności AI: ${un.length}`,
+      why: (over.length ? `po oknie potwierdzenia: ${over.length}; ` : "w oknie potwierdzenia; ") + "AI wykonało je samo — potwierdź albo cofnij"
+        + (ids.length ? ` (zdarzenia: ${ids.slice(0, 6).map((i) => `#${i}`).join(", ")})` : ""),
+      tier: T(over.length ? 1 : 2, 2, 3, 3, 3), source: "rój agentów AI", at: un[0].at,
+      link: { view: "mapa", area: areaId, params: ids.length === 1 ? { op: String(ids[0]) } : { panel: "ai" } } });
+  }
   const calls = live.calls.filter((c) => ["nowe", "przydzielone", "w realizacji"].includes(c.status) && inArea(c, areaId));
   const p1 = calls.filter((c) => c.priority === 1 && c.status === "nowe");
   for (const c of p1.slice(0, 5)) {
@@ -98,7 +112,8 @@ export function useAttention(enabled = true) {
     const ru = new Map((srv?.report_up ?? []).map((r) => [r.id, r.why]));
     const now = Date.now();
     const li = live.available ? liveItems(live, areaId, ru, now) : [];
-    const all = [...li, ...(srv?.area_id === areaId ? srv.items : [])].map((x) => ({ ...x, t: x.tier[prof.id] ?? 3 }));
+    const mine = new Set(li.map((x) => x.id));     // ta sama pozycja z serwera i z dziennika (np. „ai:unconfirmed”) — raz
+    const all = [...li, ...(srv?.area_id === areaId ? srv.items.filter((x) => !mine.has(x.id)) : [])].map((x) => ({ ...x, t: x.tier[prof.id] ?? 3 }));
     // tier 3 akcji na szczeblu KW/KG — jedna pozycja zbiorcza zamiast listy małych zdarzeń
     const small = all.filter((x) => x.kind === "akcja" && x.t === 3);
     let items = all.filter((x) => !(x.kind === "akcja" && x.t === 3));

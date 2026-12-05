@@ -218,6 +218,18 @@ def remove_feature(iid: int, fid: int, user: dict | None) -> None:
     auth.audit("tactical_feature_remove", "incident", str(iid), {"feature": fid}, inc["area_id"], user=user)
 
 
+def restore_feature(fid: int, user: dict | None, note: str | None = None) -> None:
+    """Przywrócenie usuniętego elementu rysunku (cofnięcie czynności AI)."""
+    ensure()
+    r = db.query_rows("""UPDATE op_feature SET removed_at = NULL, removed_by = NULL WHERE id = %s AND removed_at IS NOT NULL
+                         RETURNING incident_id, kind, label""", (fid,))
+    if not r:
+        return
+    name = FEATURES.get(r[0]["kind"], ("", r[0]["kind"]))[1] + (f" „{r[0]['label']}”" if r[0]["label"] else "")
+    live.add_log(r[0]["incident_id"], user, f"Mapa taktyczna: przywrócono {name}" + (f" ({note})" if note else ""), "uwaga",
+                 {"feature": fid}, emit=False)
+
+
 # ------------------------------------------------------------------ analiza obszaru
 def exposure(geom: dict, with_roads: bool = True, evac: list[dict] | None = None) -> dict:
     """Ludność i budynki (komórki siatki × udział powierzchni), obiekty wrażliwe i Seveso w obszarze, przecięte drogi

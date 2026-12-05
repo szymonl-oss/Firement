@@ -141,3 +141,37 @@ def test_record_bus_accident(tmp_path, monkeypatch):
     assert next(a for a in [e for e in ev if e["type"] == "swarm"][-1]["snap"]["agents"] if a["id"] == "prognosta")["level"] == "propose"
     assert daily["exercise"]["id"] == "wypadek-autobusu" and daily["total"] == 1 and daily["report_up"]
     assert not db.query_rows("SELECT 1 FROM pg_namespace WHERE nspname = 'pozoga_live_rec'")
+
+
+def test_record_autonomy(tmp_path, monkeypatch):
+    """Ćwiczenie „Zgłoszenie od zera”: pilne zgłoszenie → zdarzenie AI → pakiet wykonany samodzielnie (siły, strefa, SD/PPS),
+    potwierdzenia, cofnięcie zastępu, poziom „propozycje” dla komendy → kolejne zdarzenie tylko z propozycjami."""
+    monkeypatch.setenv("POZOGA_AI_PROVIDER", "offline")
+    monkeypatch.setenv("POZOGA_SWARM_FETCH", "0")
+    try:
+        db.query_rows("SELECT 1 FROM ops_unit LIMIT 1")
+        from pozoga.api import area
+        area.hierarchy()
+    except Exception as e:  # noqa: BLE001
+        pytest.skip(f"brak bazy lub rejestru sił: {e}")
+    live_record.run(tmp_path, only=["zgloszenie-autonomia"])
+    rec = json.loads((tmp_path / "live" / "zgloszenie-autonomia.json").read_text())
+    assert rec["autonomy"] == "auto"
+    ev = rec["events"]
+    creates = [e for e in ev if e["type"] == "create"]
+    assert len(creates) == 4 and creates[0]["t"] == 0 and creates[0]["incident"]["kind"] == "pozar_budynku"
+    first = creates[0]["incident"]["id"]
+    props = [e["p"] for e in ev if e["type"] == "proposal"]
+    p1 = [p for p in props if p["incident_id"] == first]
+    auto1 = {p["kind"] for p in p1 if p["auto"] and p["status"] == "przyjęta"}
+    assert {"dysponowanie", "strefa_wstepna", "miejsce_sd", "miejsce_pps"} <= auto1
+    assert all(p["risk"] != "never" for p in props if p["auto"])                  # nieodwracalne nigdy same
+    assert any(e["type"] == "undo" for e in ev) and sum(e["type"] == "confirm" for e in ev) >= 3
+    assert any(e["type"] == "level" and e["level"] == "propose" for e in ev)
+    cas = [p for p in props if p["incident_id"] == creates[1]["incident"]["id"] and p["kind"] == "strefa_wstepna"]
+    assert cas and cas[0]["auto"] and "klin" in cas[0]["title"]
+    last = creates[3]["incident"]["id"]
+    assert not any(p["auto"] for p in props if p["incident_id"] == last)
+    tac = [e for e in ev if e["type"] == "tactical" and e["iid"] == first]
+    assert tac                                                                   # mapa taktyczna zdarzenia z pilnego zgłoszenia
+    assert any(p["agent"] == "kw" and p["kind"] == "meldunek_zbiorczy" for p in props)

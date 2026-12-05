@@ -115,6 +115,7 @@ def sdb(ldb, monkeypatch):
     monkeypatch.setattr(store, "_DONE", False)
     monkeypatch.setenv("POZOGA_AI_PROVIDER", "offline")
     monkeypatch.setenv("POZOGA_SWARM_FETCH", "0")
+    monkeypatch.setenv("POZOGA_AUTONOMY_DEFAULT", "auto_low")      # stary autopilot; pełna autonomia: test_autonomy.py
     yield
 
 
@@ -136,7 +137,7 @@ def test_tick_attribution_trace_and_levels(sdb):
     coordinator.tick([iid])
     assert not db.query_rows("""SELECT 1 FROM ai_proposal WHERE incident_id = %s AND agent = 'dysponent'
                                 AND status = 'oczekuje'""", (iid,))
-    assert blackboard.level("dysponent", live.get(iid)) == "off" and blackboard.level("woda", live.get(iid)) == "auto"
+    assert blackboard.level("dysponent", live.get(iid)) == "off" and blackboard.level("woda", live.get(iid)) == "auto_low"
 
 
 def test_autopilot_low_risk_and_undo(sdb):
@@ -203,9 +204,9 @@ def test_swarm_api_and_autonomy(sdb):
     r = a.get(f"/api/swarm/incidents/{iid}")
     assert r.status_code == 200
     j = r.json()
-    assert [x["id"] for x in j["agents"]][0] == "prognosta" and all(x["level"] == "auto" for x in j["agents"])
+    assert [x["id"] for x in j["agents"]][0] == "prognosta" and all(x["level"] == "auto_low" for x in j["agents"])
     assert any(x["last_tick"] for x in j["agents"]) and j["feed"] and all(f["agent_name"] for f in j["feed"])
-    assert "proponują" in j["note"]
+    assert "Cofnij" in j["note"] and "nieodwracalne" in j["note"]
     assert _client("krk").get(f"/api/swarm/incidents/{iid}").status_code == 403
     r = a.post("/api/swarm/autonomy", json={"agent": "woda", "level": "propose", "incident_id": iid})
     assert r.status_code == 200 and r.json()["scope"] == f"incident:{iid}"

@@ -1,0 +1,21 @@
+{
+  "_opis": "Pakiet startowy AI przy nowym zgłoszeniu — ZAŁOŻENIA KONFIGURACYJNE komendy (do ustawienia przez SK), NIE normy ani odległości normatywne. Strefa wstępna to rysunek poglądowy „do weryfikacji KDR”: oznacza, gdzie najpierw ograniczyć dostęp, zanim KDR wyznaczy strefę z rozpoznania. Wartości w tym pliku są ćwiczeniowe.",
+  "strefa_wstepna_m": {
+    "pozar_budynku": 50,
+    "mz_drogowe": 50,
+    "chemiczne": 100,
+    "co_gaz": 50,
+    "budowlane": 50,
+    "cbrne": 100
+  },
+  "hazmat_klin": {"m": 300, "deg": 60, "_opis": "klin z wiatrem przy substancji niebezpiecznej z opisu zgłoszenia (UN / tablica ADR) — założenie do czasu wpisu KDR"},
+  "pozar_lasu_godz": 1,
+  "sily_bez_wiersza": {
+    "_opis": "gdy ramowe wytyczne nie obejmują zdarzenia (np. pożar budynku bez kodu obiektu) — liczba najbliższych zastępów na start (założenie)",
+    "pozar_budynku": 2,
+    "chemiczne": 2,
+    "budowlane": 2,
+    "_inne": 1
+  },
+  "lista_dzialan_max": 4
+}

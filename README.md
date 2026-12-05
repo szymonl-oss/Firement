@@ -899,12 +899,7 @@ Agenci dzielą się wiedzą przez **tablicę** (`swarm_fact`): fakt z terminem w
 | **Krytyk** | SD / PPS / zbiórka w zasięgu ognia za 60 min albo w sektorze z wiatrem po zmianie (±45°, do 1,5 km; przy pożarach i hazmacie); ten sam zastęp w dwóch propozycjach; dysponowanie opróżniające komendę, gdy plan sił jest lepszy; ewakuacja po trasie dojazdu; propozycja liczona przy innym wietrze | wpis z uwagą | **korekta miejsca SD / PPS** (wariant z planu terenowego poza zagrożeniem); uwagi na kartach innych propozycji |
 | Dysponent, Teren, Hazmat, Medyk, Taktyka, Siły i odwody, Zgłoszenia, Sytuacja | dotychczasowe moduły (obserwator, plan terenowy, hazmat, START, mapa taktyczna, pokrycie, kolejka, meldunki) — teraz jako agenci roju | wpisy, przypomnienia | jak dotąd |
 
-**Autonomia** (`swarm_autonomy`, poziom na agenta i zdarzenie, obszar albo globalnie):
-* **autopilot niskiego ryzyka** (domyślnie) — agent sam wykonuje wyłącznie wpisy do dziennika i przypomnienia; karta pokazuje „wykonane automatycznie” i **„Cofnij”**. Dziennik jest niezmienialny, więc cofnięcie nie kasuje wpisu: oznacza go jako wycofany (przekreślony, z godziną i osobą);
-* **tylko propozycje** — wszystko czeka na decyzję;
-* **wyłączony** — agent nie pracuje przy tym zdarzeniu.
-
-Siły, trasy, strefy, miejsca i ewakuacja **nigdy** nie są wykonywane automatycznie, niezależnie od poziomu. Poziom globalny zmienia tylko administrator.
+**Autonomia** — poziomy, pakiet startowy przy zgłoszeniu, okno potwierdzenia i bezpieczniki opisuje sekcja „Autonomia AI” niżej. Dziennik jest niezmienialny, więc cofnięcie wpisu nie kasuje go: oznacza go jako wycofany (przekreślony, z godziną i osobą).
 
 **Priorytety** — przy limicie oczekujących propozycji ważniejsza wypycha najmniej ważną (status „wygasła: ustąpiła ważniejszej”):
 życie ludzi (termin ewakuacji, plan ewakuacji, plan sił, dysponowanie) > bezpieczeństwo ratowników (zmiana trasy, podmiana, korekta SD/PPS) > rozwój zdarzenia (punkt wody, SD, PPS) > logistyka > dokumentacja (wpisy, przypomnienia).
@@ -929,6 +924,51 @@ Ograniczenia:
 * Prognoza na 60 min to szacunek z prognozy godzinowej dla punktu (bez lokalnych efektów terenu); zasięg ognia — z poglądowego modelu na siatce, bez działań gaśniczych.
 * Optymalizator widzi tylko **gotowe zastępy z rejestru** i czasy dojazdu z grafu dróg; nie zna obsady, stanu technicznego ani zadań spoza systemu.
 * Agenci są regułowi i optymalizacyjni (offline, deterministyczni). Dostawca LLM, jeśli jest skonfigurowany na serwerze, może tylko przeredagować tekst — nie zmienia liczb ani decyzji.
+
+## Autonomia AI: od zgłoszenia do potwierdzenia, na każdym szczeblu
+
+AI pracuje samo **od chwili zgłoszenia**, ale wykonuje sama tylko to, co **da się w pełni cofnąć**. Każda taka czynność ma znacznik **„AI — do potwierdzenia”**, odliczanie okna, **„Potwierdź”** i **„Cofnij”**. Człowiek może w każdej chwili obniżyć poziom dla agenta, zdarzenia, komendy albo województwa.
+
+**Pakiet startowy** (agent „Dowodzący wstępny”, uruchamiany od razu przy utworzeniu zdarzenia, bez czekania na takt):
+1. **siły** — zestaw wg ramowych wytycznych dysponowania; gdy wytyczne nie obejmują zdarzenia bez doprecyzowania (np. pożar budynku bez kodu obiektu), N najbliższych zastępów (`sily_bez_wiersza` — założenie komendy);
+2. **strefa wstępna** — okrąg z tabeli `data/pakiet_startowy.json`, przy substancji z opisu (UN, tablica ADR) z **klinem z wiatrem**; przy pożarze lasu — izochrona z modelu na siatce. To **rysunek „wstępna — do weryfikacji KDR”, a nie odległość normatywna**: promienie są założeniami do ustawienia w komendzie (wartości w repozytorium są ćwiczeniowe). Strefę hazmat KDR nadal wyznacza wyłącznie jego wpis;
+3. **plan terenowy** — trasy dojazdu, SD i PPS (wariant 1 z 3), plan ewakuacji z miejscem zbiórki, gdy w strefie mieszkają ludzie;
+4. **lista działań** dla rodzaju zdarzenia (przypomnienie).
+
+**Pilne zgłoszenie** (zagrożenie życia albo priorytet 1) z kolejki staje się zdarzeniem od razu (agent Zgłoszenia), a to uruchamia pakiet. Rodzaj zdarzenia wynika z kategorii i treści — pożar, substancja albo czad w treści wygrywają z kategorią szkody wichurowej (reguła jawna, nie model).
+
+| Poziom | Co AI robi samo | Co czeka na człowieka |
+|---|---|---|
+| **auto** (domyślnie) | czynności odwracalne: zadysponowanie (z rejestrem skutków), strefa wstępna, SD / PPS, trasy, plan ewakuacji jako plan, punkt wody, wpisy, meldunki zbiorcze | czynności nieodwracalne i wstrzymane bezpiecznikiem |
+| **auto wpisy** | wpisy i przypomnienia | wszystkie czynności operacyjne |
+| **propozycje** | nic | wszystko |
+| **wył.** | agent nie pracuje | — |
+
+**Zawsze czeka na człowieka** (niezależnie od poziomu): polecenie ewakuacji ludności i termin ewakuacji, komunikaty na zewnątrz, scalenie zgłoszeń, zakończenie zdarzenia, sprowadzenie sił spoza województwa.
+
+**Cofnięcie** odwraca skutki z rejestru (`ai_proposal.effects`): zastęp odwołany (wpis „[odwołany]”, zdarzenie wraca do „zgłoszone”, gdy nie ma innych sił), obiekty mapy zdjęte, status przywrócony, przydział zgłoszenia zdjęty. **Okno potwierdzenia** — domyślnie 10 min (`POZOGA_AUTONOMY_CONFIRM_MIN`). Po oknie czynność **zostaje** (cofnięcie zadysponowania z opóźnieniem byłoby groźniejsze niż pozostawienie), a lista „Teraz” pokazuje „niepotwierdzone czynności AI”. Na mapie obiekty z czynności AI mają przerywany fioletowy kontur i etykietę, dopóki ktoś ich nie potwierdzi.
+
+**Bezpieczniki** (czynność zostaje propozycją z powodem w treści):
+* najwyżej 6 zastępów zadysponowanych przez AI na zdarzenie (`POZOGA_AUTONOMY_MAX_UNITS`);
+* w komendzie macierzystej zostaje ≥ 1 gotowy zastęp PSP. Rezerwa liczona w samochodach gaśniczych: jednostka w rejestrze to cała JRG, a zadysponowanie zabiera z niej jeden zastęp (założenie modelu);
+* zastęp spoza województwa zdarzenia — decyzja KW / KCKRiOL;
+* zdarzenie bez lokalizacji w podziale administracyjnym albo bez ustalonego rodzaju — bez autonomicznych sił.
+
+**Poziom dziedziczy się**: zdarzenie → gmina → KP → województwo → kraj → globalnie; „*” oznacza wszystkich agentów. W karcie zdarzenia (sekcja „Rój agentów”) są przełączniki dla agenta oraz dla **całej komendy** i **całego województwa** („jak wyżej” usuwa ustawienie). Domyślny poziom: `POZOGA_AUTONOMY_DEFAULT` (bazowy), `POZOGA_AUTONOMY_REAL` (tryb rzeczywisty); `POZOGA_AUTONOMY_ON_CREATE=0` wyłącza pakiet przy utworzeniu (powstaje w najbliższym takcie).
+
+**Szczeble:**
+| Szczebel | Agent | Samo (odwracalne) | Do decyzji |
+|---|---|---|---|
+| KDR (zdarzenie) | Dowodzący wstępny, Teren, Woda, Krytyk, Taktyka | strefa wstępna, SD / PPS, punkt wody, wpisy | ewakuacja ludności, zakończenie |
+| SK KP | Dysponent, Zgłoszenia, Siły | pakiet startowy, zdarzenie z pilnego zgłoszenia, przydział z kolejki | siły spoza KP z innego województwa |
+| SK KW | **Koordynator KW**, Optymalizator | plan sił MILP osobno dla każdej KP/województwa, **meldunek zbiorczy KW** co godzinę | — |
+| KCKRiOL | **Koordynator krajowy** | **zadania dla SK KW** z rekomendacji 72 h (zagrożenie ≥ wysokie), dzienny raport krajowy | moduły krajowe, pomoc międzynarodowa |
+
+API: `GET /api/swarm/autonomy?incident_id=&area_id=`, `POST /api/swarm/autonomy` (agent albo „*”, poziom albo „inherit”, zdarzenie albo obszar), `POST /api/swarm/proposals/{id}/confirm`, `POST /api/swarm/confirm-all`, `GET /api/swarm/unconfirmed?area_id=&overdue=`, `POST /api/swarm/proposals/{id}/undo`.
+
+**Ćwiczenie w demo „Zgłoszenie od zera — AI samodzielnie”:** pilne zgłoszenie pożaru domu z ludźmi → zdarzenie i pakiet w tej samej chwili; cysterna z benzyną (tablica 33/1203) → strefa i klin, plan ewakuacji; trzecie zdarzenie → meldunek zbiorczy KW; cofnięcie dalekiego zastępu; przełączenie komendy na „propozycje” → czwarte zdarzenie dostaje tylko propozycje. W odtwarzaczu „Cofnij”, „Potwierdź” i przełączniki poziomów działają lokalnie. Istniejące trzy ćwiczenia pracują na poziomie „auto wpisy” (jak dotąd: decyzje podejmuje oglądający).
+
+Ograniczenia: rejestr sił zna jednostki (JRG, OSP), a nie pojedyncze samochody — zadysponowanie zajmuje całą jednostkę w systemie. Promienie stref wstępnych i liczba zastępów bez wiersza wytycznych to założenia, nie normy. Zadania KCKRiOL wynikają z modelu zagrożeń 72 h i mają jego ograniczenia.
 
 ## Źródła danych i licencje
 

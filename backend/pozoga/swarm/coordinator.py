@@ -93,6 +93,19 @@ def tick(incident_ids: list[int] | None = None, only: set[str] | None = None, no
     return {"created": made, "expired": expired, "agents": per, "tick_at": tick_at.isoformat()}
 
 
+def on_new_incident(iid: int) -> dict | None:
+    """Hak `live.CREATE_HOOKS`: natychmiastowy takt roju dla nowego zdarzenia (bez czekania na minutowy takt) —
+    agent „Dowodzący wstępny” składa pakiet startowy, pozostali agenci zdarzenia od razu dokładają swoje.
+    Wyłączenie: POZOGA_AUTONOMY_ON_CREATE=0 (wtedy pakiet powstaje w najbliższym takcie)."""
+    import os
+    if os.environ.get("POZOGA_AUTONOMY_ON_CREATE", "1") == "0":
+        return None
+    # bez agentów wolnych i niepotrzebnych w pierwszych sekundach (ostrzeżenia obszaru, bilans wody po dojeździe) —
+    # dołożą swoje w najbliższym takcie minutowym
+    ids = {a.id for a in ordered() if a.scope == "incident"} - {"sytuacja", "woda"}
+    return tick([iid], only=ids)
+
+
 # ------------------------------------------------------------------ odczyt (API, panel „Rój”)
 def _iso(v):
     return v.isoformat() if hasattr(v, "isoformat") else v
@@ -114,7 +127,7 @@ def status(incident: dict | None = None, area_id: str | None = None, limit: int 
            WHERE (%s::bigint IS NULL OR incident_id = %s) AND at > now() - interval '24 hours' GROUP BY agent""", (iid, iid))}
     agents = []
     for a in ordered():
-        lv = blackboard.level(a.id, incident) if incident else "auto"
+        lv = blackboard.level(a.id, incident, None if incident else area_id)
         t = last.get(a.id)
         c = cnt.get(a.id) or {}
         sees = [f for f in fl if f["agent"] == a.id]
@@ -136,5 +149,7 @@ def status(incident: dict | None = None, area_id: str | None = None, limit: int 
              "title": r["title"], "status": r["status"], "auto": r["auto"], "critique": r["critique"],
              "incident_id": r["incident_id"], "kind_label": proposals.KINDS.get(r["kind"], r["kind"])} for r in acts]
     return {"incident_id": iid, "agents": agents, "feed": feed, "facts": fl,
-            "levels": LEVEL_LABEL, "note": "Agenci tylko proponują. Autopilot wykonuje sam wyłącznie czynności niskiego "
-                                           "ryzyka (wpisy, przypomnienia) — z „Cofnij”."}
+            "levels": LEVEL_LABEL, "note": "Na poziomie „auto” AI wykonuje samo czynności odwracalne (siły, strefy "
+                                           "wstępne, SD/PPS, trasy, wpisy) — każda „AI — do potwierdzenia”, z „Cofnij”. "
+                                           "Czynności nieodwracalne (ewakuacja ludności, komunikaty, zakończenie) "
+                                           "zawsze czekają na człowieka."}

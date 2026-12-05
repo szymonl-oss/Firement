@@ -28,6 +28,11 @@ ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS priority int NOT NULL DEFAULT 3
 ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS auto boolean NOT NULL DEFAULT false;
 ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS critique jsonb;
 ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS superseded_by bigint;
+-- etap I: autonomia czynności operacyjnych „z oknem Cofnij” — rejestr skutków i okno potwierdzenia
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS effects jsonb;
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS confirm_by timestamptz;
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS confirmed_at timestamptz;
+ALTER TABLE ai_proposal ADD COLUMN IF NOT EXISTS confirmed_by int;
 CREATE TABLE IF NOT EXISTS swarm_fact (incident_id bigint, area_id text, agent text NOT NULL, key text NOT NULL,
   value jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now(), valid_to timestamptz);
 CREATE UNIQUE INDEX IF NOT EXISTS swarm_fact_key ON swarm_fact (coalesce(incident_id, 0), coalesce(area_id, ''), key);

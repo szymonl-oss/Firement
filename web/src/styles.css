@@ -1440,3 +1440,12 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 .kdr-report textarea { flex: 1; font: inherit; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius);
   background: var(--surface-1, #fff); color: var(--text-primary); }
 @media (max-width: 760px) { .kdr-sheet { max-height: 62%; border-radius: 10px 10px 0 0; } .ind b { font-size: 14px; } }
+
+/* Autonomia AI (etap I): czynności wykonane przez AI czekające na potwierdzenie człowieka */
+.auto-chip.pending { background: rgba(124, 58, 237, .12); color: rgb(124, 58, 237); }
+.prop.ai-pending { border-left: 3px dashed rgb(124, 58, 237); }
+.auto-line .btn { margin-left: 6px; }
+.start-pkg h3 { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.start-pkg > .btn { margin: 0 0 6px; }
+.sw-areas { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.sw-area { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

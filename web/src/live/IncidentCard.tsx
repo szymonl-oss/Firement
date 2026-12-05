@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { cleanName } from "../ui";
 import { Close } from "../icons";
 import { STATUS, STAGES, PRIORITY, useLive, useIncident, ago, hm, type Detail, type NearUnit } from "./store";
-import { ProposalList, ReportDraft } from "./ai";
+import { ProposalList, ReportDraft, StartPackage } from "./ai";
 import { TacticalSection } from "./Tactical";
 import { EwidSection, SizeChip } from "./Ewid";
 import { WymSection } from "./Wym";
@@ -60,7 +60,8 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
         </div>
       )}
       {msg && <p className="small err" role="alert">{msg}</p>}
-      <ProposalList incidentId={id} />
+      <StartPackage incidentId={id} />
+      <ProposalList incidentId={id} exclude="wstepny" />
       <div className="row-btns inc-ai">
         <button className="btn small" onClick={() => openAi(id)}><span className="ai-tag">AI</span> Zapytaj asystenta</button>
         <ReportDraft id={id} />

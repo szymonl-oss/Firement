@@ -28,9 +28,10 @@ export default function Kdr({ id, onExit, onFocus }: { id: number; onExit: () =>
   const focused = useRef(false);
   useEffect(() => { if (d && !focused.current) { focused.current = true; onFocus(d.lat, d.lon, 14); } }, [d]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => sr.current?.stop(), []);
-  const mine = proposals.filter((p) => p.status === "oczekuje" && (p.incident_id === id
+  // do decyzji najpierw, potem czynności AI czekające na potwierdzenie (z „Potwierdź” / „Cofnij”)
+  const mine = proposals.filter((p) => (p.status === "oczekuje" || p.awaiting_confirm) && (p.incident_id === id
     || (p.incident_id == null && (p.params?.incidents || []).includes(id))))
-    .sort((a, b) => (b.priority ?? 30) - (a.priority ?? 30) || b.id - a.id);
+    .sort((a, b) => +(a.status !== "oczekuje") - +(b.status !== "oczekuje") || (b.priority ?? 30) - (a.priority ?? 30) || b.id - a.id);
   const top: Proposal[] = more ? mine : mine.slice(0, 3);
   const autos = (s?.feed || []).filter((f) => f.auto).slice(0, 3);
   const onScene = (d?.dispatches || []).filter((x) => x.status === "na miejscu" && x.onscene_at);
@@ -69,9 +70,9 @@ export default function Kdr({ id, onExit, onFocus }: { id: number; onExit: () =>
       {t?.swarm?.ogien_za_60 && <p className="kdr-note small">Na mapie: {t.swarm.ogien_za_60.text} — szacunek Prognosty, nie granica pewna.</p>}
       <section className={`kdr-sheet${sheet ? " open" : ""}`} aria-label="Najważniejsze propozycje roju">
         <button className="kdr-grip" onClick={() => setSheet((v) => !v)} aria-expanded={sheet}>
-          {mine.length ? `Propozycje roju: ${mine.length}` : "Rój: brak propozycji do decyzji"} {sheet ? "▾" : "▴"}</button>
+          {mine.length ? `Rój: do decyzji ${mine.filter((p) => p.status === "oczekuje").length}, do potwierdzenia ${mine.filter((p) => p.awaiting_confirm).length}` : "Rój: brak propozycji do decyzji"} {sheet ? "▾" : "▴"}</button>
         {sheet && <>
-          {!mine.length && <p className="small muted">Agenci obserwują. Czynności niskiego ryzyka wykonują sami — poniżej, z „Cofnij”.</p>}
+          {!mine.length && <p className="small muted">Agenci obserwują. Czynności odwracalne wykonują sami — poniżej, z „Cofnij”.</p>}
           <ul className="prop-list kdr-props">{top.map((p) => <ProposalCard key={p.id} p={p} compact />)}</ul>
           {mine.length > 3 && <button className="link small" onClick={() => setMore((v) => !v)}>{more ? "Tylko 3 najważniejsze" : `Pokaż wszystkie (${mine.length})`}</button>}
           {autos.length > 0 && <ul className="kdr-auto small">{autos.map((f) => (

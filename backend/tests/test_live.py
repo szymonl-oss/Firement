@@ -37,7 +37,11 @@ def ldb(monkeypatch):
     monkeypatch.setattr(actions, "_DONE", False)
     monkeypatch.setattr(casualties, "_DONE", False)
     monkeypatch.setattr(ewidencja, "_DONE", False)
+    from pozoga import calls
+    monkeypatch.setattr(calls, "_DONE", False)               # kolejka zgłoszeń zawsze w schemacie testu — inaczej
     monkeypatch.setenv("POZOGA_AUTH", "1")
+    # pakiet startowy AI przy tworzeniu zdarzenia / pilnym zgłoszeniu — włączany w test_autonomy.py
+    monkeypatch.setenv("POZOGA_AUTONOMY_ON_CREATE", "0")
     # własny rejestr sił i dojazdy (cieniuje tabele publiczne)
     db.execute(f"""CREATE TABLE {SCHEMA}.ops_unit (id text PRIMARY KEY, station_id bigint, name text, kind text,
                    ksrg boolean, staff_ready int, status text DEFAULT 'gotowa', status_note text, sample boolean DEFAULT false,
@@ -58,6 +62,7 @@ def ldb(monkeypatch):
         for t, n in eq.items():
             db.execute(f"INSERT INTO {SCHEMA}.ops_equipment VALUES (%s, %s, %s)", (uid, t, n))
     auth.ensure()
+    calls.ensure()            # … zapytania o zajęte zastępy czytałyby kolejkę ze schematu publicznego
     auth.create_user("dyz", PW, "dyzurny", "kpt. Jan Nowak", "SK KW PSP Gdańsk", "woj:22")
     auth.create_user("dyz2", PW, "dyzurny", "mł. kpt. Ewa Lis", "SK KP PSP Kościerzyna", "kppsp:1331913")
     auth.create_user("krk", PW, "dyzurny", "st. kpt. Adam Wójcik", "SK KW PSP Kraków", "woj:12")

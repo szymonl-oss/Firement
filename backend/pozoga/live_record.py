@@ -106,11 +106,34 @@ class Recorder:
         self.sup: set[int] = set()              # propozycje zastąpione (planem sił) już zapisane
 
     # ---------------------------------------------------------------- różnice stanu → zdarzenia
+    def _auto(self) -> tuple[dict[int, int], set[int]]:
+        """Czynności wykonane przez AI samodzielnie (autonomia „z oknem Cofnij”): wpis → numer czynności (odtwarzacz
+        przekreśla je przy „Cofnij”) i obiekty mapy (składa je odtwarzacz z parametrów — nie do migawek)."""
+        logs: dict[int, int] = {}
+        feats: set[int] = set()
+        for p in db.query_rows("SELECT id, effects FROM ai_proposal WHERE auto AND effects IS NOT NULL"):
+            for lid in (p["effects"] or {}).get("logs") or []:
+                logs[int(lid)] = p["id"]
+            feats |= {int(f) for f in (p["effects"] or {}).get("features") or []}
+        return logs, feats
+
     def _diff(self, t: float, extra: dict | None = None, collect_keys: dict | None = None, discard: bool = False) -> list[dict]:
         out = []
+        auto_logs, _ = self._auto()
+        # zdarzenia utworzone przez AI z pilnego zgłoszenia (nie: z przydziału kolejki — te odtwarzacz składa ze zgłoszeń)
+        ai_inc = {r["incident_id"] for r in db.query_rows(
+            """SELECT c.incident_id FROM ai_proposal p JOIN op_call c ON c.id = (p.params->>'call_id')::bigint
+               WHERE p.kind = 'zdarzenie_ze_zgloszenia' AND p.status = 'przyjęta' AND c.incident_id IS NOT NULL""")} \
+            if db.query_rows("SELECT to_regclass('op_call') r")[0]["r"] else set()
         for r in db.query_rows("SELECT id FROM op_incident ORDER BY id"):
             iid = r["id"]
             d = live.detail(iid)
+            if iid in ai_inc and iid not in self.status and iid not in self.ids.values():
+                base = {k: d.get(k) for k in ("id", "kind", "kind_label", "title", "lat", "lon", "h3", "address", "area_id",
+                                              "kppsp_id", "woj_id", "priority", "priority_label", "status", "mode")}
+                out.append({"type": "create", "incident": base,
+                            "nearest": live.nearest_units(d["lat"], d["lon"], limit=10, mode="exercise")})
+                self.ids[len(self.ids) + 1] = iid      # kolejne kroki scenariusza wskazują je numerem jak utworzone ręcznie
             if self.status.get(iid) != d["status"]:
                 if iid in self.status:
                     out.append({"type": "status", "iid": iid, "status": d["status"]})
@@ -118,13 +141,17 @@ class Recorder:
             for l in d["log"]:
                 if l["id"] not in self.seen_log:
                     self.seen_log.add(l["id"])
-                    out.append({"type": "log", "iid": iid, "entry": self._entry(l)})
+                    e = self._entry(l)
+                    if l["id"] in auto_logs and not (e.get("data") or {}).get("proposal"):
+                        e["data"] = {**(e.get("data") or {}), "proposal": auto_logs[l["id"]]}
+                    out.append({"type": "log", "iid": iid, "entry": e})
             for x in d["dispatches"]:
                 k = (iid, x["unit_id"])
                 if self.disp.get(k) != x["status"]:
                     self.disp[k] = x["status"]
                     out.append({"type": "stage", "iid": iid, "unit_id": x["unit_id"], "stage": x["status"],
                                 "dispatch": {k2: x.get(k2) for k2 in ("unit_id", "unit_name", "unit_kind", "minutes", "equipment", "note")}})
+        seen_n: dict[str, int] = {}
         for p in db.query_rows("SELECT * FROM ai_proposal ORDER BY id"):
             if p["id"] in self.seen_prop:
                 continue
@@ -139,10 +166,17 @@ class Recorder:
                                                          for u in pp["params"]["unit_ids"]]}
             nd = _norm_dedup(p["dedup"], p["incident_id"])
             pp["rule"] = (nd or "").split(":")[0] or None
-            for pat, key in (collect_keys or {}).items():
+            for pat0, key in (collect_keys or {}).items():
+                pat, _, nth = pat0.partition("#")          # „pakiet:*#2” — druga pasująca propozycja (np. drugi zastęp)
                 if nd == pat or (pat == "*" and key not in self.keys) or (pat.endswith("*") and len(pat) > 1
                                                                          and (nd or "").startswith(pat[:-1]) and key not in self.keys):
+                    if nth:
+                        seen_n[pat0] = seen_n.get(pat0, 0) + 1
+                        if seen_n[pat0] != int(nth):
+                            continue
                     self.keys[key] = p["id"]
+                    if p["auto"] and p["status"] == "przyjęta":     # czynność wykonana przez AI = „przyjęta” w chwili t
+                        self.decided.setdefault(key, round(t, 1))
             out.append({"type": "proposal", "p": pp})
         for p in db.query_rows("SELECT id, critique, superseded_by, decision_note FROM ai_proposal WHERE critique IS NOT NULL "
                                "OR superseded_by IS NOT NULL ORDER BY id"):
@@ -235,7 +269,10 @@ class Recorder:
                 for c in st["calls"]:
                     row = calls.create(user, c["text"], c["lat"], c["lon"], c.get("address"), "exercise")
                     self.events.append({"t": t, "type": "call", "c": _iso(row)})
+                n0 = set(self.ids.values())
                 self._diff(t, collect_keys=st.get("keys"))
+                for iid in set(self.ids.values()) - n0:     # zdarzenie utworzone przez AI z pilnego zgłoszenia — mapa taktyczna
+                    self._tactical(t, iid)
             elif "plan" in st:
                 made = calls.plan(None, "exercise")["proposals"]
                 self._diff(t, collect_keys=st.get("keys"))
@@ -323,7 +360,7 @@ class Recorder:
             elif "stage_all" in st:
                 s = st["stage_all"]
                 p = self.P.get(self.keys[s["key"]])
-                for uid in p["params"]["unit_ids"]:
+                for uid in p["params"].get("unit_ids") or [p["params"]["unit_id"]]:
                     live.dispatch_status(self.ids[s["incident"]], uid, s["stage"], user)
                 self._diff(t, extra=self._dep(st))
             elif "report" in st:
@@ -354,8 +391,25 @@ class Recorder:
             elif "autonomy" in st:
                 from .swarm import blackboard
                 a = st["autonomy"]
-                blackboard.set_level(a["agent"], a["level"], f"incident:{self.ids[a['incident']]}", user)
-                self._swarm(t, self.ids[a["incident"]])
+                if a.get("area"):                  # poziom dla całej komendy / województwa — dziedziczą nowe zdarzenia
+                    blackboard.set_level(a.get("agent", "*"), a["level"], f"area:{a['area']}", user)
+                    self.events.append({"t": t, "type": "level", "area": a["area"], "agent": a.get("agent", "*"), "level": a["level"]})
+                else:
+                    blackboard.set_level(a["agent"], a["level"], f"incident:{self.ids[a['incident']]}", user)
+                    self._swarm(t, self.ids[a["incident"]])
+            elif "confirm" in st:              # dyżurny potwierdza czynność AI (zdejmuje „AI — do potwierdzenia”)
+                from .ai import autonomy
+                pid = self.keys.get(st["confirm"])
+                if pid is None:
+                    log.warning("krok t=%s: potwierdzenie %s pominięte — brak czynności", t, st["confirm"])
+                    continue
+                try:
+                    autonomy.confirm(pid, user)
+                except ValueError as e:
+                    log.warning("krok t=%s: potwierdzenie %s: %s", t, st["confirm"], e)
+                    continue
+                self.events.append({"t": t, "type": "confirm", "pid": pid})
+                self._diff(t)
             elif "undo" in st:
                 pid = self.keys.get(st["undo"])
                 if pid is None:
@@ -447,7 +501,8 @@ class Recorder:
         except Exception as e:  # noqa: BLE001 — brak warstw nie zatrzymuje nagrania
             log.warning("mapa taktyczna #%s: %s", iid, e)
             return
-        snap["features"] = [f for f in snap.get("features", []) if f.get("id") not in self.hide_feats]
+        hide = self.hide_feats | self._auto()[1]
+        snap["features"] = [f for f in snap.get("features", []) if f.get("id") not in hide]
         self.events.append({"t": t, "type": "tactical", "iid": iid, "snap": json.loads(json.dumps(snap, default=str))})
 
     def _settings(self) -> dict:
@@ -523,8 +578,16 @@ def record(path: Path) -> dict:
              (terrain, "_DONE")]
     for m, f in flags:
         setattr(m, f, False)
+    # poziom autonomii nagrania: „autonomy” w scenariuszu (domyślnie „auto” — pakiet startowy przy każdym zdarzeniu);
+    # starsze ćwiczenia pokazują pracę na propozycjach („auto_low”, bez pakietu przy tworzeniu)
+    import os
+    env_old = {k: os.environ.get(k) for k in ("POZOGA_AUTONOMY_DEFAULT", "POZOGA_AUTONOMY_ON_CREATE")}
+    lvl = scn.get("autonomy", "auto")
+    os.environ["POZOGA_AUTONOMY_DEFAULT"] = lvl
+    os.environ["POZOGA_AUTONOMY_ON_CREATE"] = "1" if lvl == "auto" else "0"
     try:
         rec = Recorder(scn).run()
+        rec["autonomy"] = lvl
         try:      # zestawienie dobowe ćwiczenia (Służba → Zestawienie dobowe w demo): liczone w schemacie nagrania
             from . import daily
             # doby wyznaczone ze zdarzeń nagrania, nie z zegara: nagranie tuż przed północą (czas PL) inaczej
@@ -537,6 +600,11 @@ def record(path: Path) -> dict:
             log.warning("zestawienie dobowe %s: %s", scn["id"], e)
         return rec
     finally:
+        for k, v in env_old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
         db._pool = old
         pool.close()
         for m, f in flags:

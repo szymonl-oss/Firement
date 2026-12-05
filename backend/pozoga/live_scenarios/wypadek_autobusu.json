@@ -3,6 +3,7 @@
   "title": "Wypadek autobusu z wyciekiem paliwa — DK20 koło Kościerzyny",
   "description": "Autobus na boku w rowie, kilkanaście osób, wyciek oleju napędowego. AI dobiera siły wg ramowych wytycznych (tabela 2, wiersz 2.3), pilnuje poszkodowanych „czerwonych”; segregacja START, strefa od KDR z wiatrem, lista działań i szkic Informacji ze zdarzenia z klasą wielkości. Decyzje podejmujesz Ty. Rój agentów: Krytyk przenosi PPS po prognozie skrętu wiatru (wyciek), KDR cofa automatyczny wpis Prognosty i przełącza go na „tylko propozycje”.",
   "area_id": "kppsp:1331913",
+  "autonomy": "auto_low",
   "duration_s": 960,
   "psp_rules": true,
   "users": {"A": {"login": "dyz.cw3", "name": "Dyżurny SK KP (ćwiczenie)", "area": "woj:22"}},

@@ -149,6 +149,23 @@ def build(area_id: str, scenario: str | None = None, today: date | None = None) 
                                source="Służba — prewencja", link={"view": "sluzba", "area": area_id, "params": {"t": "obiekty"}}))
     except Exception as e:  # noqa: BLE001
         log.warning("teraz/prewencja %s: %s", area_id, e)
+    # czynności wykonane samodzielnie przez AI, niepotwierdzone przez człowieka (autonomia „z oknem Cofnij”)
+    try:
+        from .ai import autonomy
+        un = autonomy.unconfirmed(None)
+        if area_id != "pl":
+            un = [r for r in un if r["area_id"] == area_id or area_id in A.ancestors(r["area_id"] or "")]
+        if un:
+            over = [r for r in un if r["confirm_by"] < datetime.now(timezone.utc)]
+            incs = sorted({r["incident_id"] for r in un if r["incident_id"]})
+            items.append(_item("ai:unconfirmed", "ai", f"Niepotwierdzone czynności AI: {len(un)}",
+                               (f"po oknie potwierdzenia: {len(over)}; " if over else "w oknie potwierdzenia; ") +
+                               "AI wykonało je samo — potwierdź albo cofnij" +
+                               (f" (zdarzenia: {', '.join('#' + str(i) for i in incs[:6])})" if incs else ""),
+                               T(1 if over else 2, 2, 3, analityk=3), source="rój agentów AI", at=un[0]["at"],
+                               link={"view": "mapa", "area": area_id, "params": {"panel": "ai"}}))
+    except Exception as e:  # noqa: BLE001
+        log.warning("teraz/AI %s: %s", area_id, e)
     # stan źródeł
     st = S.status()
     core = {"delta", "warn", "hydro"}

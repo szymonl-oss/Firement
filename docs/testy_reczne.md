@@ -1,0 +1,85 @@
+# Testy ręczne — lista kontrolna
+
+Lista do przejścia przed wdrożeniem większej zmiany. Większość punktów ma też odpowiednik automatyczny w `web/e2e/`
+(kolumna „E2E”). Uruchomienie automatów:
+
+```bash
+cd web && VITE_STATIC=1 npx vite build && python3 -m http.server 8090 -d dist   # demo statyczne
+node e2e/run.cjs http://localhost:8090             # wszystkie przebiegi
+node e2e/run.cjs https://pozoga.vercel.app autonomy # jeden przebieg na produkcji
+```
+
+Zrzuty zapisują się w `.e2e-out/<przebieg>/`. Wynik: `OK` / `FAIL` przy każdym punkcie i podsumowanie.
+
+## A. Mapa i podkłady
+
+| # | Kroki | Oczekiwany wynik | E2E |
+|---|---|---|---|
+| A1 | Mapa, woj. pomorskie → przełącz kolejno Mapa / Szczegółowa / Ortofoto / Teren | po każdej zmianie zdarzenia, remizy, zgłoszenia, heksy i maska obszaru **zostają** (bez zoomu i klikania) | map-basemap |
+| A2 | Włącz 3D i warstwice, potem zmień podkład | punkty zostają, rzeźba widoczna | map-basemap |
+| A3 | Zmień motyw dzień ↔ noc na mapie i na pulpicie | punkty na mapie i mini-mapie zostają | map-basemap |
+| A4 | Ćwiczenie w toku → zmień podkład | mapa taktyczna (strefy, SD/PPS, trasy) zostaje | map-basemap |
+| A5 | Telefon (390 px): mapa, zmiana podkładu | jw., panel nie zasłania przełącznika | map-basemap |
+| A6 | Kliknij punkt zdarzenia po zmianie podkładu | otwiera się karta zdarzenia | map-basemap |
+| A7 | Karta miejsca (klik w pusty punkt mapy) | wysokość, nachylenie, PUWG 1992, działka | terrain |
+
+## B. Ustawienia, profile, obszary
+
+| # | Kroki | Oczekiwany wynik | E2E |
+|---|---|---|---|
+| B1 | Profil: dyżurny KP / KW / KCKRiOL / prewencja / analityk | każdy profil ma swój pulpit, bez błędów konsoli | settings-matrix, now-profiles |
+| B2 | Obszar: kraj → województwo → KP → gmina | kamera i maska obszaru, liczniki zawężone | settings-matrix |
+| B3 | Presety warstw | warstwy zgodne z presetem, mapa niepusta | settings-matrix |
+| B4 | Tryby: stan bieżący, ćwiczenie, odtworzenie pożaru, odtworzenie powodzi | dane trybu na mapie, pasek trybu | settings-matrix |
+| B5 | Lista „Teraz” dla każdego profilu | pozycje zgodne ze szczeblem | now-profiles |
+| B6 | Wszystkie trasy: pulpit, mapa, Sztab, Służba, Analityka, Delta, Infrastruktura, archiwum, raport | treść, bez błędów | routes |
+
+## C. Ćwiczenia (demo)
+
+| # | Kroki | Oczekiwany wynik | E2E |
+|---|---|---|---|
+| C1 | „Pożar budynku”, ×8 | Krytyk proponuje przeniesienie SD po zmianie wiatru; Woda — punkt czerpania | swarm |
+| C2 | „Wichura” | plan sił MILP dla dwóch zdarzeń z porównaniem z heurystyką | swarm, exercise-wichura |
+| C3 | „Wypadek autobusu” | zestaw wg wytycznych MZ-2.3, START, UN 1202, lista działań, IzZ | exercise-bus |
+| C4 | Plan terenowy w ćwiczeniu | warianty SD/PPS, plan ewakuacji, trasy, zamknięcie drogi | field-plan |
+| C5 | Asystent w ćwiczeniu | odpowiedzi z zapisu z narzędziami | live-ai |
+
+## D. Autonomia AI (ćwiczenie „Zgłoszenie od zera”)
+
+| # | Kroki | Oczekiwany wynik | E2E |
+|---|---|---|---|
+| D1 | Start ćwiczenia | pilne zgłoszenie od razu staje się zdarzeniem „Pożar budynku” (nie wichura) | autonomy |
+| D2 | Karta zdarzenia #1 | karta „Pakiet startowy”: siły, strefa wstępna, SD, PPS, lista działań; „wykonane: N, do potwierdzenia: M” | autonomy |
+| D3 | Każda czynność | znacznik „AI — do potwierdzenia”, „okno: N min”, przyciski „Potwierdź” i „Cofnij” | autonomy |
+| D4 | Lista zastępów | 2 zastępy zadysponowane przez AI bez kliknięcia | autonomy |
+| D5 | Widok KDR | na mapie przerywany fioletowy kontur / pierścień i etykieta „AI — do potwierdzenia” przy obiektach AI | autonomy |
+| D6 | „Potwierdź” jednej czynności | znacznik znika, „potwierdzone: Twoja nazwa” | autonomy |
+| D7 | „Cofnij” zastępu | zastęp odwołany, karta „cofnięte”, wpis w dzienniku | autonomy |
+| D8 | „Potwierdź wszystko” | nic nie czeka na potwierdzenie; znaczniki na mapie zdjęte, obiekty zostają | autonomy |
+| D9 | Cysterna (zdarzenie #2) | strefa wstępna 100 m + klin z wiatrem, plan ewakuacji, zestaw wg wytycznych | — |
+| D10 | Rój → „Cała komenda (KP)” → „propozycje” | przycisk zaznaczony; nowe czynności tylko jako propozycje | autonomy |
+| D11 | Zdarzenie #4 (po przełączeniu KP) | „wykonane: 0”, propozycje z „Przyjmij” | autonomy |
+| D12 | Rój: agenci Koordynator KW i Koordynator krajowy | meldunek zbiorczy KW, zadania KCKRiOL → SK KW | autonomy |
+| D13 | „jak wyżej” przy KP | ustawienie usunięte, poziom z województwa / domyślny | — |
+| D14 | Telefon: karta pakietu | mieści się w szerokości ekranu, przyciski dostępne | autonomy |
+| D15 | Polecenie ewakuacji ludności, komunikat, zakończenie zdarzenia | zawsze propozycja, nigdy auto (także na poziomie „auto”) | pytest |
+
+## E. Serwer (API, z bazą)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| E1 | `POST /api/live/calls` z „Pali się dom, w środku są ludzie” | zdarzenie, pakiet startowy w tej samej chwili | test_autonomy |
+| E2 | `POST /api/swarm/proposals/{id}/undo` dla zastępu | dysponowanie „zakończony [odwołany]”, zdarzenie „zgłoszone” | test_autonomy |
+| E3 | `POST /api/swarm/proposals/{id}/confirm` | `confirmed_at`; 409 dla czynności niewykonanej przez AI; 403 dla innego obszaru | test_autonomy |
+| E4 | `POST /api/swarm/autonomy` z `area_id` KP i `level: propose` | następne zdarzenie w KP: tylko propozycje | test_autonomy |
+| E5 | JRG z jednym samochodem gaśniczym jako jedyna w KP | dysponowanie zostaje propozycją z powodem „rezerwa” | test_autonomy |
+| E6 | `GET /api/swarm/unconfirmed?area_id=woj:22&overdue=1` | czynności po oknie potwierdzenia; pozycja w „Teraz” | test_autonomy |
+
+Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
+
+## Czego automaty nie sprawdzają
+
+* wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px;
+* dyktowania meldunku głosem (zależy od przeglądarki);
+* pracy z prawdziwym SWD PSP i rejestrem sił komendy — demo używa danych przykładowych;
+* poprawności merytorycznej założeń stref wstępnych i liczby zastępów — to ustawienia komendy, nie normy.

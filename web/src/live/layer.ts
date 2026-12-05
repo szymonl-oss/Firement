@@ -2,6 +2,7 @@
 import { PathLayer, PolygonLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
 import { latLngToCell } from "h3-js";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
+import { PathStyleExtension } from "@deck.gl/extensions";
 import { CALL_PRIORITY, CALL_RGB, STATUS_RGB, type Call, type Incident, type Proposal, type Coverage, type TacFeature, type Tactical,
   type TerrainPlan, type AnyGeom } from "./store";
 import type { Tip, Pick } from "../map/types";
@@ -95,6 +96,7 @@ const TAC_RGB: Record<string, [number, number, number]> = { strefa: [200, 32, 47
 const TAC_TXT: Record<string, string> = { pps: "PPS", sd: "SD", woda: "W", lkp: "LKP", zamkniecie: "×", zbiorka: "Z" };
 const SECTOR_RGB: Record<string, [number, number, number]> = { nieprzeszukany: [90, 98, 110], "w trakcie": [217, 119, 6], przeszukany: [22, 130, 60] };
 const HZ_RGB: Record<string, [number, number, number]> = { hz_zone: [200, 32, 47], hz_evac: [234, 88, 12] };
+const AI_RGB: [number, number, number, number] = [124, 58, 237, 255];      // kolor czynności AI (jak znacznik „AI”)
 
 /** Warstwa mapy taktycznej otwartego zdarzenia: rozprzestrzenianie 1/3/6 h, strefy i sektory, linie, PPS/SD/woda,
  *  punkty wody z OSM i zakłady Seveso w pobliżu. */
@@ -109,6 +111,10 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
   const lines = feats.filter((f) => f.geom.type === "LineString");
   const pts = feats.filter((f) => f.geom.type === "Point");
   const labelOf = (f: TacFeature) => (f.kind === "sektor" || f.kind === "strefa" ? f.label || "" : TAC_TXT[f.kind] || "");
+  // obiekty postawione przez AI, jeszcze niepotwierdzone — przerywany kontur w kolorze AI i dopisek w podpowiedzi
+  const aiP = feats.filter((f) => f.ai_pending);
+  const aiTip = (f: TacFeature) => (f.ai_pending ? `<br/><i>AI — do potwierdzenia (czynność #${f.ai_pending}): Potwierdź albo Cofnij w karcie zdarzenia</i>` : "")
+    + (f.props?.wstepna ? `<br/>strefa wstępna — ${f.props.basis || "założenie, do weryfikacji KDR"}` : "");
   const center = (f: TacFeature): [number, number] => {
     if (f.geom.type === "Point") return f.geom.coordinates;
     const c = f.geom.type === "Polygon" ? f.geom.coordinates[0].slice(0, -1) : f.geom.coordinates;
@@ -156,13 +162,13 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
       id: "tac-polys", data: polys, getPolygon: (f: TacFeature) => f.geom.coordinates, stroked: true, filled: true, lineWidthUnits: "pixels",
       getLineWidth: 2.5, getFillColor: (f: TacFeature) => [...TAC_RGB[f.kind], f.kind === "strefa" ? 45 : 12] as any,
       getLineColor: (f: TacFeature) => [...TAC_RGB[f.kind], 255] as any, pickable: true,
-      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` +
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` + aiTip(x.object) +
         (x.object.analysis ? `<br/>ok. ${x.object.analysis.population} os. · ${x.object.analysis.buildings} bud.` : "") : null, x),
     }),
     new PathLayer({
       id: "tac-lines", data: lines, getPath: (f: TacFeature) => f.geom.coordinates, widthUnits: "pixels", getWidth: 4,
       getColor: (f: TacFeature) => [...TAC_RGB[f.kind], 235] as any, capRounded: true, jointRounded: true, pickable: true,
-      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` : null, x),
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` + aiTip(x.object) : null, x),
     }),
     new ScatterplotLayer({
       id: "tac-water", data: t.water, getPosition: (w: any) => [w.lon, w.lat], radiusUnits: "pixels", getRadius: 4, stroked: true,
@@ -178,7 +184,7 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
       id: "tac-pts", data: pts, getPosition: (f: TacFeature) => f.geom.coordinates, radiusUnits: "pixels", getRadius: 9, stroked: true,
       lineWidthUnits: "pixels", getLineWidth: 2, getFillColor: (f: TacFeature) => [...TAC_RGB[f.kind], 235] as any,
       getLineColor: [255, 255, 255, 255], pickable: true,
-      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` : null, x),
+      onHover: (x: any) => o.tip(x.object ? `<b>${x.object.kind_label}${x.object.label ? " „" + x.object.label + "”" : ""}</b>` + aiTip(x.object) : null, x),
     }),
     new TextLayer({
       id: "tac-labels-pt", data: pts.filter((f) => labelOf(f)), getPosition: (f: TacFeature) => center(f), getText: labelOf, getSize: 9,
@@ -188,6 +194,22 @@ export function buildTactical(t: Tactical | null, o: { tip: Tip }) {
       id: "tac-labels", data: [...polys, ...lines].filter((f) => f.label), getPosition: (f: TacFeature) => center(f), getText: (f: TacFeature) => f.label || "",
       getSize: 12, getColor: (f: TacFeature) => [...TAC_RGB[f.kind], 255] as any, fontWeight: 700, outlineWidth: 3,
       outlineColor: [255, 255, 255, 230], fontSettings: { sdf: true }, characterSet: "auto",
+    }),
+    // AI — do potwierdzenia: przerywany kontur (wieloboki, linie) i pierścień (punkty) + etykieta „AI?”
+    new PathLayer({
+      id: "tac-ai-pending", data: aiP.filter((f) => f.geom.type !== "Point").flatMap((f) =>
+        (f.geom.type === "Polygon" ? f.geom.coordinates : [f.geom.coordinates]).map((path: any) => ({ f, path }))),
+      getPath: (x: any) => x.path, widthUnits: "pixels", getWidth: 3, getColor: AI_RGB, pickable: false,
+      getDashArray: [7, 5], dashJustified: true, extensions: [new PathStyleExtension({ dash: true })],
+    } as any),
+    new ScatterplotLayer({
+      id: "tac-ai-pending-pts", data: aiP.filter((f) => f.geom.type === "Point"), getPosition: (f: TacFeature) => f.geom.coordinates,
+      radiusUnits: "pixels", getRadius: 15, stroked: true, filled: false, lineWidthUnits: "pixels", getLineWidth: 2.5, getLineColor: AI_RGB,
+    }),
+    new TextLayer({
+      id: "tac-ai-pending-lbl", data: aiP, getPosition: (f: TacFeature) => center(f), getText: () => "AI — do potwierdzenia", getSize: 10,
+      getPixelOffset: [0, -22], getColor: AI_RGB, fontWeight: 700, outlineWidth: 3, outlineColor: [255, 255, 255, 230],
+      fontSettings: { sdf: true }, characterSet: "auto",
     }),
   ];
   const at = layers.findIndex((l) => l.id === "tac-lines");

@@ -1,0 +1,38 @@
+{
+  "id": "zgloszenie-autonomia",
+  "title": "Zgłoszenie od zera — AI samodzielnie (autonomia z „Cofnij”)",
+  "description": "Pilne zgłoszenie pożaru domu z ludźmi w środku: AI samo tworzy zdarzenie i od razu wykonuje pakiet startowy — siły wg wytycznych, strefę wstępną, SD/PPS, trasy dojazdu, listę działań. Każda czynność ma znacznik „AI — do potwierdzenia”, odliczanie i „Cofnij”. Potem cysterna z benzyną (UN 1203): strefa i klin od wiatru, plan ewakuacji; trzecie zdarzenie — Koordynator KW składa meldunek zbiorczy. Dyżurny cofa daleki zastęp z sąsiedniej komendy i przełącza całą komendę na „propozycje” — kolejne zdarzenie dostaje już tylko propozycje (strefę i SD przyjmuje, odległe zastępy odrzuca). KCKRiOL: zadania dla KW z bieżącej prognozy zagrożeń. Dane ćwiczeniowe, adresy fikcyjne; promienie stref wstępnych to założenia do ustawienia w komendzie.",
+  "area_id": "kppsp:1331913",
+  "autonomy": "auto",
+  "duration_s": 840,
+  "psp_rules": true,
+  "users": {"A": {"login": "dyz.cw4", "name": "Dyżurny SK KP (ćwiczenie)", "area": "woj:22"}},
+  "asks": [240, 600],
+  "questions": [
+    {"q": "Co AI zrobiło samo przy #1?", "incident": 1},
+    {"q": "Podsumuj stan akcji #2", "incident": 2},
+    {"q": "Jakie akcje są otwarte?", "incident": null}
+  ],
+  "steps": [
+    {"t": 0, "calls": [{"text": "Pali się dom jednorodzinny, z okien piętra leci dym, w środku są ludzie — starsza para nie może zejść po schodach.", "lat": 54.1219, "lon": 17.9792, "address": "ul. Ćwiczebna 12 (adres fikcyjny)"}],
+     "keys": {"zdz*": "zdz", "pakiet:*": "pakiet", "pakiet:*#2": "pakiet_b", "strefa0": "strefa", "miejsce_sd*": "sd", "miejsce_pps*": "pps", "pakiet-lista": "lista"}},
+    {"t": 60, "confirm": "strefa"},
+    {"t": 75, "confirm": "sd"},
+    {"t": 150, "create": {"kind": "chemiczne", "lat": 54.1352, "lon": 18.0302, "priority": 1, "address": "DK20, odcinek Kościerzyna–Stężyca (miejsce fikcyjne)", "note": "Cysterna z benzyną przewrócona na pobocze, tablica 33/1203, z zaworu cieknie paliwo do rowu. Kierowca wyszedł sam, czuć opary."},
+     "keys": {"strefa0": "strefa2", "wg:*": "wg2", "ewak*": "ewak2", "miejsce_sd*": "sd2"}},
+    {"t": 210, "undo": "pakiet_b"},
+    {"t": 260, "log": {"incident": 1, "kind": "meldunek", "text": "KDR: pożar poddasza, dwie osoby ewakuowane drabiną przez okno, przekazane ZRM. Prowadzimy gaszenie wewnętrzne, jedna rota w aparatach."}},
+    {"t": 300, "create": {"kind": "wichura", "lat": 54.1498, "lon": 17.8916, "priority": 2, "address": "droga wojewódzka 214 (ćwiczenie)", "note": "Drzewo powalone na jezdnię, droga nieprzejezdna w obu kierunkach."}},
+    {"t": 330, "swarm": {"incidents": [1, 2, 3]}, "keys": {"mkw*": "kw"}},
+    {"t": 420, "autonomy": {"area": "kppsp:1331913", "agent": "*", "level": "propose"}},
+    {"t": 480, "create": {"kind": "pozar_budynku", "lat": 54.1012, "lon": 17.9185, "priority": 2, "address": "kolonia przy drodze (fikcyjna)", "note": "Pali się budynek gospodarczy przy domu, ogień przechodzi na dach stodoły. Ludzie na zewnątrz."},
+     "keys": {"pakiet:*": "pakiet4", "strefa0": "strefa4", "miejsce_sd*": "sd4"}},
+    {"t": 540, "decide": "strefa4", "accept": true},
+    {"t": 550, "decide": "sd4", "accept": true},
+    {"t": 560, "decide": "pakiet4", "accept": false},
+    {"t": 600, "log": {"incident": 2, "kind": "meldunek", "text": "KDR: wyciek z zaworu cysterny uszczelniony, ok. 300 l benzyny w rowie, rów obwałowany. Pomiar eksplozymetrem przy rowie — strefę utrzymujemy, ruch na DK20 wstrzymany."}},
+    {"t": 660, "confirm": "pakiet"},
+    {"t": 680, "confirm": "wg2"},
+    {"t": 760, "log": {"incident": 1, "kind": "meldunek", "text": "KDR: pożar ugaszony, dogaszanie i przewietrzanie. Zdarzenie opanowane."}, "keys": {"status:opanowane": "opanowane"}}
+  ]
+}

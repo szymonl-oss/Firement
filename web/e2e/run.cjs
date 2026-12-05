@@ -9,7 +9,8 @@ const tests = fs.readdirSync(__dirname).filter((f) => f.endsWith(".cjs") && !["h
 const sum = [];
 for (const t of tests) {
   console.log(`\n### ${t}`);
-  const r = spawnSync(process.execPath, [path.join(__dirname, t), url], { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", timeout: 15 * 60 * 1000 });
+  fs.mkdirSync(path.join(__dirname, "..", "..", ".e2e-out", t.replace(/\.cjs$/, "")), { recursive: true });
+  const r = spawnSync(process.execPath, [path.join(__dirname, t), url, path.join(__dirname, "..", "..", ".e2e-out", t.replace(/\.cjs$/, ""))], { stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", timeout: 15 * 60 * 1000 });
   process.stdout.write(r.stdout || "");
   const fails = ((r.stdout || "").match(/^FAIL/gm) || []).length, oks = ((r.stdout || "").match(/^OK/gm) || []).length;
   sum.push({ t, oks, fails, code: r.status });

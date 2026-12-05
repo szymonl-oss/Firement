@@ -323,10 +323,23 @@ def propose_cover(kppsp_id: str, mode: str) -> dict | None:
     return proposals.create("przesuniecie", {"unit_id": u["id"], "to_lat": round(t["lat"], 5), "to_lon": round(t["lon"], 5),
                                              "to_station_id": t["station_id"] if t["kind"] == "PSP" else None,
                                              "to_name": t["name"], "kppsp_id": kppsp_id, "mode": mode,
-                                             "gain": gain, "loss": loss, "drive_min": round(drive)},
+                                             "gain": gain, "loss": loss, "drive_min": round(drive),
+                                             "cross_kp": bool(u["kppsp_id"] and u["kppsp_id"] != kppsp_id),
+                                             "cross_woj": _woj(u["kppsp_id"]) not in (None, _woj(kppsp_id))},
                             why, area_id=kppsp_id, source="obserwator",
                             evidence={"pop_lost": s["pop_lost"], "pop_base": s["pop_base"], "pop_now": s["pop_now"]},
                             dedup=f"move:{mode}:{kppsp_id}:{t['id']}:{u['id']}", ttl_min=30)
+
+
+def _woj(kppsp_id: str | None) -> str | None:
+    """Województwo komendy (do zasad autonomii: przesunięcie spoza województwa zawsze czeka na człowieka)."""
+    if not kppsp_id:
+        return None
+    try:
+        from .api import area as area_api
+        return next((a for a in area_api.ancestors(kppsp_id) if a.startswith("woj:")), None)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def propose_rotation(mode: str) -> list[dict]:

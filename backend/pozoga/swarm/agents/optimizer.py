@@ -1,6 +1,6 @@
 """Optymalizator sił: dysponowanie wielu zastępów do wielu zdarzeń naraz (MILP, scipy/HiGHS).
 
-Kiedy: w obszarze (tryb rzeczywisty albo ćwiczenie osobno) są ≥ 2 zdarzenia z niezaspokojonymi potrzebami, albo jedno
+Kiedy: w województwie (szczebel SK KW; tryb rzeczywisty albo ćwiczenie osobno) są ≥ 2 zdarzenia z niezaspokojonymi potrzebami, albo jedno
 z brakiem ≥ 3 pojazdów, albo agent Woda zgłosił potrzebę cystern (fakt `potrzeby_woda`).
 
 Potrzeby `need[i, t]` — braki pojazdów wg ramowych wytycznych (`dispatch_rules.evaluate`), zdarzenie bez żadnego
@@ -86,11 +86,15 @@ def _home_kp(unit_ids: list[str]) -> dict[str, str]:
     return {r["id"]: r["kp"] for r in rows if r["kp"]}
 
 
-def _ready_psp(kps: list[str], mode: str) -> dict[str, int]:
+def _ready_psp(kps: list[str], mode: str, engines: bool = False) -> dict[str, int]:
+    """Gotowe jednostki PSP w komendach. `engines=True` — w zastępach: jednostka w rejestrze to cała JRG, liczymy jej
+    samochody gaśnicze (GBA/GCBA, co najmniej 1); zadysponowanie zabiera z niej jeden zastęp (założenie modelu)."""
     if not kps:
         return {}
-    rows = db.query_rows("""
-        SELECT g.kppsp_id kp, count(*) n FROM ops_unit u JOIN grid_cell g ON ST_Intersects(g.geom, u.geom)
+    n = ("greatest(1, coalesce((SELECT sum(e.count) FROM ops_equipment e WHERE e.unit_id = u.id "
+         "AND e.type IN ('GBA', 'GCBA')), 0))" if engines else "1")
+    rows = db.query_rows(f"""
+        SELECT g.kppsp_id kp, sum({n})::int n FROM ops_unit u JOIN grid_cell g ON ST_Intersects(g.geom, u.geom)
         WHERE u.kind = 'PSP' AND g.kppsp_id = ANY(%s) AND (u.status = 'gotowa' OR %s = 'exercise')
           AND NOT EXISTS (SELECT 1 FROM op_dispatch d JOIN op_incident i ON i.id = d.incident_id
                           WHERE d.unit_id = u.id AND d.status <> 'zakończony' AND i.mode = %s)
@@ -261,8 +265,10 @@ def observe(tick: dict) -> int:
     from ...ai import proposals
     made = 0
     incs = [i for i in tick["incidents"] if i["status"] != "zakończone"]
-    for mode in ("real", "exercise"):
-        group = [i for i in incs if i["mode"] == mode]
+    # szczebel SK KW: osobny plan dla każdego województwa (odwody między KP w województwie; spoza — decyzja człowieka)
+    keys = sorted({(i["mode"], i.get("woj_id") or "") for i in incs})
+    for mode, woj in keys:
+        group = [i for i in incs if i["mode"] == mode and (i.get("woj_id") or "") == woj]
         if not group:
             continue
         p = plan(group, tick["ctxs"], mode)
@@ -284,7 +290,9 @@ def observe(tick: dict) -> int:
                   + (f" Nadal brakuje: {sum(x['n'] for x in p['short'])} pojazdów (brak wolnych w zasięgu)." if p["short"] else ""))
         sig = hashlib.sha1(",".join(f"{r['unit_id']}>{r['incident_id']}" for r in p["rows"]).encode()).hexdigest()[:10]
         first = next(i for i in group if i["id"] == p["incidents"][0])
-        r = proposals.create("dysponowanie_plan", p, reason, area_id=first.get("kppsp_id") or first["area_id"], source="rój",
+        kps = {i.get("kppsp_id") for i in group if i["id"] in p["incidents"]}
+        aid = (first.get("kppsp_id") or first["area_id"]) if len(kps) == 1 else (woj or first["area_id"])
+        r = proposals.create("dysponowanie_plan", p, reason, area_id=aid, source="rój",
                              evidence={"compare": c, "need": p["need"]}, dedup=f"plan:{mode}:{sig}", ttl_min=15)
         if not r:
             continue

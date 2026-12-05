@@ -13,7 +13,8 @@ import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type B
  *  (dysponowanie, etap, status, wpis) odtwarzacz składa z parametrów propozycji — decyzje naprawdę zmieniają przebieg. */
 
 type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid" | "cas" | "act" | "report"
-    | "swarm" | "critique" | "supersede" | "undo"; iid?: number; requires?: number;
+    | "swarm" | "critique" | "supersede" | "undo" | "confirm" | "level"; iid?: number; requires?: number; area?: string; agent?: string;
+  level?: string;
   dt?: number; unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
   dispatch?: any; p?: any; c?: Call; snap?: any; data?: any; pid?: number; by?: number; note?: string; critique?: any[] };
 /** Macierz dojazdów zastępów KSRG do komórek komendy (z nagrania) — pokrycie „teraz” liczone po decyzjach oglądającego. */
@@ -23,10 +24,13 @@ type CoverRec = { kppsp_id: string; name: string; cells: { h3: string; pop: numb
 export type Recording = { id: string; title: string; description: string; area_id?: string; duration_s: number; recorded_at: string;
   provider: string; user_name: string; events: RecEv[]; chats: Record<string, { t: number; events: AiEvent[] }[]>;
   questions: { q: string; incident: number | null }[]; cover?: CoverRec[]; agents?: SwarmAgent[];
+  /** poziom autonomii nagrania (domyślny dla agentów): „auto” — pakiet startowy przy zdarzeniu, „auto_low” — stary autopilot */
+  autonomy?: string;
   settings?: { work_min: Record<string, number>; incident_kind: Record<string, string>; rotate_min: number; cover_min: number; cover_lost: number } };
 type Local = { s: number; type: "log" | "status" | "dispatch" | "stage" | "create" | "decide" | "call_status" | "call_done" | "call_unassign"
-    | "feat_add" | "feat_del" | "move_end" | "ewid" | "cas" | "act" | "report" | "undo" | "level";
-  agent?: string; level?: SwarmLevel; iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
+    | "feat_add" | "feat_del" | "move_end" | "ewid" | "cas" | "act" | "report" | "undo" | "level" | "confirm";
+  /** poziom: agent „*” — wszyscy; bez `iid` — dla całego obszaru ćwiczenia (KP / KW) */
+  agent?: string; level?: SwarmLevel | "inherit"; area?: string; auto?: boolean; iid?: number; text?: string; kind?: string; status?: string; unit?: any; stage?: string; note?: string; pid?: number; accept?: boolean;
   inc?: any; data?: any; cid?: number; feat?: TacFeature; fid?: number; mid?: number };
 
 /** Trasy z kolejki w ćwiczeniu: czas przejazdu i pracy zastępu skrócony (inaczej jedno zgłoszenie trwałoby godzinę). */
@@ -55,6 +59,11 @@ function terrainFeatures(p: Proposal, prm: any, at: string): TacFeature[] {
   });
   if (p.kind === "trasa" && prm.geometry) return [f(0, "trasa", prm.geometry, `trasa: ${prm.unit_name}`)];
   return [];
+}
+/** Strefa wstępna z pakietu startowego AI (okrąg / klin / izochrona) → obiekty „strefa” na mapie. */
+function zoneFeatures(p: Proposal, at: string): TacFeature[] {
+  return (p.params?.zones || []).map((z: any, k: number) => ({ id: 940000 + p.id * 10 + k, kind: "strefa", kind_label: FEAT_LABEL.strefa,
+    label: z.label, geom: z.geom, at, author: ME, props: { wstepna: true, basis: p.params.basis } }));
 }
 function terrainLog(kind: string, prm: any, tag: string): string {
   if (kind === "miejsce_sd" || kind === "miejsce_pps") {
@@ -111,20 +120,30 @@ class Player {
     };
     // rój: poziom agenta ustawiony przez oglądającego — „wyłączony” ukrywa jego późniejsze propozycje, „tylko propozycje”
     // zamienia czynność autopilota w propozycję do decyzji (wpis nie trafia sam do osi czasu)
-    const lvAt = (iid: number, agent: string, x: number) => {
-      let v: SwarmLevel = "auto";
-      for (const l of this.local) if (l.type === "level" && l.iid === iid && l.agent === agent && l.s <= x) v = l.level!;
-      return v;
-    };
+    const items: { s: number; o: number; rec?: RecEv; loc?: Local }[] = [];
+    const lvAt = (iid: number, agent: string, x: number) => this.levelAt(iid, agent, x);
     const offP = new Set<number>(), demoted = new Set<number>();
     for (const e of this.rec.events) {
       if (e.type !== "proposal" || !e.p.agent || e.p.incident_id == null) continue;
       const x = te(e);
       if (x == null) continue;
       const lv = lvAt(e.p.incident_id, e.p.agent, x);
-      if (lv === "off") offP.add(e.p.id); else if (lv === "propose" && e.p.auto) demoted.add(e.p.id);
+      if (lv === "off") offP.add(e.p.id);
+      else if (e.p.auto && (lv === "propose" || (lv === "auto_low" && e.p.risk !== "low"))) demoted.add(e.p.id);
     }
-    const items: { s: number; o: number; rec?: RecEv; loc?: Local }[] = [];
+    // czynności operacyjne wykonane przez AI w nagraniu (siły, strefa wstępna, SD/PPS…) — odtwarzacz składa ich skutki
+    // sam (jak przy „Przyjmij”), żeby oglądający mógł je cofnąć; wpisy z nich są w nagraniu (data.proposal)
+    const undoneAt = this.undoneAt(te);
+    this.rec.events.forEach((e, i) => {
+      if (e.type !== "proposal" || !e.p.auto || e.p.risk !== "ops" || offP.has(e.p.id) || demoted.has(e.p.id)) return;
+      const x = te(e);
+      if (x == null || x > s) return;
+      // zaraz po zdarzeniu propozycji w nagraniu (po „create” zdarzenia z tej samej chwili), przed kolejnymi
+      items.push({ s: x, o: i + 0.5, loc: { s: x, type: "decide", pid: e.p.id, accept: true, auto: true } as Local });
+      if (!sat.has(e.p.id)) sat.set(e.p.id, x);          // zdarzenia nagrania zależne od tej czynności (requires)
+      const u = undoneAt.get(e.p.id);
+      if (u != null && u <= s) items.push({ s: u, o: 2e6, loc: { s: u, type: "undo", pid: e.p.id } as Local });
+    });
     this.rec.events.forEach((e, i) => { const x = te(e); if (x != null && x <= s) items.push({ s: x, o: i, rec: e }); });
     this.local.forEach((l, i) => items.push({ s: l.s, o: 1e6 + i, loc: l }));
     items.sort((a, b) => a.s - b.s || a.o - b.o);
@@ -149,12 +168,24 @@ class Player {
       addLog(d, s0, { kind: "status", text: `Status: ${from} → ${st}`, author_name: ME });
       return true;
     };
-    const dispatch = (d: Detail, u: any, s0: number, note?: string) => {
+    const dispatch = (d: Detail, u: any, s0: number, note?: string, aiPid?: number) => {
       if (d.dispatches.some((x) => x.unit_id === u.unit_id && x.status !== "zakończony")) return;
       d.dispatches.push({ id: lid++, unit_id: u.unit_id, unit_name: u.unit_name, unit_kind: u.unit_kind, status: "zadysponowany",
-        minutes: u.minutes ?? null, dispatched_at: this.at(s0), equipment: u.equipment, note });
+        minutes: u.minutes ?? null, dispatched_at: this.at(s0), equipment: u.equipment, note, ...(aiPid ? { ai_pid: aiPid } : {}) } as Dispatch);
       if (d.status === "zgłoszone") d.status = "w toku";
+      if (aiPid) return;                 // czynność AI z nagrania — wpis „Zadysponowano…” jest w nagraniu
       addLog(d, s0, { kind: "dysponowanie", text: `Zadysponowano: ${u.unit_name}${u.minutes ? ` (dojazd ok. ${Math.round(u.minutes)} min)` : ""}${note ? `. ${note}` : ""}` });
+    };
+    // „Cofnij” czynności AI: zastępy odwołane, zdarzenie wraca do „zgłoszone”, gdy nikt inny nie jedzie
+    const recall = (pid: number, s0: number) => {
+      for (const d of inc.values()) {
+        let hit = false;
+        for (const x of d.dispatches) if ((x as any).ai_pid === pid && x.status !== "zakończony" && x.status !== "na miejscu" && x.status !== "powrót") {
+          x.status = "zakończony"; x.done_at = this.at(s0); x.note = `${x.note || ""} [odwołany]`.trim(); hit = true;
+          addLog(d, s0, { kind: "dysponowanie", text: `Odwołano: ${x.unit_name} (cofnięcie czynności AI #${pid})` });
+        }
+        if (hit && d.status === "w toku" && !d.dispatches.some((x) => x.status !== "zakończony")) d.status = "zgłoszone";
+      }
     };
     for (const it of items) {
       const s0 = it.s;
@@ -169,8 +200,9 @@ class Player {
           if (e.type === "proposal") {
             if ((!d && e.p.incident_id) || offP.has(e.p.id)) continue;
             const auto = !!e.p.auto && !demoted.has(e.p.id);
-            props.set(e.p.id, { ...e.p, auto, at: this.at(s0), status: auto ? "przyjęta" : "oczekuje",
-              decided_by_name: auto ? "Asystent AI (autopilot)" : null, decision_note: null });
+            props.set(e.p.id, { ...e.p, rec_at: e.p.at, auto, at: this.at(s0), status: auto ? "przyjęta" : "oczekuje",
+              decided_by_name: auto ? (e.p.risk === "ops" ? "AI samodzielnie (do potwierdzenia)" : "Asystent AI (autopilot)") : null,
+              decision_note: null } as any);
           } else if (d) {
             const pr = e.type === "log" ? e.entry?.data?.proposal : undefined;
             if (e.type === "log" && !(pr != null && (offP.has(pr) || demoted.has(pr)))) addLog(d, s0, e.entry);
@@ -182,6 +214,21 @@ class Player {
         const l = it.loc!;
         if (l.type === "create") { inc.set(l.inc.id, { ...l.inc, created_at: this.at(s0), updated_at: this.at(s0), log: [], dispatches: [] }); near.set(l.inc.id, []);
           addLog(inc.get(l.inc.id)!, s0, { kind: "zgloszenie", text: l.text || "Zgłoszenie" }); continue; }
+        if (l.type === "undo") { if (l.pid != null) recall(l.pid, s0); continue; }
+        if (l.type === "decide" && l.auto) {      // czynność AI z nagrania: skutki bez wpisów (są w nagraniu)
+          const p = props.get(l.pid!);
+          const d = p?.incident_id ? inc.get(p.incident_id) : undefined;
+          if (!p) continue;
+          const note = `AI samodzielnie #${p.id} — do potwierdzenia`;
+          if (p.kind === "dysponowanie_plan") {
+            for (const k of (p.params.selected ?? (p.params.rows || []).map((_: any, i: number) => i))) {
+              const r = (p.params.rows || [])[k]; const d2 = r && inc.get(r.incident_id);
+              if (d2) dispatch(d2, { unit_id: r.unit_id, unit_name: r.unit_name, unit_kind: r.unit_kind, minutes: r.minutes }, s0, note, p.id);
+            }
+          } else if (d && p.kind === "dysponowanie_wg") for (const u of (p.params.units || [])) dispatch(d, u, s0, note, p.id);
+          else if (d && p.kind === "dysponowanie") dispatch(d, p.params, s0, note, p.id);
+          continue;
+        }
         if (l.type === "decide") {
           const p = props.get(l.pid!);
           if (p && l.accept && p.kind === "dysponowanie_plan") {    // plan sił: każdy zaznaczony wiersz do swojego zdarzenia
@@ -218,6 +265,7 @@ class Player {
           } else if (p.kind === "korekta_miejsca") addLog(d, s0, { kind: "uwaga",
             text: `Przeniesiono ${prm.kind === "sd" ? "stanowisko dowodzenia" : "punkt przyjęcia sił"}: ${prm.risk}; nowe miejsce — ${(prm.to?.why || []).slice(0, 3).join("; ")} (${tag})` });
           else if (TERRAIN_KINDS.has(p.kind)) addLog(d, s0, { kind: p.kind === "trasa" ? "dysponowanie" : "uwaga", text: terrainLog(p.kind, prm, tag) });
+          else if (p.kind === "strefa_wstepna") addLog(d, s0, { kind: "uwaga", text: `Strefa wstępna: ${prm.basis} (${tag})` });
           continue;
         }
         const d = inc.get(l.iid!);
@@ -290,6 +338,19 @@ class Player {
       const p = props.get(pid);
       if (p) { p.status = "cofnięta"; p.decision_note = "cofnięte"; }
       for (const d of inc.values()) for (const x of d.log) if (x.data?.proposal === pid) x.retracted_at = this.at(s0);
+    }
+    // okno potwierdzenia czynności AI (jak na serwerze: confirm_by = wykonanie + okno z nagrania)
+    const conf = this.confirmedAt();
+    for (const p of props.values()) {
+      if (!p.auto || p.risk !== "ops") { p.awaiting_confirm = false; continue; }
+      const t0 = (Date.parse(p.at) - this.wall0) / 1000;
+      const win = p.confirm_by && (p as any).rec_at ? (Date.parse(p.confirm_by) - Date.parse((p as any).rec_at)) / 1000 : 600;
+      p.confirm_by = this.at(t0 + win);
+      const c = conf.get(p.id);
+      p.confirmed_at = c != null && c <= s ? this.at(c) : null;
+      p.confirmed_by_name = p.confirmed_at ? ME : null;
+      p.awaiting_confirm = p.status === "przyjęta" && !p.confirmed_at;
+      p.effects = null;                   // obiekty mapy składa odtwarzacz (własne numery) — znacznik ustawia tactical()
     }
     // ewidencja PSP: nagrane zmiany + zmiany oglądającego, potem rodzaj i wielkość jak na serwerze
     const ew = new Map<number, Partial<Ewid>>();
@@ -487,6 +548,34 @@ class Player {
 
   last: ReturnType<Player["fold"]> | null = null;
   state() { this.last = this.fold(); return this.last; }
+  /** Poziom agenta przy zdarzeniu w chwili `x`: ustawienie zdarzenia, potem obszaru (KP/KW), potem nagrany (auto). */
+  levelAt(iid: number, agent: string, x: number): SwarmLevel {
+    let inc: SwarmLevel | null = null, area: SwarmLevel | null = null, recArea: SwarmLevel | null = null;
+    for (const e of this.rec.events) {     // poziom ustawiony w nagraniu dla komendy / województwa (wszystkie zdarzenia ćwiczenia)
+      if (e.type !== "level" || e.t > x || (e.agent !== agent && e.agent !== "*")) continue;
+      recArea = e.level === "inherit" ? null : (e.level as SwarmLevel);
+    }
+    for (const l of this.local) {
+      if (l.type !== "level" || l.s > x || (l.agent !== agent && l.agent !== "*")) continue;
+      const v = l.level === "inherit" ? null : (l.level as SwarmLevel);
+      if (l.iid === iid) inc = v; else if (l.iid == null) area = v;
+    }
+    return inc ?? area ?? recArea ?? (this.rec.autonomy as SwarmLevel) ?? "auto";
+  }
+  /** Chwila cofnięcia czynności AI (nagranie + oglądający). */
+  undoneAt(te: (e: RecEv) => number | null): Map<number, number> {
+    const m = new Map<number, number>();
+    for (const e of this.rec.events) if (e.type === "undo") { const x = te(e); if (x != null) m.set(e.pid!, x); }
+    for (const l of this.local) if (l.type === "undo") m.set(l.pid!, l.s);
+    return m;
+  }
+  confirmedAt(): Map<number, number> {
+    const m = new Map<number, number>();
+    for (const e of this.rec.events) if (e.type === "confirm") m.set(e.pid!, e.t);
+    for (const l of this.local) if (l.type === "confirm") m.set(l.pid!, l.s);
+    return m;
+  }
+
   push(l: Omit<Local, "s">) { this.local.push({ ...l, s: this.now() + 0.001 * ++this.seq } as Local); }
 
   /** Czasy planu terenowego z nagrania (policzono, ogień, termin decyzji) → zegar ćwiczenia oglądającego. */
@@ -506,10 +595,18 @@ class Player {
     const add = this.local.filter((l) => l.type === "feat_add" && l.iid === iid && l.s <= s).map((l) => l.feat!);
     // przyjęte propozycje planu terenowego (SD / PPS / zbiórka + drogi ewakuacji / trasa) → obiekty na mapie
     const recProps = new Map(this.rec.events.filter((e) => e.type === "proposal").map((e) => [e.p.id, e.p]));
+    // czynności AI z nagrania (SD / PPS / trasy / strefa wstępna): obiekty z parametrów, do cofnięcia; niepotwierdzone — znacznik
+    const F = this.fold(s);
+    for (const p of F.props.values()) {
+      if (p.incident_id !== iid || !p.auto || p.risk !== "ops" || p.status !== "przyjęta") continue;
+      const fs = p.kind === "strefa_wstepna" ? zoneFeatures(p, p.at) : TERRAIN_KINDS.has(p.kind) ? terrainFeatures(p, p.params, p.at) : [];
+      for (const f of fs) add.push(p.awaiting_confirm ? { ...f, author: "AI", ai_pending: p.id } : { ...f, author: "AI" });
+    }
     for (const l of this.local) {
       if (l.type !== "decide" || !l.accept || l.s > s) continue;
       const p = recProps.get(l.pid!);
       if (p && p.incident_id === iid && TERRAIN_KINDS.has(p.kind)) add.push(...terrainFeatures(p, { ...p.params, ...(l.data || {}) }, this.at(l.s)));
+      if (p && p.incident_id === iid && p.kind === "strefa_wstepna") add.push(...zoneFeatures(p, this.at(l.s)));
       if (p && p.incident_id === iid && p.kind === "punkt_wody") {      // punkt czerpania + linia przetłaczania / dowozu
         const prm = { ...p.params, ...(l.data || {}) };
         const k = Math.max(1, Math.min((prm.options || []).length, +prm.option || 1));
@@ -606,35 +703,46 @@ class Player {
         return qs.length ? qs.map((x) => x.q) : P.rec.questions.filter((x) => x.incident == null).map((x) => x.q);
       },
     };
-    const LEVELS: Record<SwarmLevel, string> = { auto: "autopilot niskiego ryzyka", propose: "tylko propozycje", off: "wyłączony" };
+    const LEVELS: Record<SwarmLevel, string> = { auto: "auto: czynności odwracalne z „Cofnij”", auto_low: "auto: tylko wpisy",
+      propose: "tylko propozycje", off: "wyłączony" };
     const swarm: SwarmSource = {
       incident: async (iid) => {
         const now = P.now();
         const S = st();
         let snap: any = null;
         for (const e of P.rec.events) if (e.type === "swarm" && e.iid === iid && e.t <= now) snap = e.snap;
-        const lv = new Map<string, SwarmLevel>();
-        for (const l of P.local) if (l.type === "level" && l.iid === iid && l.s <= now) lv.set(l.agent!, l.level!);
         const mine = [...S.props.values()].filter((p) => p.incident_id === iid || (p.incident_id == null && (p.params?.incidents || []).includes(iid)))
           .sort((a, b) => b.id - a.id);
         const base: SwarmAgent[] = snap?.agents || P.rec.agents || [];
         const agents = base.map((a) => {
-          const level = lv.get(a.id) ?? a.level ?? "auto";
+          const level = P.levelAt(iid, a.id, now);
           const ps = mine.filter((p) => p.agent === a.id);
           return { ...a, level, level_label: LEVELS[level], pending: ps.filter((p) => p.status === "oczekuje").length, total: ps.length,
             auto: ps.filter((p) => p.auto).length, last_tick: snap ? P.at(Math.min(now, snap.t ?? now)) : null };
         });
         return { incident_id: iid, agents, facts: snap?.facts || [], levels: LEVELS,
-          note: "Ćwiczenie: przebieg roju nagrany. Agenci tylko proponują; autopilot sam wykonuje wyłącznie wpisy i przypomnienia (z „Cofnij”). "
+          note: (P.rec.autonomy === "auto_low"
+            ? "Ćwiczenie nagrane na poziomie „auto wpisy”: AI sam wykonuje wpisy i przypomnienia, siły i strefy proponuje. "
+            : "Ćwiczenie: przebieg roju nagrany. Czynności odwracalne (siły, strefa wstępna, SD/PPS, trasy) AI wykonało samo — każda "
+              + "„AI — do potwierdzenia” z „Cofnij”; ewakuacja ludności, komunikaty i zakończenie czekają na człowieka. ")
             + "Zmiana poziomu działa od tej chwili ćwiczenia.",
           feed: mine.map((p) => ({ id: p.id, at: p.at, agent: p.agent ?? null, agent_name: p.agent_name ?? null, kind: p.kind, kind_label: p.kind_label,
             title: p.title, status: p.status, auto: !!p.auto, critique: p.critique ?? null, incident_id: p.incident_id })) } as SwarmStatus;
       },
       setLevel: async (agent, level, iid) => { P.push({ type: "level", iid, agent, level }); },
+      setAreaLevel: async (agent, level, areaId) => { P.push({ type: "level", agent, level, area: areaId }); },
       undo: async (pid) => {
         const p = st().props.get(pid);
         if (!p?.auto || p.status !== "przyjęta") throw new Error("Cofnąć można tylko czynność wykonaną automatycznie");
         P.push({ type: "undo", pid });
+      },
+      confirm: async (pid) => {
+        const p = st().props.get(pid);
+        if (!p?.auto || p.status !== "przyjęta") throw new Error("Potwierdzić można tylko czynność wykonaną automatycznie");
+        if (p.awaiting_confirm) P.push({ type: "confirm", pid });
+      },
+      confirmAll: async (iid) => {
+        for (const p of st().props.values()) if (p.incident_id === iid && p.awaiting_confirm) P.push({ type: "confirm", pid: p.id });
       },
     };
     return {
