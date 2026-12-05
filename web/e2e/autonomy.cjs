@@ -28,7 +28,7 @@ const { ok } = H;
   // mapa (widok KDR): obiekty z czynności AI z przerywanym konturem i etykietą
   const aiLayers = async (want) => {
     const t0 = Date.now(); let st;
-    do { st = await H.deckState(p, "main"); if (st.ids.some((i) => /tac-ai-pending/.test(i)) === want) break; await p.waitForTimeout(500); }
+    do { st = await H.deckState(p, "main"); if (st.ready && st.ids.some((i) => /^tac/.test(i)) && st.ids.some((i) => /tac-ai-pending/.test(i)) === want) break; await p.waitForTimeout(500); }
     while (Date.now() - t0 < 15000);
     return st;
   };
@@ -67,7 +67,7 @@ const { ok } = H;
   await H.settle(p);
   const st2 = await aiLayers(false);
   ok(st2.ready && !st2.ids.some((i) => /tac-ai-pending/.test(i)) && st2.ids.some((i) => /^tac/.test(i)),
-     "mapa KDR: po potwierdzeniu znaczniki AI zdjęte, obiekty zostają");
+     "mapa KDR: po potwierdzeniu znaczniki AI zdjęte, obiekty zostają (" + (st2.ready ? "" : "mapa niegotowa; ") + st2.ids.filter((i) => /tac/.test(i)).join(", ") + ")");
   await p.locator("button:has-text('Zamknij widok KDR')").click();
   await p.waitForSelector(".inc-card [data-testid=start-package]", { timeout: 15000 });
   await pkg.screenshot({ path: out + "/3_potwierdzone.png" });
