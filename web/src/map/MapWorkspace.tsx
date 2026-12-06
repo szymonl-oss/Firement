@@ -18,6 +18,7 @@ import { useHazardData, buildHazards, buildRecs } from "./layers/hazards";
 import { useFireData, buildFires, buildFiresUnder } from "./layers/fires";
 import { useForceData, buildForces } from "./layers/forces";
 import { useInfraData, useInfraLayers, buildHotInfra, useBigAreas, buildBigAreas, splitBig } from "./layers/infra";
+import { useObjectsPsp, buildObjectsPsp, filterRows, inView, OBJ_CATS, OBJ_MIN_ZOOM } from "./layers/objectsPsp";
 import { MapLegend, useSourceStatus, isStale, type LegendRow } from "./Legend";
 import { BaseBar, buildOverlay, type Overlay } from "./Place";
 import { CADASTRE, useBasemap } from "./basemap";
@@ -390,6 +391,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     [forces.units, forces.points, forces.stations, on, zoom >= 8, zoom < 7, zoom < 9, sel]);
   const bigFeats = useBigAreas(on.has("bigareas"));
   const bigStale = isStale(src.bigareas);
+  const getMapFn = useCallback(() => mapApi.current?.map() ?? null, []);
+  const objData = useObjectsPsp(on, zoom, getMapFn);
+  const objL = useMemo(() => buildObjectsPsp({ data: objData, on, zoom, selKey: sel?.type === "psp" ? selId : undefined, tip, pick }),
+    [objData.rows.length, objData.density, objData.dense, objData.cats.join(","), on, zoom >= 11, zoom >= 13, sel]);
   const bigL = useMemo(() => buildBigAreas({ on, feats: bigFeats, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick, dim: bigStale }),
     [on, bigFeats, kinds, Math.floor(zoom * 2), zoom >= 6.5, selId, sel?.type, bigStale]);
   // legenda „Co widzisz”: pokazane / ukryte przez filtr / dlaczego — te same filtry, które rysują warstwy
@@ -415,6 +420,16 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           b.other ? `${b.other} rysuje włączony pełny sektor` : ""].filter(Boolean).join("; ") } : undefined });
     }
     if (on.has("hotinfra")) rows.push({ id: "hotinfra", shown: `${hot.length} obiektów` });
+    for (const c of OBJ_CATS) if (on.has(`obj:${c.id}`)) {
+      if (!objData.dense) {
+        const n = (objData.density?.woj || []).filter((w: any) => w.kategoria === c.id).reduce((s: number, w: any) => s + w.n, 0);
+        rows.push({ id: `obj:${c.id}`, shown: `${fmt(n)} w Polsce (heksagony)`, hidden: { text: `punkty od przybliżenia ${OBJ_MIN_ZOOM}`,
+          action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(OBJ_MIN_ZOOM + 0.2) } } });
+      } else {
+        const n = filterRows(objData.rows.filter((r) => r.cat === c.id), on).filter((r) => inView(r, objData.view)).length;
+        rows.push({ id: `obj:${c.id}`, shown: objData.loading ? "wczytywanie…" : `${fmt(n)} w kadrze` });
+      }
+    }
     if (on.has("psp")) { const n = forces.units.filter((u: any) => u[2] === "PSP").length; rows.push({ id: "psp", shown: `${n} jednostek` }); }
     if (on.has("osp")) {
       const n = forces.units.filter((u: any) => u[2] !== "PSP" && u[3]).length;
@@ -423,7 +438,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     for (const [id, c] of Object.entries(CADASTRE)) if (on.has(id)) rows.push(zoom >= c.minzoom ? { id, shown: "widoczne" }
       : { id, hidden: { text: `${c.label} — od przybliżenia ${c.minzoom} (usługa GUGiK)`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(c.minzoom + 0.2) } } });
     return rows;
-  }, [on, hz.cells, hz.warn, hazard, minLevel, hiddenModerate, shownRecs, recs, bigFeats, Math.floor(zoom * 2), hot, forces.units]);
+  }, [on, hz.cells, hz.warn, hazard, minLevel, hiddenModerate, shownRecs, recs, bigFeats, Math.floor(zoom * 2), hot, forces.units,
+    objData.rows.length, objData.density, objData.dense, objData.loading, objData.view]);
   const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
     [on, hot, kinds, zoom < 6.5, zoom >= 10, sel]);
   const zoomTo = useCallback((lat: number, lon: number, z: number) => setFocus({ lat, lon, zoom: z }), []);
@@ -486,9 +502,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const startMeasure = (t: "LineString" | "Polygon") => startDrawRef.current?.(t, (g: any) => setTimeout(() => pick({ type: "measure", id: String(Date.now()), props: g }), 0),   // po zwolnieniu trybu rysowania
     t === "LineString" ? "Zmierz: klikaj kolejne punkty linii" : "Pole: klikaj wierzchołki obszaru");
   const ovL = useMemo(() => buildOverlay(overlay), [overlay]);
-  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
+  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...objL, ...hotL, ...fireL, ...radarL, ...recL,
     ...planL, ...tacL, ...callsL, ...liveL, ...drawL, ...ovL],
-    [underL, rainL, obsL, hzL, covL, bigL, infraL, fireL, forceL, hotL, radarL, recL, planL, tacL, callsL, liveL, drawL, ovL]);
+    [underL, rainL, obsL, hzL, covL, bigL, infraL, objL, fireL, forceL, hotL, radarL, recL, planL, tacL, callsL, liveL, drawL, ovL]);
 
   // panel boczny otwiera się sam, gdy jest w nim coś do zrobienia — dopóki użytkownik sam go nie zamknął / otworzył
   const hasWork = !!sel || openLive.length > 0 || newCalls.length > 0 || pendingAi > 0 || shownRecs.length > 0 || !!params.get("panel");

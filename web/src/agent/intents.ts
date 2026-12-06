@@ -134,7 +134,15 @@ export const VIEWS: [RegExp, string][] = [
   [/^pulpi/, "pulpit"], [/^map/, "mapa"], [/^sztab/, "sztab"], [/^sluzb/, "sluzba"], [/^analityk/, "analityka"],
   [/^dziennik/, "dziennik"], [/^zagrozen/, "mapa"],
 ];
+const OBJ_ALL = ["obj:ludzie", "obj:materialy", "obj:pozar", "obj:dziedzictwo", "obj:krytyczna", "obj:dostep"];
 export const LAYERS: [RegExp, string[], string][] = [
+  [/obiekt\w* (psp|straz\w*|wazn\w*)|wszystkie obiekt|mape obiekt/, OBJ_ALL, "obiekty PSP"],
+  [/szkol|przedszkol|szpital|\bdps\b|dom\w* (pomocy|opieki)|hotel|budyn\w* wysok|wiezowc|zaklad\w* karn/, ["obj:ludzie"], "obiekty PSP: ludzie"],
+  [/seveso|niebezpieczn|chemi|zbiornik\w* (gaz|paliw|chlor)|stacj\w* (paliw|lpg)/, ["obj:materialy"], "obiekty PSP: materiały niebezpieczne"],
+  [/magazyn|silos|tartak|farm\w* (pv|fotowolt)/, ["obj:pozar"], "obiekty PSP: pożar i wybuch"],
+  [/zabyt|drewnian\w* kosciol/, ["obj:dziedzictwo"], "obiekty PSP: zabytki"],
+  [/infrastruktur\w* krytyczn/, ["obj:krytyczna"], "obiekty PSP: infrastruktura krytyczna"],
+  [/zbiornik\w* (ppoz|przeciwpoz)|tunel|most/, ["obj:dostep"], "obiekty PSP: woda i dostęp"],
   [/radar|burz/, ["radar"], "burze z radaru"],
   [/opad/, ["radar24"], "opad obserwowany"],
   [/ostrzezen/, ["warn"], "ostrzeżenia IMGW"],
@@ -159,7 +167,7 @@ export const LAYERS: [RegExp, string[], string][] = [
 ];
 export const PRESETS: [RegExp, string, string][] = [
   [/powodz|wezbran/, "powodz", "Powódź"], [/wichur|wiatr|burz/, "wichura", "Wichura i burze"], [/pozar/, "pozary", "Pożary"],
-  [/sil(y|a)\b|sil i/, "sily", "Siły"], [/akcj/, "akcje", "Akcje i siły"], [/przeglad|domysl/, "przeglad", "Przegląd"],
+  [/obiekt/, "obiekty", "Obiekty PSP"], [/sil(y|a)\b|sil i/, "sily", "Siły"], [/akcj/, "akcje", "Akcje i siły"], [/przeglad|domysl/, "przeglad", "Przegląd"],
 ];
 export const BASEMAPS: [RegExp, string, string][] = [
   [/orto|lotnicz|satelit|zdjeci/, "orto", "Ortofoto"], [/teren|rzezb|nmt/, "teren", "Teren"],
@@ -246,7 +254,9 @@ export function parse(text: string): Intent {
     const on = /^(wlacz|pokaz|dodaj)$/.test(lay[1]);
     const b = BASEMAPS.find(([re]) => re.test(lay[2]));
     if (on && b && /podklad|orto|lotnicz|satelit|zdjeci|rzezb/.test(t)) return { type: "basemap", id: b[1], label: b[2] };
-    const l = LAYERS.filter(([re]) => re.test(lay[2]));
+    let l = LAYERS.filter(([re]) => re.test(lay[2]));
+    // „obiekty PSP / straży”, „budynki wysokie” — warstwa obiektów, nie jednostki ani obrysy z ewidencji
+    if (l.some(([, ids]) => ids[0].startsWith("obj:"))) l = l.filter(([, ids]) => ids[0].startsWith("obj:") || (ids[0] === "psp" && /jednost/.test(lay[2])));
     if (l.length && !(on && /^(pulpit|sztab|sluzb|analityk|dziennik|powiat|gmin|wojewodzt|komend)/.test(lay[2])))
       return { type: "layers", on, ids: [...new Set(l.flatMap((x) => x[1]))], label: l.map((x) => x[2]).join(", ") };
   }

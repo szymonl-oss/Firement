@@ -167,53 +167,92 @@ def locate(client: httpx.Client, city: str, street: str, num: str, post: str, pr
     return {"lat": None, "lon": None, "acc": None}
 
 
-def geocode(df: pd.DataFrame, workers: int = 4) -> pd.DataFrame:
+def geocode(df: pd.DataFrame, workers: int = 8, uug: bool = True) -> pd.DataFrame:
+    """Najpierw lokalnie: punkty adresowe PRG (cała Polska, dopasowanie do numeru — ingest/prg_adresy). Adresy
+    nieznalezione w PRG → usługa UUG GUGiK (z pamięcią podręczną), chyba że uug=False."""
+    from . import prg_adresy
     RAW.mkdir(parents=True, exist_ok=True)
+    df = df.copy()
+    df["lat"], df["lon"], df["acc"], df["via"] = None, None, None, None
+    try:
+        m = prg_adresy.match(df)
+        hit = m.prg & (df.num.fillna("") != "")
+        if hit.any():
+            lon, lat = TO_WGS.transform(m.x[hit].to_numpy(), m.y[hit].to_numpy())
+            df.loc[hit, "lon"], df.loc[hit, "lat"] = lon, lat
+            df.loc[hit, "acc"], df.loc[hit, "via"] = "adres", "PRG"
+        log.info("geokodowanie PRG (lokalnie): %d/%d trafień do numeru", int(hit.sum()), len(df))
+    except Exception as e:  # noqa: BLE001 — brak PRG: wszystko przez UUG
+        log.warning("PRG niedostępny (%s) — geokodowanie przez UUG", e)
+    rest = df[df.acc.isna()]
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
-    keys = [f"{c}|{s}|{n}|{p}|{t}" for c, s, n, p, t in zip(df.city, df.street, df.num, df.post, df.teryt)]
-    todo = sorted(set(k for k in keys if k not in cache))
+    keys = {i: f"{c}|{s}|{n}|{p}|{t}" for i, c, s, n, p, t in zip(rest.index, rest.city, rest.street, rest.num, rest.post, rest.teryt)}
+    todo = sorted(set(k for k in keys.values() if k not in cache)) if uug else []
     log.info("geokodowanie UUG: %d adresów (w pamięci %d)", len(todo), len(cache))
-    with httpx.Client(headers=HTTP_HEADERS) as client:
-        def one(k):
-            return k, locate(client, *k.split("|"))
-        with ThreadPoolExecutor(workers) as ex:
-            for i, (k, v) in enumerate(ex.map(one, todo), 1):
-                cache[k] = v
-                if i % 500 == 0:
-                    CACHE.write_text(json.dumps(cache, ensure_ascii=False))
-                    log.info("  %d/%d", i, len(todo))
-    CACHE.write_text(json.dumps(cache, ensure_ascii=False))
-    g = [cache[k] for k in keys]
-    return df.assign(lat=[x["lat"] for x in g], lon=[x["lon"] for x in g], acc=[x["acc"] for x in g])
+    if todo:
+        with httpx.Client(headers=HTTP_HEADERS) as client:
+            def one(k):
+                return k, locate(client, *k.split("|"))
+            with ThreadPoolExecutor(workers) as ex:
+                for i, (k, v) in enumerate(ex.map(one, todo), 1):
+                    cache[k] = v
+                    if i % 500 == 0:
+                        CACHE.write_text(json.dumps(cache, ensure_ascii=False))
+                        log.info("  %d/%d", i, len(todo))
+        CACHE.write_text(json.dumps(cache, ensure_ascii=False))
+    for i, k in keys.items():
+        v = cache.get(k)
+        if v and v.get("acc"):
+            df.at[i, "lat"], df.at[i, "lon"], df.at[i, "acc"], df.at[i, "via"] = v["lat"], v["lon"], v["acc"], "UUG"
+    return df
 
 
-COVERAGE_DDL = """CREATE TABLE IF NOT EXISTS registry_coverage (source text, woj text, kind text, total int, on_map int,
-  street_only int, town_only int, not_found int, stan text, loaded_at timestamptz, PRIMARY KEY (source, woj, kind))"""
+COVERAGE_DDL = """CREATE TABLE IF NOT EXISTS registry_coverage (source text, woj text, pow text NOT NULL DEFAULT '', kind text,
+  total int, on_map int, street_only int, town_only int, not_found int, stan text, loaded_at timestamptz,
+  PRIMARY KEY (source, woj, pow, kind))"""
+
+
+def _coverage_table() -> None:
+    """Tabela pokrycia rejestrów per powiat (starsza wersja była per województwo — przeliczana od nowa)."""
+    try:
+        cols = {r["column_name"] for r in db.query_rows(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'registry_coverage'")}
+    except Exception:  # noqa: BLE001
+        cols = set()
+    if cols and "pow" not in cols:
+        db.execute("DROP TABLE registry_coverage")
+    db.execute(COVERAGE_DDL)
 
 
 def load(woj: str = "22", sources: tuple[str, ...] = ("nid", "sio")) -> dict:
     """woj = kod TERYT województwa albo „all” (cały kraj)."""
     from .infra import KINDS, _isok_classes
     w = None if woj == "all" else woj
-    db.execute(COVERAGE_DDL)
+    _coverage_table()
     out = {}
     for key in sources:
         df = (read_nid if key == "nid" else read_sio)(_download(key), w)
         df = geocode(df)
         ok = df[df.acc == "adres"].copy()
-        cov = df.assign(acc=df.acc.fillna("brak")).groupby(["kind", "acc"]).size().unstack(fill_value=0)
-        rows = [(key, woj, k, int(r.sum()), int(r.get("adres", 0)), int(r.get("ulica", 0)), int(r.get("miejscowość", 0)),
-                 int(r.get("brak", 0)), SRC[key]["stan"]) for k, r in cov.iterrows()]
-        db.execute("DELETE FROM registry_coverage WHERE source = %s AND woj = %s", (key, woj))
+        cov = (df.assign(acc=df.acc.fillna("brak"), pow=df.teryt.fillna("").astype(str).str[:4], wj=df.woj.fillna(""))
+               .groupby(["wj", "pow", "kind", "acc"]).size().unstack(fill_value=0))
+        rows = [(key, wj, pw, k, int(r.sum()), int(r.get("adres", 0)), int(r.get("ulica", 0)), int(r.get("miejscowość", 0)),
+                 int(r.get("brak", 0)), SRC[key]["stan"]) for (wj, pw, k), r in cov.iterrows()]
+        if w:
+            db.execute("DELETE FROM registry_coverage WHERE source = %s AND woj = %s", (key, w))
+        else:
+            db.execute("DELETE FROM registry_coverage WHERE source = %s", (key,))
         with db.conn() as c, c.cursor() as cur:
-            cur.executemany("INSERT INTO registry_coverage VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s, now())", rows)
+            cur.executemany("""INSERT INTO registry_coverage (source, woj, pow, kind, total, on_map, street_only, town_only,
+                               not_found, stan, loaded_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())""", rows)
         if not ok.empty:
             ok["id"] = ok.rid
             ok["sector"] = ok.kind.map(lambda k: KINDS[k][1])
             ok["crit"] = ok.kind.map(lambda k: KINDS[k][3])
-            ok["attrs"] = [json.dumps({**a, "adres": (f"{c}, {s} {n}" if s else f"{c} {n}").strip(), "lokalizacja": "adres (UUG)",
+            ok["attrs"] = [json.dumps({**a, "adres": (f"{c}, {s} {n}" if s else f"{c} {n}").strip(), "lokalizacja": f"adres ({via})",
+                                       "dokladnosc": "punkt adresowy " + ("PRG (GUGiK)" if via == "PRG" else "z usługi UUG GUGiK"),
                                        "woj": wj}, ensure_ascii=False)
-                           for a, c, s, n, wj in zip(ok["attrs"], ok.city, ok.street, ok.num, ok.woj)]
+                           for a, c, s, n, wj, via in zip(ok["attrs"], ok.city, ok.street, ok.num, ok.woj, ok.via)]
             ok["osm"], ok["ref"] = None, None
             ok["h3"] = [h3.latlng_to_cell(a, b, H3_GRID) for a, b in zip(ok.lat, ok.lon)]
             ok["isok"] = _isok_classes(ok.lat.to_numpy(), ok.lon.to_numpy())
@@ -228,7 +267,8 @@ def load(woj: str = "22", sources: tuple[str, ...] = ("nid", "sio")) -> dict:
             db.execute("""UPDATE infra i SET t_psp = r.m FROM (
                             SELECT sr.h3, min(sr.minutes) m FROM station_reach sr JOIN fire_station f ON f.id = sr.station_id
                             WHERE f.kind = 'PSP' GROUP BY sr.h3) r WHERE r.h3 = i.h3 AND i.id LIKE %s""", (key + ":%",))
-        out[key] = {"wpisy": len(df), "na_mapie": len(ok), "dokladnosc": df.acc.fillna("brak").value_counts().to_dict()}
+        out[key] = {"wpisy": len(df), "na_mapie": len(ok), "dokladnosc": df.acc.fillna("brak").value_counts().to_dict(),
+                    "przez": df.via.fillna("brak").value_counts().to_dict()}
         log.info("%s (%s): %s", key, woj, out[key])
         db.log_job(f"rejestr_{key}", len(ok))
     return out

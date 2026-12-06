@@ -97,18 +97,77 @@ class _Range(io.RawIOBase):
         return len(d)
 
 
-def download(teryt: str, client: httpx.Client, force: bool = False) -> Path:
+LAYERS = {"BUBD": ("OT_BUBD_A",), "BUZT": ("OT_BUZT_A", "OT_BUZT_P", "OT_BUWT_A", "OT_BUWT_P")}
+
+
+def download(teryt: str, client: httpx.Client, force: bool = False, parts: tuple[str, ...] = ("BUBD", "BUZT")) -> Path:
+    """Pobiera z paczki powiatu wybrane warstwy (budynki `BUBD`; budowle przemysłowe i wysokie budowle techniczne
+    `BUZT`) do `raw/bdot/<teryt>_<część>.xml.gz`. Paczka ZIP jest otwierana raz; czytane są tylko potrzebne pliki."""
     RAW.mkdir(parents=True, exist_ok=True)
-    out = RAW / f"{teryt}_BUBD.xml.gz"
-    if out.exists() and not force:
-        return out
-    z = zipfile.ZipFile(io.BufferedReader(_Range(URL.format(woj=teryt[:2], teryt=teryt), client), 1 << 20))
-    name = next(i.filename for i in z.infolist() if i.filename.endswith("OT_BUBD_A.xml"))
-    with z.open(name) as src, gzip.open(out, "wb") as dst:
-        while chunk := src.read(1 << 20):
-            dst.write(chunk)
-    log.info("BDOT10k %s: %s (%.1f MB)", teryt, name.rsplit("/", 1)[-1], out.stat().st_size / 1e6)
-    return out
+    todo = [k for k in parts if force or not (RAW / f"{teryt}_{k}.xml.gz").exists()]
+    if todo:
+        z = zipfile.ZipFile(io.BufferedReader(_Range(URL.format(woj=teryt[:2], teryt=teryt), client), 1 << 20))
+        for k in todo:
+            out = RAW / f"{teryt}_{k}.xml.gz"
+            tmp = out.with_suffix(".part")
+            with gzip.open(tmp, "wb") as dst:
+                for lay in LAYERS[k]:
+                    name = next((i.filename for i in z.infolist() if i.filename.endswith(f"{lay}.xml")), None)
+                    if name is None:
+                        if k == "BUBD":
+                            raise FileNotFoundError(f"{teryt}: brak warstwy {lay}")
+                        continue
+                    with z.open(name) as src:
+                        while chunk := src.read(1 << 20):
+                            dst.write(chunk)
+            tmp.rename(out)
+            log.info("BDOT10k %s: %s (%.1f MB)", teryt, k, out.stat().st_size / 1e6)
+    return RAW / f"{teryt}_BUBD.xml.gz"
+
+
+def powiaty(woj: str) -> list[str]:
+    """TERYT powiatów województwa (4 cyfry) z `admin_unit` (PRG); zapas: lista wpisana dla pomorskiego."""
+    try:
+        rows = db.query_rows("SELECT substr(id, 5, 4) t FROM admin_unit WHERE level = 'pow' AND id LIKE %s ORDER BY 1",
+                             (f"pow:{woj}%",))
+        if rows:
+            return [r["t"] for r in rows]
+    except Exception as e:  # noqa: BLE001
+        log.warning("powiaty z bazy: %s", e)
+    return POWIATY.get(woj, [])
+
+
+WOJ = ["02", "04", "06", "08", "10", "12", "14", "16", "18", "20", "22", "24", "26", "28", "30", "32"]
+COVERAGE_DDL = """CREATE TABLE IF NOT EXISTS bdot_coverage (teryt text PRIMARY KEY, status text, objects int,
+                  fetched date, error text, updated timestamptz DEFAULT now())"""
+
+
+def fetch(wojs: list[str] | None = None, workers: int = 4, force: bool = False) -> dict:
+    """Pobiera warstwy wszystkich powiatów (wznawialne: pobrane pliki są pomijane). Błąd powiatu → bdot_coverage."""
+    from concurrent.futures import ThreadPoolExecutor
+    db.execute(COVERAGE_DDL)
+    ter = [t for w in (wojs or WOJ) for t in powiaty(w)]
+
+    def one(t):
+        with httpx.Client(headers=HTTP_HEADERS, timeout=180, follow_redirects=True) as c:
+            for attempt in range(3):
+                try:
+                    download(t, c, force=force)
+                    return t, None
+                except Exception as e:  # noqa: BLE001 — powiat niedostępny nie zatrzymuje reszty
+                    err = f"{type(e).__name__}: {e}"[:300]
+            return t, err
+
+    bad = {}
+    with ThreadPoolExecutor(workers) as ex:
+        for t, err in ex.map(one, ter):
+            if err:
+                bad[t] = err
+                log.warning("BDOT10k %s: %s", t, err)
+                db.execute("""INSERT INTO bdot_coverage (teryt, status, error) VALUES (%s, 'blad_pobrania', %s)
+                              ON CONFLICT (teryt) DO UPDATE SET status = 'blad_pobrania', error = EXCLUDED.error,
+                              updated = now()""", (t, err))
+    return {"powiaty": len(ter), "bledy": bad}
 
 
 _FEAT = re.compile(r"<ot:OT_BUBD_A\b.*?</ot:OT_BUBD_A>", re.S)
@@ -157,33 +216,120 @@ def parse(path: Path) -> list[dict]:
     return out
 
 
+def kat_wysokosci(floors: int | None) -> str | None:
+    """Grupa wysokości wg § 8 warunków technicznych (Dz.U. 2022 poz. 1225), kryterium liczby kondygnacji
+    nadziemnych: N ≤ 4, SW 5–9, W 10–18, WW ≥ 19 (WW formalnie: > 55 m). BDOT10k nie podaje wysokości w metrach,
+    a kryterium kondygnacji w § 8 dotyczy budynków mieszkalnych — dla pozostałych to przybliżenie."""
+    if not floors:
+        return None
+    return "N" if floors <= 4 else "SW" if floors <= 9 else "W" if floors <= 18 else "WW"
+
+
+KAT_WYS_OPIS = "z liczby kondygnacji (§ 8 WT; bez pomiaru wysokości — dla budynków niemieszkalnych przybliżenie)"
+# budowle przemysłowe (OT_BUZT) i wysokie budowle techniczne (OT_BUWT) → rodzaj z katalogu obiektów PSP.
+# Zbiornik w BDOT10k nie ma rodzaju zawartości; „informacjaDodatkowa” bywa wypełniona (np. „Azot”). Rodzaj zbiornika
+# nadajemy TYLKO, gdy ten opis wskazuje paliwo lub gaz palny — pozostałe zbiorniki nie trafiają na mapę (policzone).
+RULES_BUZT: dict[str, str] = {"silos": "silos", "elewator": "silos", "wieża ciśnień": "wieza_cisnien",
+                              "maszt lub wieża telekomunikacyjna": "maszt_telekom"}
+TANK_CHEM = re.compile(r"chlor|kwas|amoniak|substancj|chemiczn|ług|formaldehyd|metanol|toksycz", re.I)
+TANK_PPOZ = re.compile(r"przeciwpożarow|p\.?\s?poż|ppoż", re.I)
+TANK_SILO = re.compile(r"silos|elewator|zbo[żz]|pasz|mąk", re.I)
+TANK_GAS = re.compile(r"\bgaz|propan|butan|lpg|metan|cng|lng|biogaz", re.I)
+TANK_FUEL = re.compile(r"paliw|benzyn|olej|ropa|ropy|diesel|napędow|mazut|asfalt", re.I)
+_BUZT = re.compile(r"<ot:(OT_BU(?:ZT|WT)_[AP])\b.*?</ot:\1>", re.S)
+
+
+def _xy(x: str):
+    import numpy as np
+    pos = re.search(r"<gml:posList>([^<]+)</gml:posList>", x) or re.search(r"<gml:pos>([^<]+)</gml:pos>", x)
+    if not pos:
+        return None
+    c = np.array(pos.group(1).split(), dtype=float).reshape(-1, 2)
+    if len(c) > 1:
+        c = c[:-1]
+    return float(c[:, 0].mean()), float(c[:, 1].mean())
+
+
+def parse_buzt(path: Path, skipped: dict | None = None) -> list[dict]:
+    """Budowle (zbiorniki paliw / gazu, silosy, maszty telekomunikacyjne) z warstw OT_BUZT_* i OT_BUWT_*."""
+    text = gzip.open(path, "rt", encoding="utf-8").read()
+    out = []
+    for m in _BUZT.finditer(text):
+        x = m.group(0)
+        if (_tag(x, "kategoriaIstnienia") or "") != "eksploatowany":
+            continue
+        rodzaj = (_tag(x, "rodzaj") or "").lower()
+        info = _tag(x, "informacjaDodatkowa") or ""
+        kind = RULES_BUZT.get(rodzaj)
+        if rodzaj == "zbiornik":
+            kind = ("zbiornik_ppoz" if TANK_PPOZ.search(info) else "zbiornik_chemiczny" if TANK_CHEM.search(info)
+                    else "zbiornik_gazu" if TANK_GAS.search(info) else "zbiornik_paliw" if TANK_FUEL.search(info)
+                    else "silos" if TANK_SILO.search(info) else None)
+        if kind is None:
+            if skipped is not None:
+                skipped[rodzaj] = skipped.get(rodzaj, 0) + 1
+            continue
+        xy = _xy(x)
+        if not xy:
+            continue
+        h = _tag(x, "wysokosc")
+        out.append({"id": f"bdot:{_tag(x, 'lokalnyId')}:{kind}", "kind": kind, "func": rodzaj + (f" ({info})" if info else ""),
+                    "floors": None, "area_m2": None, "x": xy[0], "y": xy[1], "egib": None, "name": _tag(x, "nazwa"),
+                    "version": _tag(x, "wersja"), "height_m": float(h) if h and h.replace(".", "", 1).isdigit() else None,
+                    "layer": m.group(1)})
+    return out
+
+
 def load(woj: str = "22", download_missing: bool = True) -> dict:
-    """Wczytuje BDOT10k dla województwa do `infra` (zastępuje poprzednie obiekty BDOT10k tego województwa)."""
+    """Wczytuje BDOT10k dla województwa do `infra` (zastępuje poprzednie obiekty BDOT10k tego województwa).
+    `woj="all"` — kolejno wszystkie województwa (pobieranie wznawialne; najpierw zwykle `fetch`)."""
+    if woj == "all":
+        res = {w: load(w, download_missing) for w in WOJ}
+        return {"objects": sum(r.get("objects", 0) for r in res.values()), "by_woj": {w: r.get("objects", 0) for w, r in res.items()}}
     import h3
     import pandas as pd
     from pyproj import Transformer
 
     from .infra import KINDS, _isok_classes
     tr = Transformer.from_crs(2180, 4326, always_xy=True)
-    rows = []
-    with httpx.Client(headers=HTTP_HEADERS, timeout=120, follow_redirects=True) as c:
-        for t in POWIATY[woj]:
+    rows, cov, skipped = [], {}, {}
+    db.execute(COVERAGE_DDL)
+    with httpx.Client(headers=HTTP_HEADERS, timeout=180, follow_redirects=True) as c:
+        for t in powiaty(woj):
             p = RAW / f"{t}_BUBD.xml.gz"
-            if not p.exists():
-                if not download_missing:
+            try:
+                if download_missing:
+                    download(t, c)
+                if not p.exists():
+                    cov[t] = ("brak_pliku", 0, None, None)
                     continue
-                try:
-                    p = download(t, c)
-                except Exception as e:  # noqa: BLE001 — jeden powiat niedostępny nie zatrzymuje reszty
-                    log.warning("BDOT10k %s: %s", t, e)
-                    continue
+            except Exception as e:  # noqa: BLE001 — jeden powiat niedostępny nie zatrzymuje reszty
+                log.warning("BDOT10k %s: %s", t, e)
+                cov[t] = ("blad_pobrania", 0, None, f"{type(e).__name__}: {e}"[:300])
+                continue
             fetched = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).date().isoformat()
-            for r in parse(p):
+            got = parse(p)
+            pz = RAW / f"{t}_BUZT.xml.gz"
+            if pz.exists():
+                got += parse_buzt(pz, skipped)
+            for r in got:
                 r["teryt"], r["fetched"] = t, fetched
                 rows.append(r)
+            cov[t] = ("ok" if pz.exists() else "ok_bez_budowli", len(got), fetched, None)
+    with db.conn() as cn, cn.cursor() as cur:
+        cur.executemany("""INSERT INTO bdot_coverage (teryt, status, objects, fetched, error) VALUES (%s,%s,%s,%s,%s)
+                           ON CONFLICT (teryt) DO UPDATE SET status = EXCLUDED.status, objects = EXCLUDED.objects,
+                           fetched = EXCLUDED.fetched, error = EXCLUDED.error, updated = now()""",
+                        [(t, *v) for t, v in cov.items()])
+    if skipped:
+        log.info("BDOT10k woj. %s: budowle pominięte (bez rodzaju z katalogu): %s", woj,
+                 dict(sorted(skipped.items(), key=lambda kv: -kv[1])[:12]))
     if not rows:
         return {"objects": 0}
     df = pd.DataFrame(rows)
+    for col in ("height_m", "layer"):
+        if col not in df:
+            df[col] = None
     df["lon"], df["lat"] = tr.transform(df.x.to_numpy(), df.y.to_numpy())
     df["sector"] = df.kind.map(lambda k: KINDS[k][1])
     df["crit"] = df.kind.map(lambda k: KINDS[k][3])
@@ -195,7 +341,11 @@ def load(woj: str = "22", download_missing: bool = True) -> dict:
     df["attrs"] = [json.dumps({"source": "BDOT10k", "funkcja": r.func, "kondygnacje": _nn(r.floors, int),
                                "pow_zabudowy_m2": _nn(r.area_m2, lambda x: round(float(x))),
                                "egib": _nn(r.egib, str), "teryt_powiat": r.teryt, "wersja": _nn(r.version, str), "pobrano": r.fetched,
-                               "dokladnosc": "obrys budynku z EGiB (środek obrysu)"}, ensure_ascii=False) for r in df.itertuples()]
+                               "kat_wysokosci": kat_wysokosci(_nn(r.floors, int)),
+                               "kat_wysokosci_opis": KAT_WYS_OPIS if _nn(r.floors, int) else None,
+                               "wysokosc_m": _nn(r.height_m), "warstwa": _nn(r.layer, str) or "OT_BUBD_A",
+                               "dokladnosc": "obrys budynku z EGiB (środek obrysu)" if _nn(r.layer, str) is None
+                               else "budowla z BDOT10k (punkt lub środek obrysu)"}, ensure_ascii=False) for r in df.itertuples()]
     df["h3"] = [h3.latlng_to_cell(a, b, H3_GRID) for a, b in zip(df.lat, df.lon)]
     df["isok"] = _isok_classes(df.lat.to_numpy(), df.lon.to_numpy())
     df["wkt"] = [f"POINT({a:.6f} {b:.6f})" for a, b in zip(df.lon, df.lat)]
@@ -215,4 +365,8 @@ if __name__ == "__main__":
     import sys
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    print(load(sys.argv[1] if len(sys.argv) > 1 else "22"))
+    arg = sys.argv[1] if len(sys.argv) > 1 else "22"
+    if arg == "fetch":
+        print(fetch(sys.argv[2:] or None))
+    else:
+        print(load(arg))

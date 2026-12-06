@@ -32,6 +32,16 @@ export const GROUPS: Group[] = [
     { id: "bigareas", label: "Duże obiekty (obrysy)", hint: "jeziora i zbiorniki ≥ 1 km², lotniska, elektrownie, kopalnie, bazy paliw, porty, zakłady Seveso — cały obszar zamiast punktu; mniejsze od progu czytelności jako punkt", source: "OpenStreetMap (© współtwórcy OSM); zakłady Seveso: GIOŚ + teren z OSM" },
     { id: "hotinfra", label: "Zagrożona infrastruktura", hint: "obiekty krytyczne w komórkach z zagrożeniem ≥ wysokie w 72 h; obwódka = poziom", source: "OSM + silnik Delta" },
   ] },
+  { id: "objects", label: "Obiekty PSP (cała Polska)", layers: [
+    { id: "obj:ludzie", label: "Ludzie — ewakuacja i ratowanie", hint: "szpitale, DPS, szkoły i przedszkola (z liczbą uczniów), hotele, obiekty sakralne, budynki wysokie, zakłady karne, hale", source: "BDOT10k (GUGiK), RSPO/SIO (MEN), OpenStreetMap" },
+    { id: "obj:materialy", label: "Materiały niebezpieczne", hint: "zakłady Seveso, stacje paliw i LPG, zbiorniki gazu, paliw i chemikaliów, biogazownie, składowiska", source: "GIOŚ, BDOT10k, OSM" },
+    { id: "obj:pozar", label: "Pożar i wybuch", hint: "duże magazyny, silosy, tartaki, farmy PV, elektrownie, stacje WN", source: "BDOT10k, OSM" },
+    { id: "obj:dziedzictwo", label: "Zabytki", hint: "drewniane obiekty sakralne i zabytki z rejestru NID", source: "NID (rejestr zabytków), OSM" },
+    { id: "obj:krytyczna", label: "Infrastruktura krytyczna", hint: "ujęcia wody, zapory, łączność, lotniska, porty, pogotowie, policja, kopalnie", source: "BDOT10k, OSM" },
+    { id: "obj:dostep", label: "Woda i dostęp", hint: "zbiorniki przeciwpożarowe, tunele, mosty", source: "BDOT10k, OSM" },
+    { id: "objf:potw", label: "— tylko potwierdzone (≥ 2 źródła)", hint: "filtr warstw obiektów PSP" },
+    { id: "objf:kryt3", label: "— tylko krytyczność 3", hint: "filtr warstw obiektów PSP" },
+  ] },
   { id: "terrain", label: "Teren i ewidencja", layers: [
     { id: "parcels", label: "Działki ewidencyjne", hint: "granice i numery działek; od przybliżenia 15", source: "Krajowa Integracja Ewidencji Gruntów (GUGiK)" },
     { id: "addresses", label: "Punkty adresowe", hint: "numery porządkowe z PRG; od przybliżenia 16", source: "Krajowa Integracja Numeracji Adresowej (GUGiK)" },
@@ -54,6 +64,7 @@ export const PRESETS: Preset[] = [
   { id: "wichura", label: "Wichura i burze", hazard: "wind", layers: ["hz", "recs", "warn", "radar", "hotinfra"], hint: "burze z radaru, ostrzeżenia" },
   { id: "pozary", label: "Pożary", hazard: "wildfire", layers: ["hz", "recs", "risk", "incidents", "hotspots"], hint: "ryzyko z modelu, incydenty, wykrycia satelitarne" },
   { id: "akcje", label: "Akcje i siły", hazard: "all", layers: ["hz", "recs", "warn", "hotinfra", "bigareas"], hint: "akcje na żywo, zagrożenia, zagrożone obiekty i obrysy dużych obiektów — widok dyżurnego komendy; jednostki pokazują się przy otwartym zdarzeniu (tryb akcji) albo w presecie „Siły”" },
+  { id: "obiekty", label: "Obiekty PSP", hazard: "all", layers: ["obj:ludzie", "obj:materialy", "obj:pozar", "obj:dziedzictwo", "obj:krytyczna", "obj:dostep", "psp"], hint: "obiekty ważne dla PSP w całej Polsce (BDOT10k, rejestry, OSM) i jednostki PSP" },
   { id: "sily", label: "Siły", hazard: "all", layers: ["hz", "recs", "psp", "osp", "water_pts"], hint: "jednostki PSP i OSP, punkty wody" },
 ];
 

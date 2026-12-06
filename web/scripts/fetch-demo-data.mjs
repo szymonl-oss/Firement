@@ -52,11 +52,47 @@ async function main() {
   return { source: "daily", date: p.date, issued: p.issued, generated_at: p.generated_at, sha256: p.sha256, bytes: buf.length };
 }
 
+// Obiekty PSP całej Polski: paczka z gałęzi danych „obiekty-pl-data” albo z wydania „obiekty-pl”
+// (wskaźnik web/objects-pl.json), dokładana do
+// public/data/objects/pl. Błąd nie przerywa builda — zostaje to, co było (warstwa pokaże „brak danych”).
+const OBJ_POINTER = join(root, "objects-pl.json");
+const OBJ_ALLOWED = /^https:\/\/(github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\/obiekty-pl|raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/obiekty-pl-data)\/obiekty-pl-\d{4}-\d{2}-\d{2}\.tar\.gz$/;
+
+async function objects() {
+  if (!existsSync(OBJ_POINTER)) return { source: "none", reason: "brak wskaźnika objects-pl.json" };
+  const p = JSON.parse(readFileSync(OBJ_POINTER, "utf8"));
+  if (!OBJ_ALLOWED.test(p.url || "") || !/^[0-9a-f]{64}$/.test(p.sha256 || "")) return { source: "none", reason: "niepoprawny wskaźnik" };
+  const r = await fetch(p.url, { redirect: "follow", signal: AbortSignal.timeout(180_000) });
+  if (!r.ok) return { source: "none", reason: `pobranie: HTTP ${r.status}` };
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (createHash("sha256").update(buf).digest("hex") !== p.sha256) return { source: "none", reason: "suma sha256 nie zgadza się" };
+  const tmp = join(root, `.objects-pl-${process.pid}`);
+  rmSync(tmp, { recursive: true, force: true });
+  mkdirSync(join(tmp, "pl"), { recursive: true });
+  try {
+    writeFileSync(join(tmp, "o.tar.gz"), buf);
+    execFileSync("tar", ["-xzf", join(tmp, "o.tar.gz"), "-C", join(tmp, "pl"), "--no-same-owner", "--no-same-permissions"], { stdio: "inherit" });
+    if (!existsSync(join(tmp, "pl", "meta.json"))) return { source: "none", reason: "paczka bez meta.json" };
+    const dest = join(DATA, "objects", "pl");
+    mkdirSync(join(DATA, "objects"), { recursive: true });
+    rmSync(dest, { recursive: true, force: true });
+    renameSync(join(tmp, "pl"), dest);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  return { source: "pack", date: p.date, obiekty: p.obiekty, sha256: p.sha256, bytes: buf.length };
+}
+
 let info;
 try {
   info = await main();
 } catch (e) {
   info = snapshotInfo(`błąd: ${e?.message || e}`);
+}
+try {
+  info.objects = await objects();
+} catch (e) {
+  info.objects = { source: "none", reason: `błąd: ${e?.message || e}` };
 }
 mkdirSync(DATA, { recursive: true });
 writeFileSync(join(DATA, "demo-source.json"), JSON.stringify(info));

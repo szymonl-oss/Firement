@@ -457,6 +457,40 @@ def run_infra(out: Path = OUT_DEFAULT) -> None:
     log.info("GOTOWE (infrastruktura): %d plików, %.1f MB", ex.n, ex.bytes / 1e6)
 
 
+def export_objects_pl(ex: "Exporter") -> dict:
+    """Obiekty PSP dla całej Polski (psp_object): objects/pl/woj/<woj>__cat-<kategoria>.json (zwarte wiersze z danymi
+    karty), density.json (H3 r5 — widok kraju), coverage/<teryt|pl>.json (kompletność powiatu) i meta.json."""
+    from . import db
+    from .objects_psp import catalog
+    cats = [c["id"] for c in catalog()["kategorie"]]
+    wojs = [r["woj"] for r in db.query_rows("SELECT DISTINCT woj FROM psp_object WHERE woj IS NOT NULL ORDER BY 1")]
+    files = {}
+    for w in wojs:
+        for c in cats:
+            d = ex.save(f"/api/objects/pl/woj/{w}?cat={c}")
+            files[f"{w}:{c}"] = len(d["rows"]) if d else 0
+    ex.save("/api/objects/pl/density")
+    ex.save("/api/objects/pl/meta")
+    ex.save("/api/objects/pl/coverage/pl")
+    for r in db.query_rows("SELECT DISTINCT pow FROM psp_object WHERE pow IS NOT NULL ORDER BY 1"):
+        ex.save(f"/api/objects/pl/coverage/{r['pow']}")
+    meta = {"generated": datetime.now(timezone.utc).isoformat(timespec="seconds"), "woj": wojs, "kategorie": cats,
+            "obiekty": sum(files.values()), "pliki": files,
+            "zrodla": [dict(r) for r in db.query_rows("""SELECT u.s zrodlo, count(*) n FROM psp_object, unnest(sources) u(s)
+                                                       GROUP BY 1 ORDER BY 2 DESC""")]}
+    ex.write("objects/pl/files.json", meta)
+    return meta
+
+
+def run_objects_pl(out: Path = OUT_DEFAULT) -> dict:
+    """Tylko obiekty PSP całej Polski: python -m pozoga.export_static objects_pl [katalog]"""
+    _clear(out / "objects" / "pl")
+    ex = Exporter(out)
+    meta = export_objects_pl(ex)
+    log.info("GOTOWE (obiekty PSP, cała Polska): %d obiektów, %d plików, %.1f MB", meta["obiekty"], ex.n, ex.bytes / 1e6)
+    return meta
+
+
 def export_teraz(ex: "Exporter") -> None:
     """Porządek informacji (etap Q): obrysy dużych obiektów (`/api/infra/areas`) i punkty z progiem obrysu `z`
     dla rodzajów z obrysami; lista „Teraz” dla kraju, województw i komend PSP; stan źródeł."""
@@ -695,6 +729,8 @@ if __name__ == "__main__":
         run_teraz(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["plans"]:
         run_plans(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["objects_pl"]:
+        run_objects_pl(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["sluzba"]:
         run_sluzba(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:

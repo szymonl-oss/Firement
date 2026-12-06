@@ -1133,7 +1133,6 @@ BDOT10k liczy budynki, a OSM obiekty, więc liczby nie są wprost porównywalne.
 | Awarie sieci energetycznej na żywo | dane operatorów (OSD) | mapy wyłączeń OSD (bez otwartego API) albo porozumienie z operatorem |
 | Obserwacje wyładowań (PERUN) | system IMGW nie jest publiczny | umowa z IMGW-PIB; dziś tylko prognoza LPI z ICON-D2 |
 | Stacje słowackie, litewskie, białoruskie, ukraińskie przy granicy | brak otwartych strumieni 10-min o znanym formacie | SHMÚ (Słowacja) do sprawdzenia; wschód bez otwartych danych |
-| Rejestry NID i SIO dla całego kraju, BDOT10k poza pomorskim | wczytane jest pomorskie; kod obsługuje `all` | `python -m pozoga.ingest.rejestry all` (geokodowanie ~60 tys. adresów, kilka godzin), `ingest/bdot.py --woj all` |
 
 * ICON-D2 nie sięga wschodniej Polski; tam działa ICON-EU z etykietą „model zgrubny”.
 * Korekta błędu i statystyka weryfikacji rosną z każdą godziną pracy potoku `wx-hourly`.
@@ -1245,6 +1244,115 @@ Pomiar w teście `e2e/island-voice.cjs`: Chrome z fałszywym mikrofonem i polski
   większy model (Whisper small, ok. 250 MB) kosztem czasu pobrania.
 * Działania i tak nie wykonają się z samego rozpoznania mowy: zawsze czekają na potwierdzenie.
 
+## Obiekty ważne dla PSP w całej Polsce
+
+Mapa pokazuje obiekty z katalogu PSP (6 kategorii, ok. 55 rodzajów) w każdym powiecie. Nie pokazuje każdego z ok.
+15 mln budynków: tylko te, o których dyżurny i KDR muszą wiedzieć.
+
+**Stan na 6.12.2026: 350 355 obiektów, w tym 89 648 potwierdzonych w ≥ 2 niezależnych źródłach.**
+
+| Kategoria | Obiekty | Potwierdzone |
+|---|---|---|
+| Ludzie: ewakuacja i ratowanie | 178 475 | 64 497 |
+| Zabytki | 53 204 | 10 065 |
+| Pożar i wybuch | 51 777 | 704 |
+| Infrastruktura krytyczna | 26 988 | 8 292 |
+| Materiały niebezpieczne | 23 663 | 6 090 |
+| Woda i dostęp | 16 248 | 0 |
+
+Liczba obiektów z każdym źródłem: BDOT10k 204 035, OSM 175 168, NID 43 301, RSPO/SIO 29 551, GIOŚ 494. Jeden obiekt
+może mieć kilka źródeł.
+
+### Skąd są dane
+
+* **BDOT10k (GUGiK), cały kraj:** 380 powiatów, wszystkie wczytane bez błędu (`bdot_coverage`). Pobierane są tylko
+  potrzebne warstwy z paczek powiatowych, przez zakresy HTTP.
+  * `OT_BUBD`: budynki z urzędową funkcją, liczbą kondygnacji, powierzchnią i identyfikatorem EGiB.
+  * `OT_BUZT` / `OT_BUWT`: budowle — silosy, wieże ciśnień, maszty telekomunikacyjne i zbiorniki.
+    * Rodzaj zbiornika (chemiczny, gaz, paliwo, przeciwpożarowy) nadajemy tylko wtedy, gdy wskazuje go opis
+      w BDOT10k.
+    * Zbiorniki bez opisu nie trafiają na mapę; ich liczba jest w logu wczytania.
+* **Kategoria wysokości** wg § 8 WT (N ≤ 4, SW 5–9, W 10–18, WW ≥ 19 kondygnacji) jest liczona z liczby kondygnacji.
+  BDOT10k nie podaje wysokości w metrach, więc dla budynków niemieszkalnych to przybliżenie; karta mówi o tym wprost.
+* **Rejestry NID (zabytki) i RSPO/SIO (szkoły z liczbą uczniów), cały kraj.** Adresy są geokodowane najpierw lokalnie,
+  w punktach adresowych PRG (GUGiK, 8,65 mln punktów, `ingest/prg_adresy.py`).
+  * Trafienie musi być jednoznaczne, do numeru, w obrębie gminy lub powiatu z rejestru.
+  * Adresy nieznalezione w PRG idą do usługi UUG GUGiK.
+  * Na mapę trafia tylko położenie do numeru adresowego. Położenia przybliżone (ulica, miejscowość) są liczone
+    w kompletności powiatu.
+
+| Rejestr | Wpisy | Na mapie | Przez PRG | Przez UUG | Tylko ulica / miejscowość | Nie znaleziono |
+|---|---|---|---|---|---|---|
+| NID | 62 188 | 43 301 | 42 545 | 756 | 2 709 / 16 006 | 172 |
+| SIO | 34 676 | 29 551 | 29 002 | 549 | 710 / 355 | 4 060 |
+
+* **OSM**, GIOŚ (Seveso), hydranty OSM (405 tys.) i punkty czerpania wody — jak dotąd.
+
+### Jeden obiekt, wiele źródeł
+
+`objects_merge.py` łączy wpisy tego samego rodzaju (albo rodziny, np. kościół i drewniany kościół) w promieniu 150 m.
+Ta odległość to założenie, nie norma. Zasady łączenia:
+
+* najbliższe pary są łączone najpierw;
+* w grupie jest najwyżej jeden wpis z każdego źródła.
+
+Położenie obiektu bierzemy w kolejności: BDOT10k (obrys budynku), rejestr (adres PRG), GIOŚ, OSM. Nazwę bierzemy
+najpierw z rejestru.
+
+Karta obiektu pokazuje tylko dane ze źródeł; brak danych to „brak w źródłach”. Pola karty:
+
+* kondygnacje i kategoria wysokości;
+* powierzchnia zabudowy i funkcja wg EGiB;
+* liczba uczniów (SIO, zapisanych, nie obecnych w danej chwili);
+* „drewniany” i datowanie (NID);
+* strefa ISOK;
+* dojazd najbliższej JRG PSP (model dojazdu);
+* najbliższy hydrant i liczba hydrantów do 200 m (OSM);
+* najbliższy punkt czerpania wody;
+* „Na podstawie”: każde źródło z identyfikatorem i datą pobrania.
+
+**Uwaga:** BDOT10k liczy **budynki**. Szpital z 12 budynkami to 12 punktów „szpital” — w kraju 5 918 budynków
+szpitalnych, nie 5 918 szpitali.
+
+### Kompletność per powiat
+
+Karta → „Kompletność danych w powiecie” (`GET /api/objects/pl/coverage/{teryt}`) pokazuje:
+
+* dla każdego rodzaju liczbę obiektów i potwierdzonych, w podziale na źródła;
+* stan BDOT10k dla powiatu;
+* wpisy rejestrów, które są poza mapą, bo mają tylko przybliżone położenie;
+* jawną listę braków: RPWDL, dokumentacja SWD PSP, pełna sieć hydrantów.
+
+1 173 obiekty (0,3 %) leżą poza granicami powiatów PRG, np. na morzu lub tuż za granicą. Nie trafiają do plików
+województw.
+
+### Mapa i demo
+
+Grupa warstw „Obiekty PSP (cała Polska)” ma 6 kategorii i dwa filtry: „tylko potwierdzone” i „krytyczność 3”.
+Preset „Obiekty PSP” i wyspa („włącz obiekty PSP”, „pokaż szkoły”) włączają warstwy.
+
+* Przybliżenie < 8: heksagony H3 (ok. 250 km²) z liczbą obiektów.
+* Od przybliżenia 8: punkty województw w kadrze, dociągane per kategoria.
+  * Kolor oznacza kategorię.
+  * Biała obwódka oznacza obiekt potwierdzony.
+* Od przybliżenia 13: nazwy obiektów.
+* Wyszukiwarka (Ctrl+K) zna też nazwane zakłady Seveso, zakłady karne, kopalnie, placówki opiekuńcze i drewniane
+  kościoły.
+
+**Demo.** Dane zmieniają się rzadko, więc nie wchodzą do codziennej paczki. Leżą jako jeden plik tar.gz (11,8 MB;
+59 MB po rozpakowaniu: 96 plików województwo × kategoria, gęstość, kompletność 380 powiatów) na osobnej gałęzi danych
+`obiekty-pl-data`.
+
+Build Vercel dokłada je według wskaźnika `web/objects-pl.json` po sprawdzeniu sha256. Odświeżenie:
+
+```bash
+python -m pozoga.ingest.bdot fetch && python -c "from pozoga.ingest import bdot; bdot.load('all')"
+python -m pozoga.ingest.rejestry all
+python -c "from pozoga import objects_merge as M; M.build()"
+python -m pozoga.export_static objects_pl /tmp/obj && python -m pozoga.demo_bundle objects-pack /tmp/obj /tmp/obj-pack
+# plik z /tmp/obj-pack na gałąź obiekty-pl-data (jeden commit z samym plikiem), potem commit web/objects-pl.json
+```
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -1280,7 +1388,8 @@ Pomiar w teście `e2e/island-voice.cjs`: Chrome z fałszywym mikrofonem i polski
 | KG PSP przez dane.gov.pl — informacja o zdarzeniach (meldunki KSRG) 2021–2025 | interwencje wg gminy, doby i rodzaju (kalibracja progów Delty, rzetelność klas ryzyka pożarowego) | otwarte dane publiczne, dane.gov.pl |
 | Kontur Population (H3, 2023) | ludność w komórkach siatki, skalowana do GUS | CC BY 4.0, © Kontur |
 | GIOŚ — rejestr zakładów o zwiększonym i dużym ryzyku (Seveso) | wykaz ZDR i ZZR z adresami | otwarte dane publiczne, dane.gov.pl |
-| GUGiK — Usługa Geokodowania (UUG) | współrzędne adresów zakładów Seveso, zabytków NID i placówek SIO | usługa publiczna GUGiK |
+| GUGiK — Usługa Geokodowania (UUG) | współrzędne adresów zakładów Seveso oraz zabytków NID i placówek SIO nieznalezionych w PRG | usługa publiczna GUGiK |
+| GUGiK — PRG, punkty adresowe całej Polski (`opendata.geoportal.gov.pl/prg/adresy/PunktyAdresowe/POLSKA.zip`) | lokalne geokodowanie rejestrów NID i SIO do numeru adresowego (8,65 mln punktów) | zasób otwarty GUGiK, art. 40a Prawa geodezyjnego i kartograficznego |
 | Open-Meteo Flood API (GloFAS v4, Copernicus EMS) | prognoza i historia przepływu dobowego w wodowskazach | CC BY 4.0; dane Copernicus Emergency Management Service |
 | IMGW-PIB — radar POLRAD, kompozyt COMPO_CMAX | odbiciowość co 5 min, 1 km (komórki burzowe) | „Źródłem pochodzenia danych jest IMGW-PIB”; dane przetworzone |
 | ECMWF Open Data — IFS ENS 0,25° | prognoza zespołowa 50 członków na 4 dni (prawdopodobieństwa na siatce, model skutków) | CC BY 4.0, © ECMWF |
@@ -1290,7 +1399,7 @@ Pomiar w teście `e2e/island-voice.cjs`: Chrome z fałszywym mikrofonem i polski
 | Copernicus EMS — Global Flood Monitoring (`observed_flood_extent`, WMS) | zasięg zalewu obserwowanego z Sentinel-1 (zalewy w silniku, zamknięcia dróg, warstwa mapy) | © European Union, Copernicus Emergency Management Service; dane Copernicus Sentinel |
 | DWD Open Data — ICON-D2 (2,2 km) i ICON-EU (6,5 km), `opendata.dwd.de/weather/nwp/v1/` | prognoza punktowa 0–48 h dla zdarzeń: wiatr, poryw, temperatura, wilgotność, opad | Deutscher Wetterdienst, dane otwarte (CC BY 4.0 / GeoNutzV); „Quelle: Deutscher Wetterdienst” |
 | DWD Open Data — obserwacje 10-min (`climate_environment/CDC/observations_germany/climate/10_minutes/`) | pomiary stacji przy granicy zachodniej (wiatr, poryw, temperatura, wilgotność), weryfikacja prognozy | jak wyżej |
-| GUGiK — BDOT10k (`opendata.geoportal.gov.pl/bdot10k/`), warstwa budynków OT_BUBD | funkcja budynku, kondygnacje, powierzchnia, EGiB — obiekty ważne dla PSP (woj. pomorskie) | zasób otwarty GUGiK, art. 40a Prawa geodezyjnego i kartograficznego |
+| GUGiK — BDOT10k (`opendata.geoportal.gov.pl/bdot10k/`), warstwy OT_BUBD (budynki), OT_BUZT i OT_BUWT (budowle) | funkcja budynku, kondygnacje, powierzchnia, EGiB; zbiorniki, silosy, maszty — obiekty ważne dla PSP (cała Polska, 380 powiatów) | zasób otwarty GUGiK, art. 40a Prawa geodezyjnego i kartograficznego |
 | ČHMÚ Open Data — obserwacje 10-min (`opendata.chmi.cz/meteorology/climate/now/`) | pomiary stacji czeskich przy granicy (wiatr, poryw, kierunek, temperatura, wilgotność, opad 10 min), weryfikacja prognozy | dane otwarte ČHMÚ; „Zdroj: ČHMÚ” |
 | NID — rejestr zabytków nieruchomych (dane.gov.pl, CSV) | zabytki i drewniane obiekty sakralne z funkcją, materiałem, datowaniem i numerem rejestru | CC BY 4.0, Narodowy Instytut Dziedzictwa |
 | MEN — wykaz szkół i placówek oświatowych, stan SIO 30.09.2025 (dane.gov.pl, XLSX) | szkoły, przedszkola, ośrodki z zakwaterowaniem i bursy z liczbą uczniów | CC BY 4.0, Ministerstwo Edukacji |

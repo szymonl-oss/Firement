@@ -1,6 +1,6 @@
 {
   "_opis": "Katalog obiektów, o których straż pożarna musi wiedzieć przy zdarzeniu. Kategoria → rodzaje (kody z ingest/infra.py KINDS). 'dlaczego' to ogólne uzasadnienie (bez wartości normatywnych). 'zrodla' — skąd bierzemy obiekty; 'regula' — jak je wybieramy. Kompletność liczy objects_psp.completeness().",
-  "uwaga": "OSM nie jest kompletny; brak obiektu na mapie ≠ brak obiektu w terenie. BDOT10k i rejestry NID, RSPO/SIO wczytane dla woj. pomorskiego (kod gotowy dla kraju: --woj all); dla reszty kraju OSM i wykazy krajowe.",
+  "uwaga": "OSM nie jest kompletny; brak obiektu na mapie ≠ brak obiektu w terenie. BDOT10k (budynki i budowle) oraz rejestry NID i RSPO/SIO wczytywane dla całej Polski; zakres i braki per powiat w kompletności (bdot_coverage, registry_coverage).",
   "kategorie": [
     {"id": "ludzie", "nazwa": "Ludzie — ewakuacja i ratowanie", "kolor": "#d64545",
      "dlaczego": "Wiele osób, osoby o ograniczonej zdolności samodzielnej ewakuacji (chorzy, dzieci, osadzeni, seniorzy) albo trudny dostęp na wysokości — decyduje o siłach na ratowanie ludzi i kolejności działań.",
@@ -33,8 +33,9 @@
        {"kind": "stacja_paliw", "zrodla": ["OSM amenity=fuel", "BDOT10k: stacja paliw"]},
        {"kind": "stacja_lpg", "zrodla": ["OSM amenity=fuel + fuel:lpg=yes"]},
        {"kind": "stacja_cng_lng", "zrodla": ["OSM amenity=fuel + fuel:cng/lng/h2=yes"]},
-       {"kind": "zbiornik_gazu", "zrodla": ["OSM man_made=storage_tank + content=gas/lpg/…"]},
-       {"kind": "zbiornik_paliw", "zrodla": ["OSM man_made=storage_tank + content=oil/fuel/…"]},
+       {"kind": "zbiornik_gazu", "zrodla": ["OSM man_made=storage_tank + content=gas/lpg/…", "BDOT10k OT_BUZT: zbiornik z opisem zawartości gaz / LPG"]},
+       {"kind": "zbiornik_paliw", "zrodla": ["OSM man_made=storage_tank + content=oil/fuel/…", "BDOT10k OT_BUZT: zbiornik z opisem zawartości paliwo / olej"]},
+       {"kind": "zbiornik_chemiczny", "zrodla": ["BDOT10k OT_BUZT: zbiornik z opisem chlor, kwas, amoniak, substancja chemiczna"]},
        {"kind": "stacja_gazowa", "zrodla": ["OSM pipeline=substation"]},
        {"kind": "biogazownia", "zrodla": ["OSM power=plant + plant:source=biogas, man_made=bioreactor"]},
        {"kind": "oczyszczalnia", "zrodla": ["OSM man_made=wastewater_plant"]},
@@ -63,7 +64,7 @@
      "dlaczego": "Awaria albo zagrożenie przenosi skutki na duży obszar (energia, woda, łączność, transport) — informuj zarządcę i uwzględnij w priorytetach.",
      "rodzaje": [
        {"kind": "suw", "zrodla": ["OSM man_made=water_works"]}, {"kind": "zapora", "zrodla": ["OSM waterway=dam"]},
-       {"kind": "wezel_telekom", "zrodla": ["OSM telecom=exchange/data_center"]}, {"kind": "maszt_telekom", "zrodla": ["OSM man_made=mast/tower (communication)"]},
+       {"kind": "wezel_telekom", "zrodla": ["OSM telecom=exchange/data_center"]}, {"kind": "maszt_telekom", "zrodla": ["OSM man_made=mast/tower (communication)", "BDOT10k OT_BUWT: maszt lub wieża telekomunikacyjna"]},
        {"kind": "lotnisko", "zrodla": ["OSM aeroway=aerodrome"]}, {"kind": "port", "zrodla": ["OSM harbour, landuse=port"]},
        {"kind": "pogotowie", "zrodla": ["OSM emergency=ambulance_station"]}, {"kind": "policja", "zrodla": ["OSM amenity=police"]},
        {"kind": "kopalnia", "zrodla": ["OSM landuse=quarry, industrial=mine"]}
@@ -71,6 +72,7 @@
     {"id": "dostep", "nazwa": "Woda i dostęp", "kolor": "#16a085",
      "dlaczego": "Zaopatrzenie wodne, dojazd i ograniczenia dojazdu (tunele, mosty) — planowanie dojazdu, punktów czerpania i stanowisk.",
      "rodzaje": [
+       {"kind": "zbiornik_ppoz", "zrodla": ["BDOT10k OT_BUZT: zbiornik przeciwpożarowy"]},
        {"kind": "tunel", "zrodla": ["OSM tunnel=* (drogi główne, kolej)"]},
        {"kind": "most_drogowy", "zrodla": ["OSM bridge=* (drogi główne)"]},
        {"kind": "most_kolejowy", "zrodla": ["OSM bridge=* (kolej)"]}

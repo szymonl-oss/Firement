@@ -120,6 +120,19 @@ Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
 | H8 | Narzędzia przeglądarki → Sieć podczas mówienia | brak żądań z nagraniem; tylko pliki modelu przy pierwszym użyciu | ręcznie |
 | H9 | Ustawienia systemu bez polskiego głosu lokalnego | „odpowiedź głosem” wyłączona z podpowiedzią | ręcznie |
 
+## I. Obiekty PSP w całej Polsce (etap O)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| I1 | Mapa → Warstwy → „Obiekty PSP (cała Polska)”, widok kraju | heksagony w całej Polsce; „Co widzisz”: liczba obiektów w Polsce, punkty od przybliżenia 8 | objects-pl |
+| I2 | Przybliż Kraków, Białystok, Szczecin (zoom 12) | punkty w kolorach kategorii, potwierdzone z białą obwódką; „Co widzisz”: N w kadrze | objects-pl |
+| I3 | Klik w obiekt | karta: kondygnacje, kategoria wysokości, hydrant, dojazd JRG; „Na podstawie” z identyfikatorami; braki jako „brak w źródłach” | objects-pl |
+| I4 | Karta → „Kompletność danych w powiecie” | tabela rodzajów ze źródłami, stan BDOT10k, wpisy poza mapą, lista braków (RPWDL, SWD PSP, hydranty) | objects-pl |
+| I5 | Filtr „tylko potwierdzone” | zostają tylko obiekty z ≥ 2 źródeł | objects-pl |
+| I6 | Wyspa: „włącz obiekty PSP”, „pokaż szkoły” | 6 warstw kategorii / kategoria „Ludzie” | objects-pl, intents |
+| I7 | 10 losowych obiektów z różnych województw → ortofoto i EGiB | położenie na właściwym budynku; nazwa i rodzaj zgodne z terenem | ręcznie |
+| I8 | Sieć przeglądarki przy przesuwaniu mapy po kraju | pliki tylko województw w kadrze, każdy raz (≤ 3,5 MB przed kompresją) | ręcznie |
+
 ## Czego automaty nie sprawdzają
 
 * wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px;

@@ -18,6 +18,7 @@ import { RouteCard } from "./RouteCard";
 import { DecisionPanel } from "../Decyzje";
 import type { Item } from "../attention";
 import PlansList from "../plan/PlansList";
+import ObjectPspCard from "./ObjectPspCard";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
@@ -65,6 +66,8 @@ export default function Inspector(p: {
   } else if (sel?.type === "unit") {
     const u = p.units.find((x) => x[0] === sel.id);
     body = u ? <UnitView unit={u} meta={deltaMeta} onClose={p.onClose} onSaved={p.reloadUnits} /> : <p className="muted small">…</p>;
+  } else if (sel?.type === "psp" && sel.props) {
+    body = <ObjectPspCard o={sel.props} onClose={p.onClose} onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 15 })} />;
   } else if (sel?.type === "infra") {
     body = <InfraObjectPanel sel={{ id: sel.id, kind: sel.kind!, name: sel.name, props: sel.props, at: sel.at }} kind={byKind[sel.kind!]}
       onClose={p.onClose} onFocus={(lat, lon) => setFocus({ lat, lon, zoom: 13 })} />;

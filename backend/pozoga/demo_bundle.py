@@ -316,6 +316,26 @@ def pointer(data: Path, tar: Path, url: str, out: Path) -> dict:
     return p
 
 
+OBJECTS_TAG = "obiekty-pl"
+
+
+def objects_pack(data: Path, out_dir: Path, repo: str, pointer_out: Path) -> dict:
+    """Paczka obiektów PSP całej Polski (export_static objects_pl → katalog z objects/pl/…) na osobnej gałęzi danych
+    `obiekty-pl-data` (jeden plik, raw.githubusercontent.com): dane zmieniają się rzadko (BDOT10k, rejestry), więc nie
+    wchodzą do codziennej paczki demo. Wskaźnik `web/objects-pl.json` (adres, sha256) czyta build Vercel
+    (web/scripts/fetch-demo-data.mjs)."""
+    src = data / "objects" / "pl"
+    meta = json.loads((src / "meta.json").read_text())
+    day = datetime.now(TZ).date().isoformat()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tar = out_dir / f"{OBJECTS_TAG}-{day}.tar.gz"
+    info = pack(src, tar)
+    p = {"date": day, "obiekty": meta.get("obiekty"), "potwierdzone": meta.get("potwierdzone"),
+         "url": f"https://raw.githubusercontent.com/{repo}/{OBJECTS_TAG}-data/{tar.name}", **info}
+    pointer_out.write_text(json.dumps(p, indent=1) + "\n")
+    return {**p, "tar": str(tar)}
+
+
 def main(argv=None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     ap = argparse.ArgumentParser(prog="python -m pozoga.demo_bundle")
@@ -338,6 +358,11 @@ def main(argv=None) -> None:
     p.add_argument("tar", type=Path)
     p.add_argument("url")
     p.add_argument("out", type=Path)
+    o = sub.add_parser("objects-pack")
+    o.add_argument("data", type=Path, help="katalog eksportu (z objects/pl/meta.json)")
+    o.add_argument("out", type=Path, help="katalog na paczkę tar.gz")
+    o.add_argument("--repo", default="szymonl-oss/Firement")
+    o.add_argument("--pointer", type=Path, default=Path(__file__).resolve().parents[2] / "web" / "objects-pl.json")
     a = ap.parse_args(argv)
     if a.cmd == "ref":
         ref(a.path, a.pg)
@@ -358,6 +383,8 @@ def main(argv=None) -> None:
         print("OK")
     elif a.cmd == "pack":
         print(json.dumps(pack(a.data, a.out)))
+    elif a.cmd == "objects-pack":
+        print(json.dumps(objects_pack(a.data, a.out, a.repo, a.pointer)))
     elif a.cmd == "pointer":
         print(json.dumps(pointer(a.data, a.tar, a.url, a.out)))
 

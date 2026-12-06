@@ -14,7 +14,8 @@ from .ops import _cached
 router = APIRouter(prefix="/api/infra")
 SIMPLIFY = 0.0003          # ~25 m — linie do podglądu mapy
 # wyszukiwarka: nazwane obiekty o krytyczności 3 tych rodzajów (mają też szczegóły w demo statycznym)
-SEARCH_KINDS = ("szpital", "elektrownia", "stacja_wn", "zapora", "zbiornik", "suw", "baza_paliw", "lotnisko", "dps")
+SEARCH_KINDS = ("szpital", "elektrownia", "stacja_wn", "zapora", "zbiornik", "suw", "baza_paliw", "lotnisko", "dps",
+                "seveso_zdr", "zaklad_karny", "kopalnia", "placowka_opiekuncza", "drewniany_obiekt_sakralny")
 ISOK = ["poza strefą", "Q 0,2% (raz na 500 lat)", "Q 1% (raz na 100 lat)", "Q 10% (raz na 10 lat)"]
 
 
