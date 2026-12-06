@@ -9,14 +9,17 @@ wdir [° skąd wieje], temp [°C], rh [%], precip10 [mm/10 min], precip_synop [m
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from .. import db
 
 log = logging.getLogger(__name__)
 KEEP_DAYS = 35
+SYNOP_STATIONS = Path(__file__).resolve().parent.parent / "data" / "synop_stacje.json"
 
 SOURCE_LABEL = {"imgw_synop": "IMGW-PIB synop", "imgw_tele": "IMGW-PIB telemetria", "dwd": "DWD (Niemcy)", "chmi": "ČHMÚ (Czechy)"}
 FIELDS = ("wind", "wind_max", "gust", "wdir", "temp", "rh", "precip10", "precip_synop")
@@ -130,6 +133,8 @@ def from_synop(items: list[dict]) -> tuple[list[dict], list[tuple]]:
         pts = {str(r["id"]): r for r in db.query_rows("SELECT id, lat, lon FROM weather_point")}
     except Exception:  # noqa: BLE001
         pts = {}
+    if not pts:   # baza bez tabeli stacji (np. potok wx-hourly) — ta sama lista z pliku w repozytorium
+        pts = {s["id"]: s for s in json.loads(SYNOP_STATIONS.read_text())["stacje"]}
     keys = {"predkosc_wiatru": "wind", "kierunek_wiatru": "wdir", "temperatura": "temp", "wilgotnosc_wzgledna": "rh",
             "suma_opadu": "precip_synop"}
     st, vals = [], []

@@ -126,3 +126,18 @@ def test_verification_needs_full_hour_and_nearest_instant(wdb):
     assert pr[pr.field == "gust"].empty
     w = pr[pr.field == "wind"].iloc[0]
     assert w.ob == 6.0 and w.fc == 5.0
+
+
+def test_synop_bez_tabeli_stacji_bierze_wspolrzedne_z_pliku(monkeypatch):
+    """Potok wx-hourly nie ma tabeli weather_point — synop nie może wtedy przepaść (0 pomiarów)."""
+    from pozoga.weather import obs as O
+
+    def no_table(*a, **k):
+        raise RuntimeError("relation weather_point does not exist")
+    monkeypatch.setattr(O.db, "query_rows", no_table)
+    item = {"id_stacji": "12155", "stacja": "Gdańsk", "data_pomiaru": "2026-12-06", "godzina_pomiaru": "12",
+            "temperatura": "1.5", "predkosc_wiatru": "4", "kierunek_wiatru": "250", "wilgotnosc_wzgledna": "88",
+            "suma_opadu": ""}
+    st, vals = O.from_synop([item, {**item, "id_stacji": "99999"}])
+    assert [s["id"] for s in st] == ["12155"] and 54 < st[0]["lat"] < 55
+    assert {f for _, f, _, _ in vals} == {"temp", "wind", "wdir", "rh"}   # pusty opad pominięty, nie zero
