@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS psp_object (
 CREATE INDEX IF NOT EXISTS psp_object_geom ON psp_object USING gist (geom);
 CREATE INDEX IF NOT EXISTS psp_object_woj ON psp_object (woj, kategoria);
 CREATE INDEX IF NOT EXISTS psp_object_pow ON psp_object (pow);
+ALTER TABLE psp_object ADD COLUMN IF NOT EXISTS shape geometry(Geometry, 4326);
+ALTER TABLE psp_object ADD COLUMN IF NOT EXISTS shape_src text;
+ALTER TABLE psp_object ADD COLUMN IF NOT EXISTS area_m2 real;
 """
 
 
@@ -157,11 +160,46 @@ def build(match_m: float = MATCH_M) -> dict:
     db.upsert_df(od[cols + ["wkt", "sources_pg"]], "psp_object", key=["id"], columns=cols + ["wkt", "sources_pg"],
                  geom_sql={"geom": "ST_GeomFromText(wkt, 4326)", "sources": "sources_pg::text[]"})
     enrich()
+    shapes()
     res = {"wpisy": len(df), "obiekty": len(od), "potwierdzone": int(od.confirmed.sum()),
            "wg_zrodel": df.src.value_counts().to_dict()}
     db.log_job("psp_object", len(od))
     log.info("psp_object: %s", res)
     return res
+
+
+def shapes() -> dict:
+    """Obrys obiektu (rysowany zamiast punktu, gdy na mapie jest czytelny):
+    1) teren z OSM (obszar ≥ 2 ha: kampus szpitala, zakład, lotnisko, jezioro) — największy z wpisów obiektu;
+       dla zakładów Seveso teren przemysłowy OSM zawierający punkt z wykazu (obrys przybliżony);
+    2) inaczej obrys budynku / budowli z BDOT10k (`bdot_shape`);
+    3) inaczej mniejszy obrys z OSM (`osm_shape`: budynek albo działka obiektu < 2 ha)."""
+    from .ingest.bdot import SHAPE_DDL
+    from .ingest.infra import OSM_SHAPE_DDL
+    for q in (*SHAPE_DDL, *OSM_SHAPE_DDL):
+        db.execute(q)
+    db.execute("UPDATE psp_object SET shape = NULL, shape_src = NULL, area_m2 = NULL")
+    db.execute("""UPDATE psp_object p SET shape = x.shape, shape_src = x.src FROM (
+                    SELECT p2.id, s.shape, s.src FROM psp_object p2, LATERAL (
+                      SELECT i.shape, CASE WHEN i.attrs->>'shape_source' IS NOT NULL THEN 'OSM-przyblizony' ELSE 'OSM' END src
+                      FROM jsonb_array_elements(p2.members) m JOIN infra i ON i.id = m->>'id'
+                      WHERE i.shape IS NOT NULL ORDER BY ST_Area(i.shape) DESC LIMIT 1) s) x
+                  WHERE x.id = p.id""")
+    db.execute("""UPDATE psp_object p SET shape = x.geom, shape_src = 'BDOT10k' FROM (
+                    SELECT p2.id, s.geom FROM psp_object p2, LATERAL (
+                      SELECT b.geom FROM jsonb_array_elements(p2.members) m JOIN bdot_shape b ON b.id = m->>'id'
+                      ORDER BY ST_Area(b.geom) DESC LIMIT 1) s WHERE p2.shape IS NULL) x
+                  WHERE x.id = p.id""")
+    db.execute("""UPDATE psp_object p SET shape = x.geom, shape_src = 'OSM' FROM (
+                    SELECT p2.id, s.geom FROM psp_object p2, LATERAL (
+                      SELECT o.geom FROM jsonb_array_elements(p2.members) m JOIN osm_shape o ON o.id = m->>'id'
+                      ORDER BY ST_Area(o.geom) DESC LIMIT 1) s WHERE p2.shape IS NULL) x
+                  WHERE x.id = p.id""")
+    db.execute("UPDATE psp_object SET area_m2 = ST_Area(shape::geography) WHERE shape IS NOT NULL")
+    r = db.query_rows("SELECT shape_src, count(*) n FROM psp_object WHERE shape IS NOT NULL GROUP BY 1")
+    out = {x["shape_src"]: x["n"] for x in r}
+    log.info("obrysy obiektów PSP: %s", out)
+    return out
 
 
 def enrich() -> None:

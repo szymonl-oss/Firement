@@ -328,12 +328,38 @@ def objects_pack(data: Path, out_dir: Path, repo: str, pointer_out: Path) -> dic
     meta = json.loads((src / "meta.json").read_text())
     day = datetime.now(TZ).date().isoformat()
     out_dir.mkdir(parents=True, exist_ok=True)
-    tar = out_dir / f"{OBJECTS_TAG}-{day}.tar.gz"
+    tar = out_dir / f"{OBJECTS_TAG}-{day}-{datetime.now(TZ):%H%M}.tar.gz"   # godzina: nowa nazwa = brak starej kopii w CDN
     info = pack(src, tar)
     p = {"date": day, "obiekty": meta.get("obiekty"), "potwierdzone": meta.get("potwierdzone"),
          "url": f"https://raw.githubusercontent.com/{repo}/{OBJECTS_TAG}-data/{tar.name}", **info}
     pointer_out.write_text(json.dumps(p, indent=1) + "\n")
     return {**p, "tar": str(tar)}
+
+
+HYDRO_NAME = "wody-pl"
+PART_BYTES = 45_000_000   # GitHub ostrzega od 50 MB na plik — większą paczkę dzielimy na części
+
+
+def hydro_pack(tiles: Path, out_dir: Path, repo: str, pointer_out: Path) -> dict:
+    """Paczka kafli wód (ingest.hydro tiles → {z}/{x}/{y}.pbf + meta.json) na tej samej gałęzi danych co obiekty.
+    Gdy tar.gz > PART_BYTES — części `.00`, `.01`, … (sha256 liczone z całości, sklejane przy buildzie)."""
+    meta = json.loads((tiles / "meta.json").read_text())
+    day = datetime.now(TZ).date().isoformat()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tar = out_dir / f"{HYDRO_NAME}-{day}-{datetime.now(TZ):%H%M}.tar.gz"
+    info = pack(tiles, tar)
+    base = f"https://raw.githubusercontent.com/{repo}/{OBJECTS_TAG}-data/"
+    p = {"date": day, "kafle": meta.get("kafle"), "url": base + tar.name, **info}
+    files = [tar]
+    if info["bytes"] > PART_BYTES:
+        data, files = tar.read_bytes(), []
+        for i in range(0, len(data), PART_BYTES):
+            f = out_dir / f"{tar.name}.{i // PART_BYTES:02d}"
+            f.write_bytes(data[i:i + PART_BYTES])
+            files.append(f)
+        p["parts"] = [base + f.name for f in files]
+    pointer_out.write_text(json.dumps(p, indent=1) + "\n")
+    return {**p, "files": [str(f) for f in files]}
 
 
 def main(argv=None) -> None:
@@ -363,6 +389,11 @@ def main(argv=None) -> None:
     o.add_argument("out", type=Path, help="katalog na paczkę tar.gz")
     o.add_argument("--repo", default="szymonl-oss/Firement")
     o.add_argument("--pointer", type=Path, default=Path(__file__).resolve().parents[2] / "web" / "objects-pl.json")
+    h = sub.add_parser("hydro-pack")
+    h.add_argument("tiles", type=Path, help="katalog kafli wód (z meta.json)")
+    h.add_argument("out", type=Path, help="katalog na paczkę tar.gz")
+    h.add_argument("--repo", default="szymonl-oss/Firement")
+    h.add_argument("--pointer", type=Path, default=Path(__file__).resolve().parents[2] / "web" / "wody-pl.json")
     a = ap.parse_args(argv)
     if a.cmd == "ref":
         ref(a.path, a.pg)
@@ -385,6 +416,8 @@ def main(argv=None) -> None:
         print(json.dumps(pack(a.data, a.out)))
     elif a.cmd == "objects-pack":
         print(json.dumps(objects_pack(a.data, a.out, a.repo, a.pointer)))
+    elif a.cmd == "hydro-pack":
+        print(json.dumps(hydro_pack(a.tiles, a.out, a.repo, a.pointer)))
     elif a.cmd == "pointer":
         print(json.dumps(pointer(a.data, a.tar, a.url, a.out)))
 

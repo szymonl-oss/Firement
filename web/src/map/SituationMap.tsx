@@ -5,7 +5,7 @@ import { areaMaskLayer, areaOutlineLayer, fitArea, useFocusMask } from "../ui";
 import type { AreaInfo } from "../context";
 import type { Focus } from "./types";
 import { BASEMAP, getTheme, useTheme } from "../theme";
-import { applyCadastre, applyTerrain, buildStyle, useBasemap, type BaseId } from "./basemap";
+import { applyCadastre, applyHydro, applyTerrain, buildStyle, useBasemap, type BaseId } from "./basemap";
 
 /** Jedna instancja MapLibre + nakładka deck.gl dla wszystkich warstw sytuacyjnych. Rastry WMS (ISOK od z12, EFFIS FWI)
  *  jako warstwy MapLibre; zrzut do meldunku (preserveDrawingBuffer); `compact` — bez kontrolek (pulpit, druk). */
@@ -30,10 +30,10 @@ export default function SituationMap(p: Props) {
 let lastView: { at: number; area: string; center: [number, number]; zoom: number; pitch: number; bearing: number } | null = null;
 
 function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = null, compact = false, apiRef, onZoom, tipRef, children,
-  base = "mapa", cadastre = [], onContext }: {
+  base = "mapa", cadastre = [], hydro = false, onContext }: {
   layers: any[]; area: AreaInfo; focus?: Focus; isok?: boolean; effisDay?: string | null; gfmRange?: string | null; compact?: boolean;
   apiRef?: React.MutableRefObject<MapApi | null>; onZoom?: (z: number) => void; tipRef?: React.RefObject<HTMLDivElement>; children?: React.ReactNode;
-  base?: BaseId; cadastre?: string[]; onContext?: (lon: number, lat: number) => void;
+  base?: BaseId; cadastre?: string[]; hydro?: boolean; onContext?: (lon: number, lat: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
@@ -145,6 +145,11 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
     if (!m || !ready || compact) return;
     applyCadastre(m, new Set(cadastre));
   }, [ready, cadKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {    // sieć wodna BDOT10k (kafle wektorowe)
+    const m = map.current;
+    if (!m || !ready || compact) return;
+    applyHydro(m, maplibregl, hydro, theme, base);
+  }, [ready, hydro]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const m = map.current;

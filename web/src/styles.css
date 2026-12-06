@@ -1575,3 +1575,8 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 /* widok KDR: dolny arkusz meldunku należy do dowódcy — wyspa przechodzi na górę, pod pasek KDR */
 .main:has(.kdr) ~ .island { bottom: auto; top: var(--island-kdr-top, 150px); flex-direction: column-reverse; width: min(460px, calc(100vw - 24px)); }
 .main:has(.kdr) ~ .island .island-body { max-height: 34vh; }
+
+/* podpowiedź nad wodami (rzeki, jeziora — warstwa MapLibre) */
+.hydro-pop .maplibregl-popup-content { background: var(--overlay); color: var(--text); font-size: 12px; line-height: 1.35;
+  padding: 6px 9px; border-radius: 6px; box-shadow: var(--shadow); pointer-events: none; }
+.hydro-pop .maplibregl-popup-tip { display: none; }

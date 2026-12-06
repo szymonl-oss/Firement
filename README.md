@@ -1332,26 +1332,86 @@ Grupa warstw „Obiekty PSP (cała Polska)” ma 6 kategorii i dwa filtry: „ty
 Preset „Obiekty PSP” i wyspa („włącz obiekty PSP”, „pokaż szkoły”) włączają warstwy.
 
 * Przybliżenie < 8: heksagony H3 (ok. 250 km²) z liczbą obiektów.
-* Od przybliżenia 8: punkty województw w kadrze, dociągane per kategoria.
+* Od przybliżenia 8: obiekty województw w kadrze, dociągane per kategoria.
   * Kolor oznacza kategorię.
-  * Biała obwódka oznacza obiekt potwierdzony.
+  * Obiekt z obrysem jest rysowany jako obszar (wypełnienie w kolorze kategorii i obwódka), tak jak „Duże obiekty
+    (obrysy)”, gdy na tym przybliżeniu obrys ma ≥ 6 px; wcześniej jako punkt. Szczegóły w „Obrysy zamiast punktów”.
+  * Biała obwódka punktu i grubsza linia obrysu oznaczają obiekt potwierdzony.
 * Od przybliżenia 13: nazwy obiektów.
 * Wyszukiwarka (Ctrl+K) zna też nazwane zakłady Seveso, zakłady karne, kopalnie, placówki opiekuńcze i drewniane
   kościoły.
 
-**Demo.** Dane zmieniają się rzadko, więc nie wchodzą do codziennej paczki. Leżą jako jeden plik tar.gz (11,8 MB;
-59 MB po rozpakowaniu: 96 plików województwo × kategoria, gęstość, kompletność 380 powiatów) na osobnej gałęzi danych
-`obiekty-pl-data`.
+### Obrysy zamiast punktów
+
+Obiekt, który zajmuje przestrzeń, jest na mapie obszarem, nie kropką: budynek szpitala, szkoły czy hali, teren
+zakładu, elektrowni, oczyszczalni, kampus. Obrys bierzemy z pierwszego dostępnego źródła (`objects_merge.shapes`):
+
+1. teren z OSM ≥ 2 ha (jak dotąd w „Duże obiekty”); zakład Seveso: teren przemysłowy OSM, w którym leży punkt
+   z wykazu GIOŚ (obrys przybliżony, opisany na karcie);
+2. obrys budynku lub budowli z BDOT10k (`bdot_shape`, 183 844 obrysy z całego kraju);
+3. mniejszy obrys z OSM, < 2 ha (`osm_shape`, 107 876: budynek albo działka obiektu; `python -m pozoga.ingest.infra
+   small-shapes`).
+
+**Stan na 6.12.2026: 250 851 z 350 355 obiektów (72 %) ma obrys** — BDOT10k 181 352, OSM 69 496, teren zakładu
+Seveso (przybliżony) 193. Punktami zostają:
+
+* zabytki z rejestru NID bez obrysu w innym źródle (ok. 51 tys.) — rejestr podaje tylko adres;
+* obiekty z natury punktowe albo liniowe: maszty (19,9 tys.), mosty (15,2 tys.), stacje LPG i ładowania;
+* obiekty OSM zmapowane jako punkt (część stacji paliw, policji, hoteli).
+
+Obrys jest rysowany od przybliżenia, przy którym ma ≥ 6 px (`z = log2(78271,5·cos φ·6 / √pole)`; próg czytelności
+to założenie). Obrysy terenów (z < 13) przychodzą razem z punktami województwa, obrysy budynków (z ≥ 13) — od
+przybliżenia 12,5. Rysowane są tylko obrysy w kadrze z zapasem. Obszar > 10 ha (zespół zabytkowy, kampus) ma lekkie
+wypełnienie, żeby nie zasłaniał budynków w środku; mniejsze obrysy leżą na wierzchu. Karta i dymek podają źródło obrysu,
+powierzchnię i przybliżenie, od którego obrys jest widoczny.
+
+**Demo.** Dane zmieniają się rzadko, więc nie wchodzą do codziennej paczki. Leżą jako jeden plik tar.gz na osobnej
+gałęzi danych `obiekty-pl-data`: 288 plików województwo × kategoria (punkty i obrysy w dwóch progach), gęstość,
+kompletność 380 powiatów.
 
 Build Vercel dokłada je według wskaźnika `web/objects-pl.json` po sprawdzeniu sha256. Odświeżenie:
 
 ```bash
 python -m pozoga.ingest.bdot fetch && python -c "from pozoga.ingest import bdot; bdot.load('all')"
 python -m pozoga.ingest.rejestry all
+python -m pozoga.ingest.infra small-shapes
 python -c "from pozoga import objects_merge as M; M.build()"
 python -m pozoga.export_static objects_pl /tmp/obj && python -m pozoga.demo_bundle objects-pack /tmp/obj /tmp/obj-pack
 # plik z /tmp/obj-pack na gałąź obiekty-pl-data (jeden commit z samym plikiem), potem commit web/objects-pl.json
 ```
+
+## Wody: wszystkie rzeki, strumienie, jeziora i stawy
+
+Warstwa „Wody: rzeki, strumienie, jeziora, stawy” (grupa „Teren i ewidencja”, preset „Powódź”, wyspa: „włącz rzeki
+i jeziora”) pokazuje całą sieć wodną Polski z BDOT10k, nie tylko to, co rysuje podkład. Źródło: warstwy hydrografii
+z paczek powiatowych BDOT10k (380 powiatów, wszystkie bez błędu), pobierane zakresami HTTP jak budynki
+(`python -m pozoga.ingest.bdot fetch-hydro`):
+
+| Warstwa BDOT10k | Co zawiera | W kraju |
+|---|---|---|
+| `OT_SWRS_L` | rzeki i strumienie (nazwa, szerokość, identyfikator MPHP) | rzeki 48 346 km (76 834 odcinki), strumienie, potoki i strugi 190 597 km |
+| `OT_SWKN_L` | kanały | 8 399 km |
+| `OT_PTWP_A` | wody powierzchniowe: stojące (jeziora, zbiorniki, stawy), płynące (koryta rzek), morskie wewnętrzne | 590 077 wód stojących (713 699 ha), 8 042 koryt (99 606 ha), 53 zalewów i zatok |
+
+Jezior i zbiorników ≥ 1 ha: 28 483, ≥ 100 ha: 653. Nazwanych cieków: 178 201, nazwanych wód: 15 898.
+
+* **Łączenie kawałków.** BDOT10k dzieli niektóre jeziora na części (Śniardwy, Mikołajskie). Stykające się kawałki
+  o tej samej nazwie i rodzaju łączymy w jeden wielokąt: jedna nazwa i brak linii w poprzek jeziora.
+* **Morze terytorialne** („Morze Bałtyckie”) pomijamy: morze rysuje podkład, a granica 12 Mm to nie brzeg.
+  Zalewy Wiślany, Szczeciński i Kamieński zostają.
+* **Kafle wektorowe (MVT)** generuje własny koder (`ingest/hydro.py`, specyfikacja MVT 2.1, bez zewnętrznych narzędzi):
+  `python -m pozoga.ingest.hydro build && python -m pozoga.ingest.hydro tiles web/public/data/hydro`.
+  * Przybliżenia 5–11, 3 191 kafli, 89 MB; od 12 mapa powiększa kafle z11. Dokładność na z11 ok. 3 m w terenie
+    (siatka kafla i uproszczenie o pół piksela).
+  * Co od którego przybliżenia (założenie: czytelność): duże rzeki (≥ 40 m) i wody ≥ 300 ha od 5; rzeki ≥ 15 m
+    i wody ≥ 100 ha od 6; rzeki ≥ 5 m lub ≥ 5 km i wody ≥ 10 ha od 8; pozostałe rzeki i kanały od 9; strumienie
+    i wody ≥ 1 ha od 10; najmniejsze stawy od 11.
+* **Na mapie:** wody powierzchniowe nad liniami cieków (linia przepływu rzeki nie przecina jeziora), nazwy rzek od
+  przybliżenia 9, nazwy jezior wg wielkości, dymek z nazwą, rodzajem, szerokością lub powierzchnią i źródłem.
+  „Co widzisz” mówi, co jest ukryte na danym przybliżeniu.
+* **Demo:** paczka `wody-pl-DATA.tar.gz` (52,7 MB, w dwóch częściach < 50 MB) na gałęzi `obiekty-pl-data`; build
+  Vercel skleja części, sprawdza sha256 (wskaźnik `web/wody-pl.json`) i rozpakowuje do `public/data/hydro`.
+  `python -m pozoga.demo_bundle hydro-pack web/public/data/hydro /tmp/wody-pack`.
 
 ## Źródła danych i licencje
 
@@ -1389,6 +1449,7 @@ python -m pozoga.export_static objects_pl /tmp/obj && python -m pozoga.demo_bund
 | Kontur Population (H3, 2023) | ludność w komórkach siatki, skalowana do GUS | CC BY 4.0, © Kontur |
 | GIOŚ — rejestr zakładów o zwiększonym i dużym ryzyku (Seveso) | wykaz ZDR i ZZR z adresami | otwarte dane publiczne, dane.gov.pl |
 | GUGiK — Usługa Geokodowania (UUG) | współrzędne adresów zakładów Seveso oraz zabytków NID i placówek SIO nieznalezionych w PRG | usługa publiczna GUGiK |
+| GUGiK — BDOT10k, hydrografia (`OT_SWRS_L`, `OT_SWKN_L`, `OT_PTWP_A`, paczki powiatowe) | rzeki, strumienie, kanały, jeziora, zbiorniki i stawy całej Polski (warstwa „Wody”) | zasób otwarty GUGiK, art. 40a Prawa geodezyjnego i kartograficznego; „Sieć wodna: BDOT10k © GUGiK” |
 | GUGiK — PRG, punkty adresowe całej Polski (`opendata.geoportal.gov.pl/prg/adresy/PunktyAdresowe/POLSKA.zip`) | lokalne geokodowanie rejestrów NID i SIO do numeru adresowego (8,65 mln punktów) | zasób otwarty GUGiK, art. 40a Prawa geodezyjnego i kartograficznego |
 | Open-Meteo Flood API (GloFAS v4, Copernicus EMS) | prognoza i historia przepływu dobowego w wodowskazach | CC BY 4.0; dane Copernicus Emergency Management Service |
 | IMGW-PIB — radar POLRAD, kompozyt COMPO_CMAX | odbiciowość co 5 min, 1 km (komórki burzowe) | „Źródłem pochodzenia danych jest IMGW-PIB”; dane przetworzone |

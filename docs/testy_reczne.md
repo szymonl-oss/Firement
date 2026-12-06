@@ -133,6 +133,20 @@ Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
 | I7 | 10 losowych obiektów z różnych województw → ortofoto i EGiB | położenie na właściwym budynku; nazwa i rodzaj zgodne z terenem | ręcznie |
 | I8 | Sieć przeglądarki przy przesuwaniu mapy po kraju | pliki tylko województw w kadrze, każdy raz (≤ 3,5 MB przed kompresją) | ręcznie |
 
+## J. Obrysy obiektów i wody (etap W)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| J1 | Obiekty PSP, Kraków Stare Miasto z16 i Gdańsk port z13 | budynki i tereny jako obszary w kolorze kategorii (jak „Duże obiekty”), małe obrysy na wierzchu; obiekty bez obrysu jako punkty | objects-pl |
+| J2 | Najechanie / klik w obrys | dymek i karta: źródło obrysu (BDOT10k / OSM / przybliżony teren Seveso), powierzchnia, od którego przybliżenia | ręcznie |
+| J3 | Przybliżanie od 8 do 16 w jednym mieście | obrys pojawia się, gdy ma ≥ 6 px; mapa płynna (rysowane tylko obrysy w kadrze) | ręcznie |
+| J4 | 10 obrysów z różnych województw na ortofoto | obrys pokrywa właściwy budynek / teren | ręcznie |
+| J5 | Warstwa „Wody”, widok kraju | Wisła, Odra, Warta, Bug, Narew, duże jeziora; bez zamalowanego morza terytorialnego | hydro |
+| J6 | Mazury z11, Warszawa z13 | wszystkie jeziora i stawy, jedno Śniardwy bez szwów, nazwy; Wisła jako koryto | hydro |
+| J7 | Najechanie na jezioro / rzekę | dymek: nazwa, rodzaj, powierzchnia lub szerokość, „BDOT10k (GUGiK)” | hydro |
+| J8 | Wody na podkładach Ortofoto i ciemnym | woda czytelna, nazwy z obwódką | ręcznie |
+| J9 | Wyspa: „włącz rzeki i jeziora” | warstwa „Wody” włączona | hydro |
+
 ## Czego automaty nie sprawdzają
 
 * wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px;

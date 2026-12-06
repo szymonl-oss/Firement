@@ -53,6 +53,26 @@ async function objLayer(p, id) {
     await p.screenshot({ path: `${out}/2_${name}.png` });
   }
 
+  // 2b. obrysy zamiast punktów (etap W): duży obiekt (OSM teren) od z12, budynki z BDOT10k od z13–15
+  async function shapes(q) {
+    return q.evaluate(() => {
+      const deck = (window.__pozogaOverlays || {}).main?._deck;
+      const m = window.__pozogaMap, b = m.getBounds();
+      const l = (deck?.props.layers || []).flat(Infinity).filter(Boolean).find((x) => x.id === "obj-shapes");
+      const d = (l?.props.data || []).filter((x) => b.contains([x.r.lon, x.r.lat]));
+      return { n: d.length, src: [...new Set(d.map((x) => x.r.shape?.src))], cats: [...new Set(d.map((x) => x.r.cat))] };
+    });
+  }
+  const p4 = await page(b, { area: "pl", init: { "pozoga.layers.mapa4": JSON.stringify(ALL) } });
+  for (const [label, ll] of [["Kraków — Stare Miasto z16", "50.0614,19.9372,16"], ["Gdańsk — port i rafineria z13", "54.375,18.70,13"]]) {
+    await p4.goto(`${base}/#/mapa/pl?ll=${ll}`);
+    await settle(p4);
+    let s = await shapes(p4);
+    for (let i = 0; i < 40 && s.n <= 3; i++) { await p4.waitForTimeout(1000); s = await shapes(p4); }   // dane nowego województwa
+    ok(s.n > 3, `${label}: ${s.n} obiektów w kadrze jako obrysy (źródła obrysu: ${s.src.join(", ")}; kategorie: ${s.cats.join(", ")})`);
+    await p4.screenshot({ path: `${out}/2b_${label.split(" ")[0]}.png` });
+  }
+
   // 3. karta obiektu (Szczecin, ostatni kadr): klik w punkt
   const xy = await p.evaluate(() => {
     const deck = (window.__pozogaOverlays || {}).main?._deck;
@@ -94,7 +114,7 @@ async function objLayer(p, id) {
   ok(ALL.every((x) => lay.includes(x)), "wyspa: „włącz obiekty PSP” → 6 warstw kategorii");
 
   if (meta) console.log(`INFO dane: ${meta.obiekty} obiektów, źródła: ${(meta.zrodla || []).map((z) => `${z.zrodlo} ${z.n}`).join(", ")}`);
-  for (const q of [p, p2, p3]) ok(!q.errs.length, "bez błędów strony" + (q.errs.length ? ": " + q.errs.slice(0, 2).join(" | ") : ""));
+  for (const q of [p, p2, p3, p4]) ok(!q.errs.length, "bez błędów strony" + (q.errs.length ? ": " + q.errs.slice(0, 2).join(" | ") : ""));
   await b.close();
   summary("objects-pl");
 })().catch((e) => { console.error(e); process.exit(1); });

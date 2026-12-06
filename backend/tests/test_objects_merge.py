@@ -50,3 +50,18 @@ def test_kat_from_floors():
     assert M._kat({"kondygnacje": 12}).startswith("W — ")
     assert M._kat({"kat_wysokosci": "SW"}).startswith("SW — ")
     assert M._kat({}) is None
+
+
+def test_enc_ring_roundtrip():
+    from pozoga.api.objects_pl import _enc_ring
+    ring = [[18.6, 54.35], [18.601, 54.35], [18.601, 54.351], [18.6, 54.351], [18.6, 54.35]]
+    e = _enc_ring(ring)
+    assert e[:2] == [1860000, 5435000] and len(e) == 8           # bez punktu zamykającego
+    x = y = 0
+    pts = []
+    for i in range(0, len(e), 2):
+        x += e[i]
+        y += e[i + 1]
+        pts.append((x / 1e5, y / 1e5))
+    assert pts[2] == (18.601, 54.351)
+    assert _enc_ring([[1, 1], [1, 1], [1, 1], [1, 1]]) == []      # zdegenerowany

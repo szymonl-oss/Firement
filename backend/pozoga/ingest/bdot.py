@@ -97,7 +97,10 @@ class _Range(io.RawIOBase):
         return len(d)
 
 
-LAYERS = {"BUBD": ("OT_BUBD_A",), "BUZT": ("OT_BUZT_A", "OT_BUZT_P", "OT_BUWT_A", "OT_BUWT_P")}
+LAYERS = {"BUBD": ("OT_BUBD_A",), "BUZT": ("OT_BUZT_A", "OT_BUZT_P", "OT_BUWT_A", "OT_BUWT_P"),
+          # sieć wodna: rzeki i strumienie, kanały, wody powierzchniowe (jeziora, zbiorniki, stawy, szerokie rzeki)
+          "HYDRO": ("OT_SWRS_L", "OT_SWKN_L", "OT_PTWP_A")}
+_OPTIONAL = {"BUZT", "HYDRO"}
 
 
 def download(teryt: str, client: httpx.Client, force: bool = False, parts: tuple[str, ...] = ("BUBD", "BUZT")) -> Path:
@@ -114,7 +117,7 @@ def download(teryt: str, client: httpx.Client, force: bool = False, parts: tuple
                 for lay in LAYERS[k]:
                     name = next((i.filename for i in z.infolist() if i.filename.endswith(f"{lay}.xml")), None)
                     if name is None:
-                        if k == "BUBD":
+                        if k not in _OPTIONAL:
                             raise FileNotFoundError(f"{teryt}: brak warstwy {lay}")
                         continue
                     with z.open(name) as src:
@@ -142,7 +145,8 @@ COVERAGE_DDL = """CREATE TABLE IF NOT EXISTS bdot_coverage (teryt text PRIMARY K
                   fetched date, error text, updated timestamptz DEFAULT now())"""
 
 
-def fetch(wojs: list[str] | None = None, workers: int = 4, force: bool = False) -> dict:
+def fetch(wojs: list[str] | None = None, workers: int = 4, force: bool = False,
+          parts: tuple[str, ...] = ("BUBD", "BUZT")) -> dict:
     """Pobiera warstwy wszystkich powiatów (wznawialne: pobrane pliki są pomijane). Błąd powiatu → bdot_coverage."""
     from concurrent.futures import ThreadPoolExecutor
     db.execute(COVERAGE_DDL)
@@ -152,7 +156,7 @@ def fetch(wojs: list[str] | None = None, workers: int = 4, force: bool = False) 
         with httpx.Client(headers=HTTP_HEADERS, timeout=180, follow_redirects=True) as c:
             for attempt in range(3):
                 try:
-                    download(t, c, force=force)
+                    download(t, c, force=force, parts=parts)
                     return t, None
                 except Exception as e:  # noqa: BLE001 — powiat niedostępny nie zatrzymuje reszty
                     err = f"{type(e).__name__}: {e}"[:300]
@@ -164,6 +168,8 @@ def fetch(wojs: list[str] | None = None, workers: int = 4, force: bool = False) 
             if err:
                 bad[t] = err
                 log.warning("BDOT10k %s: %s", t, err)
+                if "BUBD" not in parts:          # sieć wodna ma własny raport (ingest/hydro.py)
+                    continue
                 db.execute("""INSERT INTO bdot_coverage (teryt, status, error) VALUES (%s, 'blad_pobrania', %s)
                               ON CONFLICT (teryt) DO UPDATE SET status = 'blad_pobrania', error = EXCLUDED.error,
                               updated = now()""", (t, err))
@@ -212,7 +218,8 @@ def parse(path: Path) -> list[dict]:
         for k in sorted(kinds):
             out.append({"id": f"bdot:{lid}:{k}", "kind": k, "func": ", ".join(sorted(funcs)), "floors": floors or None,
                         "area_m2": round(float(area)), "x": float(c[:-1, 0].mean()), "y": float(c[:-1, 1].mean()),
-                        "egib": _tag(x, "identyfikatorEGiB"), "name": _tag(x, "nazwa"), "version": _tag(x, "wersja")})
+                        "egib": _tag(x, "identyfikatorEGiB"), "name": _tag(x, "nazwa"), "version": _tag(x, "wersja"),
+                        "ring": c})
     return out
 
 
@@ -239,15 +246,18 @@ TANK_FUEL = re.compile(r"paliw|benzyn|olej|ropa|ropy|diesel|napędow|mazut|asfal
 _BUZT = re.compile(r"<ot:(OT_BU(?:ZT|WT)_[AP])\b.*?</ot:\1>", re.S)
 
 
-def _xy(x: str):
+def _xy(x: str, with_ring: bool = False):
+    """Środek (x, y) w EPSG:2180; z with_ring także pierścień zewnętrzny obrysu (None dla punktu)."""
     import numpy as np
     pos = re.search(r"<gml:posList>([^<]+)</gml:posList>", x) or re.search(r"<gml:pos>([^<]+)</gml:pos>", x)
     if not pos:
         return None
     c = np.array(pos.group(1).split(), dtype=float).reshape(-1, 2)
+    ring = c if len(c) >= 4 else None
     if len(c) > 1:
         c = c[:-1]
-    return float(c[:, 0].mean()), float(c[:, 1].mean())
+    xy = (float(c[:, 0].mean()), float(c[:, 1].mean()))
+    return (xy, ring) if with_ring else xy
 
 
 def parse_buzt(path: Path, skipped: dict | None = None) -> list[dict]:
@@ -269,15 +279,44 @@ def parse_buzt(path: Path, skipped: dict | None = None) -> list[dict]:
             if skipped is not None:
                 skipped[rodzaj] = skipped.get(rodzaj, 0) + 1
             continue
-        xy = _xy(x)
-        if not xy:
+        got = _xy(x, with_ring=True)
+        if not got:
             continue
+        xy, ring = got
         h = _tag(x, "wysokosc")
         out.append({"id": f"bdot:{_tag(x, 'lokalnyId')}:{kind}", "kind": kind, "func": rodzaj + (f" ({info})" if info else ""),
                     "floors": None, "area_m2": None, "x": xy[0], "y": xy[1], "egib": None, "name": _tag(x, "nazwa"),
                     "version": _tag(x, "wersja"), "height_m": float(h) if h and h.replace(".", "", 1).isdigit() else None,
-                    "layer": m.group(1)})
+                    "layer": m.group(1), "ring": ring if m.group(1).endswith("_A") else None})
     return out
+
+
+SHAPE_DDL = ("CREATE TABLE IF NOT EXISTS bdot_shape (id text PRIMARY KEY, woj text, geom geometry(Geometry, 4326))",
+             "CREATE INDEX IF NOT EXISTS bdot_shape_woj ON bdot_shape (woj)")
+
+
+def _ring_wkt(ring, tr) -> str | None:
+    if ring is None or not hasattr(ring, "shape") or len(ring) < 4:
+        return None
+    lon, lat = tr.transform(ring[:, 0], ring[:, 1])
+    pts = ",".join(f"{a:.6f} {b:.6f}" for a, b in zip(lon, lat))
+    return f"POLYGON(({pts}))"
+
+
+def _save_shapes(df, woj: str, tr) -> None:
+    """Obrysy budynków i budowli powierzchniowych (pierścień zewnętrzny z BDOT10k) — do rysowania obiektów PSP."""
+    for q in SHAPE_DDL:
+        db.execute(q)
+    db.execute("DELETE FROM bdot_shape WHERE woj = %s", (woj,))
+    if "ring" not in df:
+        return
+    rows = [(i, woj, w) for i, w in ((i, _ring_wkt(r, tr)) for i, r in zip(df["id"], df["ring"])) if w]
+    with db.conn() as c, c.cursor() as cur:
+        cur.executemany("""INSERT INTO bdot_shape VALUES (%s, %s, ST_MakeValid(ST_GeomFromText(%s, 4326)))
+                           ON CONFLICT (id) DO NOTHING""", rows)
+    db.execute("""UPDATE bdot_shape SET geom = ST_CollectionExtract(geom, 3) WHERE woj = %s
+                  AND GeometryType(geom) = 'GEOMETRYCOLLECTION'""", (woj,))
+    db.execute("""DELETE FROM bdot_shape WHERE woj = %s AND GeometryType(geom) NOT IN ('POLYGON', 'MULTIPOLYGON')""", (woj,))
 
 
 def load(woj: str = "22", download_missing: bool = True) -> dict:
@@ -356,6 +395,7 @@ def load(woj: str = "22", download_missing: bool = True) -> dict:
     db.execute("""UPDATE infra i SET t_psp = r.m FROM (
                     SELECT sr.h3, min(sr.minutes) m FROM station_reach sr JOIN fire_station f ON f.id = sr.station_id
                     WHERE f.kind = 'PSP' GROUP BY sr.h3) r WHERE r.h3 = i.h3 AND i.id LIKE 'bdot:%%'""")
+    _save_shapes(df, woj, tr)
     out = df.kind.value_counts().to_dict()
     log.info("BDOT10k woj. %s: %d obiektów %s", woj, len(df), out)
     return {"objects": len(df), "by_kind": out}
@@ -368,5 +408,7 @@ if __name__ == "__main__":
     arg = sys.argv[1] if len(sys.argv) > 1 else "22"
     if arg == "fetch":
         print(fetch(sys.argv[2:] or None))
+    elif arg == "fetch-hydro":
+        print(fetch(sys.argv[2:] or None, parts=("HYDRO",)))
     else:
         print(load(arg))

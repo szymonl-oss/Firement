@@ -1,0 +1,11 @@
+{
+ "date": "2026-12-06",
+ "kafle": 3191,
+ "url": "https://raw.githubusercontent.com/szymonl-oss/Firement/obiekty-pl-data/wody-pl-2026-12-06-1851.tar.gz",
+ "bytes": 52455507,
+ "sha256": "b8c6af319d3b3ed76f47fd0e7af67d26a515413e41ac7d30c21753e87dd31f2c",
+ "parts": [
+  "https://raw.githubusercontent.com/szymonl-oss/Firement/obiekty-pl-data/wody-pl-2026-12-06-1851.tar.gz.00",
+  "https://raw.githubusercontent.com/szymonl-oss/Firement/obiekty-pl-data/wody-pl-2026-12-06-1851.tar.gz.01"
+ ]
+}

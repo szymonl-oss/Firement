@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { get, fmt } from "../api";
-import { OBJ_CATS, type ObjRow } from "./layers/objectsPsp";
+import { OBJ_CATS, SHAPE_SRC, type ObjRow } from "./layers/objectsPsp";
 
 const MISSING = <span className="muted">brak w źródłach</span>;
 const DOK: Record<string, string> = {
@@ -35,6 +35,7 @@ export default function ObjectPspCard({ o, onClose, onFocus }: { o: ObjRow; onCl
         <tr><td>krytyczność</td><td>{o.crit != null ? <><b>{o.crit}</b> / 3</> : MISSING}</td></tr>
         <tr><td>kondygnacje</td><td>{o.floors ?? MISSING}</td></tr>
         <tr><td>kategoria wysokości</td><td>{o.katWys ? <span title="§ 8 warunków technicznych; z liczby kondygnacji, bez pomiaru wysokości — dla budynków niemieszkalnych przybliżenie">{o.katWys} <span className="muted">(z liczby kondygnacji)</span></span> : MISSING}</td></tr>
+        {o.shape && <tr><td>obrys na mapie</td><td>{SHAPE_SRC[o.shape.src]} · {o.shape.areaM2 >= 1e4 ? `${fmt(Math.round(o.shape.areaM2 / 1e3) / 10)} ha` : `${fmt(o.shape.areaM2)} m²`} <span className="muted">(od przybliżenia {String(o.shape.z).replace(".", ",")})</span></td></tr>}
         <tr><td>powierzchnia zabudowy</td><td>{o.areaM2 ? `${fmt(o.areaM2)} m²` : MISSING}</td></tr>
         {o.func && <tr><td>funkcja (EGiB / BDOT10k)</td><td>{o.func}</td></tr>}
         {(isSchool || o.pupils != null) && <tr><td>uczniowie (SIO)</td><td>{o.pupils != null ? <>{fmt(o.pupils)} <span className="muted">zapisanych, nie obecnych w danej chwili</span></> : MISSING}</td></tr>}

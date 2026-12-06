@@ -394,7 +394,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const getMapFn = useCallback(() => mapApi.current?.map() ?? null, []);
   const objData = useObjectsPsp(on, zoom, getMapFn);
   const objL = useMemo(() => buildObjectsPsp({ data: objData, on, zoom, selKey: sel?.type === "psp" ? selId : undefined, tip, pick }),
-    [objData.rows.length, objData.density, objData.dense, objData.cats.join(","), on, zoom >= 11, zoom >= 13, sel]);
+    [objData.rows.length, objData.ver, objData.view, objData.density, objData.dense, objData.cats.join(","), on, Math.floor(zoom * 2), sel]);
   const bigL = useMemo(() => buildBigAreas({ on, feats: bigFeats, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick, dim: bigStale }),
     [on, bigFeats, kinds, Math.floor(zoom * 2), zoom >= 6.5, selId, sel?.type, bigStale]);
   // legenda „Co widzisz”: pokazane / ukryte przez filtr / dlaczego — te same filtry, które rysują warstwy
@@ -435,6 +435,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       const n = forces.units.filter((u: any) => u[2] !== "PSP" && u[3]).length;
       rows.push({ id: "osp", shown: zoom >= 8 ? `${fmt(n)} jednostek` : "0", hidden: zoom < 8 ? { text: `${fmt(n)} jednostek — od przybliżenia 8`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(8) } } : undefined });
     }
+    if (on.has("wody")) rows.push(zoom >= 10 ? { id: "wody", shown: "wszystkie rzeki, strumienie, jeziora i stawy" }
+      : { id: "wody", shown: zoom >= 8 ? "rzeki i wody ≥ 10 ha" : "duże rzeki i jeziora", hidden: { text: "strumienie i stawy — od przybliżenia 10–11",
+        action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(10.2) } } });
     for (const [id, c] of Object.entries(CADASTRE)) if (on.has(id)) rows.push(zoom >= c.minzoom ? { id, shown: "widoczne" }
       : { id, hidden: { text: `${c.label} — od przybliżenia ${c.minzoom} (usługa GUGiK)`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(c.minzoom + 0.2) } } });
     return rows;
@@ -549,7 +552,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
         <SituationMap layers={layers} area={area} focus={focus} isok={on.has("isok")} effisDay={on.has("effis") ? time.fireDay : null}
           gfmRange={on.has("observed") && observed?.day ? `${observed.from}/${observed.day}` : null}
           apiRef={mapApi} onZoom={setZoom} tipRef={tipRef}
-          cadastre={Object.keys(CADASTRE).filter((id) => on.has(id))} onContext={(lon, lat) => pick({ type: "place", id: `${lon.toFixed(6)},${lat.toFixed(6)}`, lon, lat })}>
+          cadastre={Object.keys(CADASTRE).filter((id) => on.has(id))} hydro={on.has("wody")} onContext={(lon, lat) => pick({ type: "place", id: `${lon.toFixed(6)},${lat.toFixed(6)}`, lon, lat })}>
           <BaseBar onMeasure={startMeasure} />
           {!leftOpen && <button className="map-btn map-btn-left" onClick={() => setLeftOpen(true)}>☰ Warstwy</button>}
           {!rightOpen && <button className="map-btn map-btn-right" onClick={() => setRightOpen(true)}>Panel «</button>}

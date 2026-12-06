@@ -184,3 +184,64 @@ export function applyCadastre(m: maplibregl.Map, on: Set<string>) {
     }
   }
 }
+
+/** Sieć wodna całej Polski z BDOT10k (kafle wektorowe /data/hydro/{z}/{x}/{y}.pbf, z 5–11, wyżej powiększane):
+ *  wody powierzchniowe (jeziora, zbiorniki, stawy, szerokie rzeki), rzeki, kanały i strumienie, nazwy.
+ *  Próg przybliżenia zależy od wielkości obiektu (backend: ingest/hydro.py). */
+export const HYDRO_IDS = ["hydro-lines", "hydro-fill", "hydro-line-lbl", "hydro-area-lbl"];
+const HYDRO_TXT = (k: string) => ({ rzeka: "rzeka", strumien: "strumień / potok", kanal: "kanał" } as Record<string, string>)[k] || k;
+const HYDRO_W = (r: string) => ({ s: "woda stojąca (jezioro, zbiornik, staw)", p: "woda płynąca", m: "woda morska" } as Record<string, string>)[r] || r;
+let hydroPopup: maplibregl.Popup | null = null;
+
+export function applyHydro(m: maplibregl.Map, ml: typeof maplibregl, on: boolean, theme: Theme, base: BaseId) {
+  const has = !!m.getSource("hydro");
+  if (!on) {
+    if (has) { for (const id of [...HYDRO_IDS].reverse()) if (m.getLayer(id)) m.removeLayer(id); m.removeSource("hydro"); }
+    hydroPopup?.remove();
+    return;
+  }
+  if (has) return;
+  const dark = theme === "dark", orto = base === "orto";
+  const water = orto ? "#5fb4ff" : dark ? "#3f78b8" : "#3d8fd6";
+  m.addSource("hydro", { type: "vector", minzoom: 5, maxzoom: 11, bounds: [14.0, 48.95, 24.25, 55.0], tiles: [`${location.origin}/data/hydro/{z}/{x}/{y}.pbf`],
+    attribution: "Sieć wodna: BDOT10k © GUGiK" });
+  const font = (m.getStyle().layers.find((l: any) => l.type === "symbol" && l.layout?.["text-font"]) as any)?.layout["text-font"] ?? ["Noto Sans Regular"];
+  const before = firstSymbol(m);
+  const rz = ["==", ["get", "k"], "rzeka"];
+  m.addLayer({ id: "hydro-lines", type: "line", source: "hydro", "source-layer": "cieki",
+    layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": water, "line-opacity": 0.95,
+      "line-width": ["interpolate", ["linear"], ["zoom"],
+        5, ["case", rz, ["min", 1.6, ["max", 0.6, ["/", ["coalesce", ["get", "s"], 3], 25]]], 0.4],
+        10, ["case", rz, ["min", 3, ["max", 1.2, ["/", ["coalesce", ["get", "s"], 3], 10]]], 0.8],
+        15, ["case", rz, ["min", 6, ["max", 2.2, ["/", ["coalesce", ["get", "s"], 3], 4]]], 1.5]] } } as any, before);
+  // wody powierzchniowe nad liniami cieków: linia przepływu rzeki przez jezioro jest pod nim, nie w poprzek;
+  // bez obrysu (BDOT10k dzieli niektóre zbiorniki na kawałki — obrys rysowałby szwy)
+  const lake = orto ? "#5fb4ff" : dark ? "#2f5f93" : "#8fc3ee";
+  m.addLayer({ id: "hydro-fill", type: "fill", source: "hydro", "source-layer": "woda",
+    paint: { "fill-color": lake, "fill-opacity": orto ? 0.6 : 1, "fill-antialias": true } } as any, before);
+  const ink = orto ? "#e8f4ff" : dark ? "#9cc8f5" : "#1f5f9e";
+  const halo = orto || dark ? "rgba(0,0,0,0.8)" : "rgba(255,255,255,0.9)";
+  m.addLayer({ id: "hydro-line-lbl", type: "symbol", source: "hydro", "source-layer": "cieki", minzoom: 9,
+    filter: ["all", ["has", "n"], ["any", rz, [">=", ["zoom"], 12]]],
+    layout: { "symbol-placement": "line", "text-field": ["get", "n"], "text-font": font, "text-size": 11, "symbol-spacing": 350,
+      "text-letter-spacing": 0.05 },
+    paint: { "text-color": ink, "text-halo-color": halo, "text-halo-width": 1.3 } } as any);
+  m.addLayer({ id: "hydro-area-lbl", type: "symbol", source: "hydro", "source-layer": "woda_n",
+    filter: [">=", ["zoom"], ["case", [">=", ["get", "ha"], 300], 7, [">=", ["get", "ha"], 50], 9, [">=", ["get", "ha"], 5], 11, 13]],
+    layout: { "text-field": ["get", "n"], "text-font": font, "text-size": ["case", [">=", ["get", "ha"], 300], 12.5, 11], "text-max-width": 8 },
+    paint: { "text-color": ink, "text-halo-color": halo, "text-halo-width": 1.3 } } as any);
+  hydroPopup = new ml.Popup({ closeButton: false, closeOnClick: false, className: "hydro-pop", offset: 8 });
+  const show = (e: any) => {
+    const f = e.features?.[0];
+    if (!f) return;
+    const p = f.properties || {};
+    const txt = f.sourceLayer === "cieki"
+      ? `<b>${p.n || HYDRO_TXT(p.k)}</b><br/>${HYDRO_TXT(p.k)}${p.s ? ` · szer. ~${p.s} m` : ""}`
+      : `<b>${p.n || "woda powierzchniowa"}</b><br/>${HYDRO_W(p.r)}${p.ha != null ? ` · ${String(p.ha).replace(".", ",")} ha` : ""}`;
+    m.getCanvas().style.cursor = "help";
+    hydroPopup!.setLngLat(e.lngLat).setHTML(txt + `<br/><span class="muted">BDOT10k (GUGiK)</span>`).addTo(m);
+  };
+  const hide = () => { m.getCanvas().style.cursor = ""; hydroPopup?.remove(); };
+  for (const id of ["hydro-fill", "hydro-lines"]) { m.on("mousemove", id, show); m.on("mouseleave", id, hide); }
+}

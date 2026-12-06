@@ -709,7 +709,46 @@ def seveso_shapes() -> int:
     return len(rows)
 
 
+OSM_SHAPE_DDL = ("CREATE TABLE IF NOT EXISTS osm_shape (id text PRIMARY KEY, geom geometry(MultiPolygon, 4326))",)
+SMALL_SIMPLIFY = 0.00001            # ~1 m — obrys budynku / działki obiektu
+
+
+def small_shapes(path: Path = EXTRACT) -> int:
+    """Obrysy obiektów z OSM mniejszych niż SHAPE_MIN_KM2 (budynek szkoły, hotelu, mała elektrownia, stacja WN,
+    oczyszczalnia): osobna tabela `osm_shape` z tymi samymi identyfikatorami co `infra` ({way|rel}:{rodzaj}).
+    Na mapie obiektów PSP rysowane zamiast punktu, gdy obiekt nie ma obrysu terenu ani budynku z BDOT10k."""
+    for q in OSM_SHAPE_DDL:
+        db.execute(q)
+    wkbf = osmium.geom.WKBFactory()
+    rows = []
+    for o in osmium.FileProcessor(str(path)).with_locations().with_areas():
+        if not o.is_area():
+            continue
+        t = {x.k: x.v for x in o.tags}
+        kinds = [k for k in classify(t, "area") if KINDS[k][2] == "point"] if t else []
+        if not kinds:
+            continue
+        try:
+            g = wkb.loads(wkbf.create_multipolygon(o), hex=True)
+        except Exception:  # noqa: BLE001 — uszkodzone wielokąty w OSM
+            continue
+        area = g.area * 111.32 ** 2 * math.cos(math.radians(g.centroid.y))
+        if area >= SHAPE_MIN_KM2:
+            continue                                            # duże — już w infra.shape
+        g = g.simplify(SMALL_SIMPLIFY, preserve_topology=True)
+        oid = f"{'w' if o.from_way() else 'r'}{o.orig_id()}"
+        rows += [(f"{oid}:{k}", _mwkt(g)) for k in kinds if area >= MIN_AREA.get(k, 0)]
+    df = pd.DataFrame(rows, columns=["id", "wkt"]).dropna().drop_duplicates("id")
+    db.execute("TRUNCATE osm_shape")
+    n = db.upsert_df(df, "osm_shape", key=["id"], columns=["id", "wkt"],
+                     geom_sql={"geom": "ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_GeomFromText(wkt, 4326)), 3))"})
+    db.execute("DELETE FROM osm_shape WHERE geom IS NULL OR ST_IsEmpty(geom)")
+    log.info("OSM: %d małych obrysów obiektów (< %.2f km²)", len(df), SHAPE_MIN_KM2)
+    return n
+
+
 if __name__ == "__main__":
+    import sys
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    print(update())
+    print(small_shapes() if sys.argv[1:] == ["small-shapes"] else update())

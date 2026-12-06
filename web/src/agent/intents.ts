@@ -147,6 +147,7 @@ export const LAYERS: [RegExp, string[], string][] = [
   [/opad/, ["radar24"], "opad obserwowany"],
   [/ostrzezen/, ["warn"], "ostrzeżenia IMGW"],
   [/wodowskaz|stan(y|ow)? wod/, ["hydro"], "wodowskazy"],
+  [/rzek|jezior|strumien|staw(y|ow)?\b|ciek|siec\w* wodn/, ["wody"], "rzeki i jeziora"],
   [/zalew\w* z satel|sentinel|zalew\w* obserw/, ["observed"], "zalew z satelity"],
   [/stref\w* zalew|isok/, ["isok"], "strefy zalewowe ISOK"],
   [/ryzyk\w* pozar/, ["risk"], "ryzyko pożaru"],

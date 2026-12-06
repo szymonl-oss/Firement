@@ -61,6 +61,49 @@ def woj_rows(woj: str, cat: str) -> dict:
     return {"woj": woj, "kategoria": cat, "cols": COLS, "rows": out}
 
 
+SHAPE_TIER_Z = 13          # obrysy „big” (czytelne przed przybliżeniem 13) idą z punktami, „small” (budynki) od 12,5
+
+
+def _enc_ring(coords) -> list[int]:
+    """Pierścień → [x0, y0, dx1, dy1, …] w jednostkach 1e-5° (~1 m), bez punktu zamykającego."""
+    out, px, py = [], 0, 0
+    pts = coords[:-1] if len(coords) > 3 and coords[0] == coords[-1] else coords
+    for x, y in pts:
+        ix, iy = round(x * 1e5), round(y * 1e5)
+        if out and ix == px and iy == py:
+            continue
+        out += [ix - px, iy - py] if out else [ix, iy]
+        px, py = ix, iy
+    return out if len(out) >= 6 else []
+
+
+def woj_shapes(woj: str, cat: str, tier: str) -> dict:
+    """Obrysy obiektów województwa × kategorii: [indeks wiersza z /woj, z (przybliżenie, od którego obrys ma
+    ≥ 6 px), źródło obrysu, pow. m², [pierścienie zewnętrzne]]. Indeks = pozycja w /woj/{woj}?cat= (ten sam porządek)."""
+    import json as _json
+
+    from .infra import shape_zoom
+    rows = M.db.query_rows("""SELECT row_number() OVER (ORDER BY crit DESC NULLS LAST, id) - 1 i, lat, area_m2, shape_src,
+                                     CASE WHEN shape IS NULL THEN NULL
+                                          ELSE ST_AsGeoJSON(CASE WHEN shape_src = 'BDOT10k' OR area_m2 < 20000 THEN shape
+                                                                 ELSE ST_SimplifyPreserveTopology(shape, 0.00004) END, 5) END g
+                              FROM psp_object WHERE woj = %s AND kategoria = %s ORDER BY crit DESC NULLS LAST, id""", (woj, cat))
+    out = []
+    for r in rows:
+        if not r["g"] or not r["area_m2"]:
+            continue
+        z = shape_zoom(r["area_m2"] / 1e6, float(r["lat"]))
+        if z is None or (tier == "big") != (z < SHAPE_TIER_Z):
+            continue
+        g = _json.loads(r["g"])
+        polys = [g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"] if g["type"] == "MultiPolygon" else []
+        rings = [e for e in (_enc_ring(p[0]) for p in polys if p) if e]
+        if rings:
+            out.append([int(r["i"]), z, {"BDOT10k": "b", "OSM": "o", "OSM-przyblizony": "a"}.get(r["shape_src"], "o"),
+                        round(r["area_m2"]), rings])
+    return {"woj": woj, "kategoria": cat, "tier": tier, "rows": out}
+
+
 def density() -> dict:
     import h3
     rows = M.db.query_rows("SELECT h3, kategoria, count(*) n FROM psp_object WHERE h3 IS NOT NULL GROUP BY 1, 2")
@@ -89,7 +132,7 @@ def meta() -> dict:
                           for c in catalog()["kategorie"]],
             "obiekty": tot["n"], "potwierdzone": tot["c"], "zrodla": src, "cols": COLS, "rodzaje": kinds_index(),
             "src_bits": SRC_BITS,
-            "laczenie_m": M.MATCH_M, "hydrant_m": M.HYDRANT_M}
+            "laczenie_m": M.MATCH_M, "hydrant_m": M.HYDRANT_M, "obrysy_tier_z": SHAPE_TIER_Z}
 
 
 @router.get("/meta")
@@ -102,6 +145,13 @@ def objects_woj(woj: str, cat: str):
     if not WOJ_RE.match(woj):
         raise HTTPException(400, "woj = kod TERYT województwa (2 cyfry)")
     return _cached(f"objpl:{woj}:{cat}", 3600, lambda: woj_rows(woj, cat))
+
+
+@router.get("/shapes/{woj}")
+def objects_shapes(woj: str, cat: str, tier: str = "big"):
+    if not WOJ_RE.match(woj) or tier not in ("big", "small"):
+        raise HTTPException(400, "woj = kod TERYT województwa (2 cyfry), tier = big | small")
+    return _cached(f"objpl:shp:{woj}:{cat}:{tier}", 3600, lambda: woj_shapes(woj, cat, tier))
 
 
 @router.get("/density")

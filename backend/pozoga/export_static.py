@@ -469,6 +469,8 @@ def export_objects_pl(ex: "Exporter") -> dict:
         for c in cats:
             d = ex.save(f"/api/objects/pl/woj/{w}?cat={c}")
             files[f"{w}:{c}"] = len(d["rows"]) if d else 0
+            for tier in ("big", "small"):
+                ex.save(f"/api/objects/pl/shapes/{w}?cat={c}&tier={tier}")
     ex.save("/api/objects/pl/density")
     ex.save("/api/objects/pl/meta")
     ex.save("/api/objects/pl/coverage/pl")

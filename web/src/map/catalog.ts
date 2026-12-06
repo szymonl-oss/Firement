@@ -43,6 +43,7 @@ export const GROUPS: Group[] = [
     { id: "objf:kryt3", label: "— tylko krytyczność 3", hint: "filtr warstw obiektów PSP" },
   ] },
   { id: "terrain", label: "Teren i ewidencja", layers: [
+    { id: "wody", label: "Wody: rzeki, strumienie, jeziora, stawy", hint: "cała sieć wodna z BDOT10k; duże rzeki i jeziora od skali kraju, stawy i strumienie od przybliżenia 10–11", source: "BDOT10k (GUGiK)" },
     { id: "parcels", label: "Działki ewidencyjne", hint: "granice i numery działek; od przybliżenia 15", source: "Krajowa Integracja Ewidencji Gruntów (GUGiK)" },
     { id: "addresses", label: "Punkty adresowe", hint: "numery porządkowe z PRG; od przybliżenia 16", source: "Krajowa Integracja Numeracji Adresowej (GUGiK)" },
     { id: "egib_bld", label: "Budynki z ewidencji", hint: "obrysy budynków z EGiB; od przybliżenia 16", source: "Krajowa Integracja Ewidencji Gruntów (GUGiK)" },
@@ -60,7 +61,7 @@ export const BOUNDS: [string, string][] = [["woj", "województwa"], ["kppsp", "k
 export type Preset = { id: string; label: string; layers: string[]; hazard: string; hint: string };
 export const PRESETS: Preset[] = [
   { id: "przeglad", label: "Przegląd", hazard: "all", layers: ["hz", "recs", "warn", "bigareas", "hotinfra"], hint: "zagrożenia, zadania, ostrzeżenia, duże obiekty, zagrożone obiekty" },
-  { id: "powodz", label: "Powódź", hazard: "flood", layers: ["hz", "recs", "warn", "hydro", "radar24", "observed", "isok"], hint: "wodowskazy, opad obserwowany, zalew z satelity, strefy ISOK" },
+  { id: "powodz", label: "Powódź", hazard: "flood", layers: ["hz", "recs", "warn", "hydro", "wody", "radar24", "observed", "isok"], hint: "wodowskazy, rzeki i jeziora, opad obserwowany, zalew z satelity, strefy ISOK" },
   { id: "wichura", label: "Wichura i burze", hazard: "wind", layers: ["hz", "recs", "warn", "radar", "hotinfra"], hint: "burze z radaru, ostrzeżenia" },
   { id: "pozary", label: "Pożary", hazard: "wildfire", layers: ["hz", "recs", "risk", "incidents", "hotspots"], hint: "ryzyko z modelu, incydenty, wykrycia satelitarne" },
   { id: "akcje", label: "Akcje i siły", hazard: "all", layers: ["hz", "recs", "warn", "hotinfra", "bigareas"], hint: "akcje na żywo, zagrożenia, zagrożone obiekty i obrysy dużych obiektów — widok dyżurnego komendy; jednostki pokazują się przy otwartym zdarzeniu (tryb akcji) albo w presecie „Siły”" },
