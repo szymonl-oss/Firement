@@ -1002,7 +1002,8 @@ do dziennika `ai_rejected`. Wartości z ustawień komendy mają etykietę „za�
   * IMGW-PIB synop: co godzinę, ~60 stacji;
   * IMGW-PIB telemetria: co 10 min, ~790 posterunków; każde pole ma swój czas pomiaru, więc stary poryw nie udaje
     bieżącego;
-  * DWD: obserwacje 10-min ze stacji niemieckich przy granicy zachodniej.
+  * DWD: obserwacje 10-min ze stacji niemieckich przy granicy zachodniej;
+  * ČHMÚ: obserwacje 10-min ze stacji czeskich przy granicy południowej (Sudety, Śląsk, Beskidy; `ingest/chmi_obs.py`).
 
   Stacja dalej niż 25 km albo pomiar starszy niż 30 min (synop 70 min) daje etykietę „brak bliskiej obserwacji”, bez
   podstawiania wartości. Progi `POZOGA_OBS_KM` i `POZOGA_OBS_AGE_MIN` to założenia.
@@ -1019,6 +1020,23 @@ do dziennika `ai_rejected`. Wartości z ustawień komendy mają etykietę „za�
   * Pierwszy pomiar (5.12.2026, ICON-EU, 30 stacji, 0–6 h): temperatura ±0,6 °C, wiatr ±0,6 m/s, kierunek ±20°,
     wilgotność ±1,8 %.
   * To jedna doba, więc nie jest to jeszcze ocena modelu. Wiarygodna statystyka będzie po kilku tygodniach.
+* **Pomiar co godzinę bez serwera** (`.github/workflows/wx-hourly.yml`, `weather/hourly.py`). Potok w GitHub Actions
+  co godzinę:
+  * pobiera obserwacje IMGW (synop, telemetria), DWD i ČHMÚ;
+  * pobiera nowy bieg ICON-D2 / ICON-EU z 00/06/12/18 UTC;
+  * zapisuje prognozę na stacjach i liczy `wx_skill` dla doby wczorajszej i bieżącej.
+
+  Stan (obserwacje z 3 dni, prognozy, `wx_skill`) jest trzymany jako asset wydania `wx-skill`. Bezpiecznik: przebieg,
+  po którym historia `wx_skill` jest krótsza niż przed nim, nie nadpisuje stanu.
+
+  Codzienne demo pokazuje w karcie pogody tabelę „Zmierzony błąd prognozy (N dni)”. Do 30 dni ma etykietę
+  „miara wstępna”.
+* **Reguły parowania prognozy z pomiarem:**
+  * wartości chwilowe (wiatr, kierunek, temperatura, wilgotność): pomiar najbliższy pełnej godzinie, najwyżej
+    ±10 min (założenie `INST_TOL_MIN`);
+  * poryw i opad: tylko godziny z ≥ 5 pomiarami 10-min.
+
+  Telemetria IMGW odpytywana raz na godzinę daje więc tylko wartości chwilowe.
 * **Niepewność.** Gdy ICON wychodzi poza przedział p10–p90 prognozy zespołowej ECMWF ENS, prognoza dostaje etykietę
   „prognoza niepewna”.
 * **Nieaktualne źródła.** Przeterminowane źródło (`sources.py`: synop, telemetria, DWD, ICON-D2, ICON-EU) wyłącza autonomię.
@@ -1037,16 +1055,40 @@ wyboru i ogólne „dlaczego”, bez wartości normatywnych.
 
 | Kategoria | Przykłady rodzajów | Źródła |
 |---|---|---|
-| Ludzie: ewakuacja i ratowanie | szpitale, DPS, placówki opiekuńcze, szkoły, przedszkola, zakłady karne, budynki wysokie (≥ 10 kondygnacji) i wysokościowe (≥ 19), hotele, obiekty sakralne, kina i teatry, kluby, hale i stadiony, centra handlowe, uczelnie, muzea, dworce | OSM, BDOT10k |
+| Ludzie: ewakuacja i ratowanie | szpitale, DPS, placówki opiekuńcze, szkoły, przedszkola, zakłady karne, budynki wysokie (≥ 10 kondygnacji) i wysokościowe (≥ 19), hotele, obiekty sakralne, kina i teatry, kluby, hale i stadiony, centra handlowe, uczelnie, muzea, dworce | OSM, BDOT10k, RSPO/SIO (szkoły, przedszkola, ośrodki z zakwaterowaniem, bursy) |
 | Materiały niebezpieczne | zakłady Seveso (ZDR/ZZR), bazy paliw, stacje paliw / LPG / CNG / LNG, zbiorniki gazu i paliw, stacje gazowe, biogazownie, oczyszczalnie, składowiska odpadów, złomowiska | GIOŚ, OSM, BDOT10k |
 | Pożar i wybuch | duże magazyny (≥ 2000 m², założenie), silosy, tartaki, farmy PV, magazyny energii, stacje ładowania, elektrownie, stacje WN | BDOT10k, OSM |
-| Dziedzictwo | zabytki, drewniane obiekty sakralne | OSM (rejestr NID nie jest pobierany automatycznie) |
+| Dziedzictwo | zabytki, drewniane obiekty sakralne | NID (rejestr zabytków nieruchomych), OSM |
 | Infrastruktura krytyczna | SUW, zapory, węzły i maszty łączności, lotniska, porty, pogotowie, policja, kopalnie | OSM |
 | Woda i dostęp | tunele, mosty (oraz hydranty, punkty czerpania i lądowiska w warstwach operacyjnych) | OSM |
 
 **BDOT10k (GUGiK)** jest pobierany per powiat: tylko warstwa budynków, przez zakresy HTTP, bez całych paczek. Daje funkcję
 budynku, liczbę kondygnacji, powierzchnię zabudowy i identyfikator EGiB. Wczytane jest **woj. pomorskie**: 20 powiatów,
 12 740 budynków z katalogu. Ten sam kod uruchomiony z innym kodem TERYT obsługuje resztę kraju.
+
+**Rejestry państwowe** (`ingest/rejestry.py`, `python -m pozoga.ingest.rejestry 22|all`):
+* **NID**, rejestr zabytków nieruchomych: budynki z funkcją, materiałem, datowaniem i numerem rejestru. Drewniany
+  kościół, kaplica albo cerkiew to „drewniany obiekt sakralny”.
+* **RSPO/SIO**, wykaz szkół i placówek, stan 30.09.2025: szkoły, przedszkola, ośrodki z zakwaterowaniem i bursy, z
+  liczbą uczniów. Placówki pod jednym adresem są jednym obiektem.
+
+Rejestry nie mają współrzędnych, więc adres geokoduje GUGiK UUG. Wynik spoza powiatu albo gminy wpisu jest
+odrzucany, bo nazwy miejscowości się powtarzają.
+
+Na mapę trafia tylko trafienie do **numeru adresowego**. Wpisy z położeniem przybliżonym (ulica, miejscowość) nie są
+rysowane w środku wsi. Są policzone w `registry_coverage` i pokazane w kompletności (`rejestry_poza_mapa`).
+
+Woj. pomorskie:
+
+| Rejestr | Wpisy | Na mapie | Tylko ulica / miejscowość | Brak |
+|---|---|---|---|---|
+| NID | 3134 | 2010 | 232 / 888 | 4 |
+| SIO | 2166 | 2057 | 83 / 23 | 3 |
+
+**Kontrola z OSM i BDOT10k:**
+* kościoły NID: 254 z 267 leżą do 100 m od kościoła z OSM;
+* szkoły SIO: 896 z 983 leżą do 150 m od szkoły z OSM, mediana 19 m;
+* najdalsze szkoły SIO to szkoły wiejskie, których brak w OSM. Rejestr uzupełnia tu mapę.
 
 **Kompletność jest jawna** (`GET /api/objects/psp/catalog?bbox=`). Dla każdego rodzaju:
 * liczba z każdego źródła;
@@ -1081,14 +1123,31 @@ BDOT10k liczy budynki, a OSM obiekty, więc liczby nie są wprost porównywalne.
 * **Audyt stałych.** Progi Krytyka (sektor z wiatrem 45°, 1,5 km) i prędkość przejazdu bez grafu (50 km/h) to założenia.
   Ustawia się je zmiennymi `POZOGA_CRITIC_SECTOR_DEG`, `POZOGA_CRITIC_SECTOR_M` i `POZOGA_MOVE_SPEED_KMH`.
 
-**Czego to nie obejmuje (uczciwie):**
-* stacji czeskich CHMI;
-* rejestru zabytków NID;
-* RSPO: API było niedostępne z serwera;
-* RPWDL.
+### Czego nie mamy i skąd to wziąć
 
-Szkoły, szpitale i zabytki pochodzą więc z OSM i BDOT10k. ICON-D2 nie sięga wschodniej Polski. Korekta błędu i statystyka
-weryfikacji rosną z każdym dniem pracy serwera.
+| Brak | Dlaczego | Skąd |
+|---|---|---|
+| RPWDL: szpitale, DPS, ZOL z liczbą łóżek | rejestr nie ma otwartego wydania do pobrania (tylko wyszukiwarka) | wniosek o udostępnienie do CeZ albo dane z KW PSP / wojewody; do tego czasu OSM i BDOT10k |
+| Obiekty z dokumentacją ratowniczą, operacyjne plany obiektów | dane PSP, nie są otwarte | SWD PSP / KM-KP PSP (import CSV z id, adresem, kategorią) |
+| Rzeczywista sieć hydrantów z wydajnością | dane przedsiębiorstw wodociągowych | umowy z wodociągami; w demo hydranty z OSM z etykietą kompletności |
+| Awarie sieci energetycznej na żywo | dane operatorów (OSD) | mapy wyłączeń OSD (bez otwartego API) albo porozumienie z operatorem |
+| Obserwacje wyładowań (PERUN) | system IMGW nie jest publiczny | umowa z IMGW-PIB; dziś tylko prognoza LPI z ICON-D2 |
+| Stacje słowackie, litewskie, białoruskie, ukraińskie przy granicy | brak otwartych strumieni 10-min o znanym formacie | SHMÚ (Słowacja) do sprawdzenia; wschód bez otwartych danych |
+| Rejestry NID i SIO dla całego kraju, BDOT10k poza pomorskim | wczytane jest pomorskie; kod obsługuje `all` | `python -m pozoga.ingest.rejestry all` (geokodowanie ~60 tys. adresów, kilka godzin), `ingest/bdot.py --woj all` |
+
+* ICON-D2 nie sięga wschodniej Polski; tam działa ICON-EU z etykietą „model zgrubny”.
+* Korekta błędu i statystyka weryfikacji rosną z każdą godziną pracy potoku `wx-hourly`.
+* **Siatka Delta i nowcast nadal korzystają z Open-Meteo** (licencja niekomercyjna). Przejście na ICON z DWD i ECMWF
+  wymaga ponownej kalibracji progów na interwencjach KSRG, bo progi dobrano na danych Open-Meteo. Z tego powodu nie
+  przełączyliśmy źródła bez kalibracji. To osobny krok.
+* **Modele skutków dla podtopień i opadów śniegu** są wytrenowane, ale na teście 2025 przegrywają z progami (CSI):
+  * podtopienia, poziom 3: 0,156 wobec 0,212;
+  * śnieg, poziom 2: 0,235 wobec 0,281.
+
+  Zgodnie z regułą zostają progi. Model jest używany tylko dla wichur.
+* **Awaria obiektu nie jest prognozowana**, bo nie ma otwartych danych o awariach. Rekomendacja „Infrastruktura
+  krytyczna w strefie” podaje prawdopodobieństwo **zagrożenia** w komórkach z obiektami (ECMWF ENS albo model skutków
+  na ENS). Etykieta mówi wprost: „to nie jest prawdopodobieństwo awarii obiektu”.
 
 ## Źródła danych i licencje
 
@@ -1125,7 +1184,7 @@ weryfikacji rosną z każdym dniem pracy serwera.
 | KG PSP przez dane.gov.pl — informacja o zdarzeniach (meldunki KSRG) 2021–2025 | interwencje wg gminy, doby i rodzaju (kalibracja progów Delty, rzetelność klas ryzyka pożarowego) | otwarte dane publiczne, dane.gov.pl |
 | Kontur Population (H3, 2023) | ludność w komórkach siatki, skalowana do GUS | CC BY 4.0, © Kontur |
 | GIOŚ — rejestr zakładów o zwiększonym i dużym ryzyku (Seveso) | wykaz ZDR i ZZR z adresami | otwarte dane publiczne, dane.gov.pl |
-| GUGiK — Usługa Geokodowania (UUG) | współrzędne adresów zakładów Seveso | usługa publiczna GUGiK |
+| GUGiK — Usługa Geokodowania (UUG) | współrzędne adresów zakładów Seveso, zabytków NID i placówek SIO | usługa publiczna GUGiK |
 | Open-Meteo Flood API (GloFAS v4, Copernicus EMS) | prognoza i historia przepływu dobowego w wodowskazach | CC BY 4.0; dane Copernicus Emergency Management Service |
 | IMGW-PIB — radar POLRAD, kompozyt COMPO_CMAX | odbiciowość co 5 min, 1 km (komórki burzowe) | „Źródłem pochodzenia danych jest IMGW-PIB”; dane przetworzone |
 | ECMWF Open Data — IFS ENS 0,25° | prognoza zespołowa 50 członków na 4 dni (prawdopodobieństwa na siatce, model skutków) | CC BY 4.0, © ECMWF |
@@ -1136,6 +1195,9 @@ weryfikacji rosną z każdym dniem pracy serwera.
 | DWD Open Data — ICON-D2 (2,2 km) i ICON-EU (6,5 km), `opendata.dwd.de/weather/nwp/v1/` | prognoza punktowa 0–48 h dla zdarzeń: wiatr, poryw, temperatura, wilgotność, opad | Deutscher Wetterdienst, dane otwarte (CC BY 4.0 / GeoNutzV); „Quelle: Deutscher Wetterdienst” |
 | DWD Open Data — obserwacje 10-min (`climate_environment/CDC/observations_germany/climate/10_minutes/`) | pomiary stacji przy granicy zachodniej (wiatr, poryw, temperatura, wilgotność), weryfikacja prognozy | jak wyżej |
 | GUGiK — BDOT10k (`opendata.geoportal.gov.pl/bdot10k/`), warstwa budynków OT_BUBD | funkcja budynku, kondygnacje, powierzchnia, EGiB — obiekty ważne dla PSP (woj. pomorskie) | zasób otwarty GUGiK, art. 40a Prawa geodezyjnego i kartograficznego |
+| ČHMÚ Open Data — obserwacje 10-min (`opendata.chmi.cz/meteorology/climate/now/`) | pomiary stacji czeskich przy granicy (wiatr, poryw, kierunek, temperatura, wilgotność, opad 10 min), weryfikacja prognozy | dane otwarte ČHMÚ; „Zdroj: ČHMÚ” |
+| NID — rejestr zabytków nieruchomych (dane.gov.pl, CSV) | zabytki i drewniane obiekty sakralne z funkcją, materiałem, datowaniem i numerem rejestru | CC BY 4.0, Narodowy Instytut Dziedzictwa |
+| MEN — wykaz szkół i placówek oświatowych, stan SIO 30.09.2025 (dane.gov.pl, XLSX) | szkoły, przedszkola, ośrodki z zakwaterowaniem i bursy z liczbą uczniów | CC BY 4.0, Ministerstwo Edukacji |
 
 ## Architektura
 

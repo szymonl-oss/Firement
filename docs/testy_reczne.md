@@ -94,6 +94,18 @@ Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
 | F8 | Serwer: `GET /api/objects/psp/catalog?bbox=16.69,53.49,19.66,54.84` | liczby OSM / BDOT10k per rodzaj, rozbieżności, „brak danych w źródłach” | test_objects_psp |
 | F9 | Strefa zagrożenia obejmująca DPS / szkołę / stację LPG | Krytyk: pozycja z nazwą obiektu i źródłem | test_objects_psp (inside) |
 
+## G. Pomiar jakości prognozy, stacje przy granicy, rejestry (etap L)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| G1 | GitHub → Actions → `wx-hourly` (3 kolejne godziny) | przebiegi zielone; wydanie `wx-skill` ma `wx-state.dump`; w logu „doby w wx_skill: przed N0, po N1”, N1 ≥ N0 | ręcznie |
+| G2 | Demo → karta zdarzenia → Pogoda | tabela „Zmierzony błąd prognozy (N dni)” z MAE 0–6 h; przy N < 30 etykieta „miara wstępna” | sources-evidence (wx-skill) |
+| G3 | Serwer: `python -m pozoga.ingest.chmi_obs` | ~160 stacji czeskich przy granicy; wartości w `obs_value` ze źródłem `chmi` | test_chmi_obs |
+| G4 | Serwer: `python -m pozoga.ingest.rejestry 22` | NID i SIO w `infra` tylko z dokładnością „adres”; reszta w `registry_coverage` | test_rejestry |
+| G5 | `GET /api/objects/psp/catalog` (bez bbox) | `rejestry_poza_mapa`: wpisy, na mapie, tylko przybliżone, nie znalezione, stan danych | test_objects_psp |
+| G6 | Rekomendacja „Infrastruktura krytyczna w strefie” przy prognozie zespołowej | w uzasadnieniu `prawdopodobienstwo` z opisem „to nie jest prawdopodobieństwo awarii obiektu” | test_infra |
+| G7 | Ortofoto: 20 losowych obiektów NID/SIO | punkt na właściwym budynku lub działce (raport w scratchpadzie sesji) | ręcznie |
+
 ## Czego automaty nie sprawdzają
 
 * wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px;

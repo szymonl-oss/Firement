@@ -113,6 +113,12 @@ def recommendations(hz: pd.DataFrame, d0: date, names: dict, ex: pd.DataFrame,
         else:
             lat, lon = h3.cell_to_latlng(ln.sort_values("km").h3.iloc[-1])
         reasons = pd.Series([x for rs in g[g.level == mx].reasons for x in rs]).value_counts().head(3).index.tolist()
+        # P(≥ umiarkowane) z silnika (udział członków ECMWF ENS ponad progiem albo model skutków liczony na ENS)
+        # w komórkach z obiektami — to prawdopodobieństwo ZAGROŻENIA w miejscu obiektu, nie awarii obiektu
+        pr = g[g.h3.isin(set(top.h3))].prob.dropna() if "prob" in g and len(top) else pd.Series(dtype=float)
+        prob = {"p_zagrozenia_max": round(float(pr.max()), 2),
+                "opis": "prawdopodobieństwo zagrożenia ≥ umiarkowane w komórkach z obiektami (prognoza zespołowa "
+                        "ECMWF ENS lub model skutków na ENS); to nie jest prawdopodobieństwo awarii obiektu"} if len(pr) else None
         woj = ex.loc[sorted(cells)[0], "woj_id"] if sorted(cells)[0] in ex.index else None
         prio = mx * 10 - 1.5 + min(4.0, (3 * n3 + n2) / 3) + min(2.0, math.log10(1 + km_tot))
         out.append({
@@ -127,7 +133,8 @@ def recommendations(hz: pd.DataFrame, d0: date, names: dict, ex: pd.DataFrame,
             "reasons": reasons + (["obiekty w strefie zalewowej ISOK Q 1%"] if hazard == "flood" else []),
             "evidence": {"obiekty_krytyczność_3": n3, "obiekty_krytyczność_2": n2,
                          "obiekty": {KINDS[k][0]: int(n) for k, n in counts.items()},
-                         **({"km_linii": {KINDS[k][0]: float(v) for k, v in km.items()}} if len(km) else {})},
+                         **({"km_linii": {KINDS[k][0]: float(v) for k, v in km.items()}} if len(km) else {}),
+                         **({"prawdopodobienstwo": prob} if prob else {})},
             "infra": [{"id": r.id, "kind": r.kind, "label": KINDS[r.kind][0], "name": r.name if isinstance(r.name, str) else None, "crit": int(r.crit),
                        "lat": round(float(r.lat), 5), "lon": round(float(r.lon), 5)} for r in top.itertuples()],
             "units": [],

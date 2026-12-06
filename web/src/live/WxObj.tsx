@@ -34,7 +34,7 @@ export function WxObjSection({ d }: { d: Detail }) {
         <summary>Pogoda i obiekty w pobliżu</summary>
         <p className="small muted">W demo pogoda zdarzenia pochodzi ze scenariusza ćwiczenia (etykieta „ćwiczenie”). W wersji z serwerem tutaj jest
           pomiar z najbliższej stacji IMGW / DWD / ČHMÚ (odległość, wiek), prognoza ICON z DWD skorygowana o zmierzony błąd i obiekty
-          ważne dla PSP z OSM, BDOT10k i wykazu Seveso — każdy ze źródłem.</p>
+          ważne dla PSP z OSM, BDOT10k, rejestrów NID i RSPO/SIO oraz wykazu Seveso — każdy ze źródłem.</p>
         <SkillMeasured />
       </details>
     );
@@ -120,7 +120,7 @@ export function SkillMeasured() {
           <tr key={m}><td>{m.toUpperCase()}</td>{["gust", "wind", "wdir", "temp", "rh"].map((f) => {
             const r = pick(m, f);
             return <td key={f} title={r ? `${r.n} par, ${r.stations} stacji, obciążenie ${r.bias > 0 ? "+" : ""}${r.bias}` : "brak par"}>
-              {r ? `±${r.mae} ${sk.units[f] || ""}` : "—"}</td>;
+              {r ? `±${r.mae.toLocaleString("pl-PL", { maximumFractionDigits: f === "wdir" ? 0 : 1 })} ${sk.units[f] || ""}` : "—"}</td>;
           })}</tr>))}</tbody>
       </table>
       <p className="muted">Stacje: {sk.sources.map((x) => `${x.source} ${x.stations}`).join(", ")}. {sk.method}.</p>

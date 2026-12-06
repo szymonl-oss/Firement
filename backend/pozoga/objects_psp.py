@@ -21,7 +21,8 @@ CAT = Path(__file__).parent / "data" / "obiekty_psp.json"
 MATCH_M = float(os.environ.get("POZOGA_OBJ_MATCH_M", "150"))     # założenie: ten sam obiekt w dwóch źródłach
 DIFF_FRAC = float(os.environ.get("POZOGA_OBJ_DIFF", "0.3"))      # założenie: próg „rozbieżność — do weryfikacji”
 NOTE = "OSM nie jest kompletny; brak obiektu na mapie ≠ brak obiektu w terenie."
-UNITS = "BDOT10k liczy budynki (obiekt z kilkoma budynkami = kilka wpisów), OSM — obiekty; liczby nie są wprost porównywalne."
+UNITS = ("BDOT10k liczy budynki (obiekt z kilkoma budynkami = kilka wpisów), OSM — obiekty, RSPO/SIO — adresy placówek "
+         "(kilka szkół pod jednym adresem = jeden wpis), NID — wpisy rejestru zabytków; liczby nie są wprost porównywalne.")
 CAP = 3000            # górny limit obiektów w jednym zapytaniu (gęste śródmieście); przekroczenie jest zgłaszane
 
 
@@ -100,7 +101,8 @@ def catalog_name(kind: str) -> str:
 def _attrs_brief(a: dict | None) -> dict:
     a = a or {}
     keep = ("funkcja", "kondygnacje", "pow_zabudowy_m2", "building:levels", "building:material", "heritage", "ref:nid",
-            "capacity", "beds", "content", "operator", "fuel:lpg")
+            "capacity", "beds", "content", "operator", "fuel:lpg", "uczniowie", "placowki", "material", "drewniany",
+            "datowanie", "rejestr", "adres", "lokalizacja")
     return {k: a[k] for k in keep if a.get(k) not in (None, "")}
 
 
@@ -112,6 +114,19 @@ def _confirm(objs: list[dict]) -> None:
             if a["rodzaj"] == b["rodzaj"] and a["zrodlo"] != b["zrodlo"] and km(a["lat"], a["lon"], b["lat"], b["lon"]) * 1000 <= MATCH_M:
                 a.setdefault("potwierdzone", b["zrodlo"])
                 b.setdefault("potwierdzone", a["zrodlo"])
+
+
+def _coverage() -> list[dict]:
+    """Wpisy rejestrów (NID, SIO), których nie ma na mapie, bo położenie znamy tylko w przybliżeniu (ulica, miejscowość)."""
+    try:
+        rows = db.query_rows("""SELECT source, kind, sum(total) total, sum(on_map) on_map, sum(street_only) street_only,
+                                       sum(town_only) town_only, sum(not_found) not_found, max(stan) stan
+                                FROM registry_coverage GROUP BY 1, 2""")
+    except Exception:  # noqa: BLE001 — rejestry jeszcze nie wczytane
+        return []
+    from .ingest.rejestry import SRC
+    return [{**r, "source_label": SRC.get(r["source"], {}).get("label", r["source"]),
+             **{k: int(r[k] or 0) for k in ("total", "on_map", "street_only", "town_only", "not_found")}} for r in rows]
 
 
 def completeness(bbox: tuple[float, float, float, float] | None = None) -> dict:
@@ -135,17 +150,23 @@ def completeness(bbox: tuple[float, float, float, float] | None = None) -> dict:
     by: dict[str, dict] = {}
     for r in rows:
         by.setdefault(r["kind"], {})[r["src"]] = {"n": r["n"], "pobrano": r["pobrano"]}
+    cov = _coverage()
     out = []
     for cat in catalog()["kategorie"]:
         for rd in cat["rodzaje"]:
             k = rd["kind"]
             s = by.get(k, {})
-            osm, bd = s.get("OSM", {}).get("n", 0), s.get("BDOT10k", {}).get("n", 0)
+            ns = {kk: v["n"] for kk, v in s.items() if v["n"]}
             diff = None
-            if osm and bd and abs(osm - bd) / max(osm, bd) > DIFF_FRAC:
-                diff = f"rozbieżność — do weryfikacji: OSM {osm} obiektów, BDOT10k {bd} budynków"
+            if len(ns) >= 2 and (max(ns.values()) - min(ns.values())) / max(ns.values()) > DIFF_FRAC:
+                unit = lambda src: "budynków" if src == "BDOT10k" else ("placówek pod adresem" if "SIO" in src else "obiektów")  # noqa: E731
+                diff = "rozbieżność — do weryfikacji: " + ", ".join(f"{kk} {v} {unit(kk)}" for kk, v in sorted(ns.items()))
+            reg = [dict(c) for c in cov if c["kind"] == k] if not bbox else []
             out.append({"kategoria": cat["id"], "rodzaj": k, "nazwa": rd["nazwa"], "zrodla": {kk: v["n"] for kk, v in s.items()},
                         "bdot_z_odpowiednikiem_osm": conf.get(k, 0), "rozbieznosc": diff,
+                        "rejestry_poza_mapa": [{"zrodlo": c["source_label"], "wpisy": c["total"], "na_mapie": c["on_map"],
+                                                "tylko_przyblizone": c["street_only"] + c["town_only"], "nie_znalezione": c["not_found"],
+                                                "stan": c["stan"]} for c in reg if c["total"] > c["on_map"]],
                         "uwaga": None if s else "brak danych w źródłach (nie znaczy, że obiektów nie ma)",
                         "zrodla_katalog": rd["zrodla"], "regula": rd.get("regula")})
     return {"uwaga": NOTE, "jednostki": UNITS, "rodzaje": out, "prog_dopasowania_m": MATCH_M, "prog_rozbieznosci": DIFF_FRAC}

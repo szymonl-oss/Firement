@@ -101,6 +101,30 @@ def test_exposure_missing_name_is_null():
     assert out[0]["infra"][0]["name"] is None
 
 
+def test_exposure_ens_probability_is_hazard_not_failure():
+    """P z ENS w komórkach z obiektami trafia do uzasadnienia z etykietą „zagrożenie, nie awaria”; bez P — brak pola."""
+    from datetime import date
+
+    import h3
+    import pandas as pd
+
+    from pozoga.delta.infra_exposure import recommendations
+    a, b = h3.latlng_to_cell(50.0, 17.0, 6), h3.latlng_to_cell(50.3, 17.4, 6)
+    pts = pd.DataFrame([{"id": "n1:szpital", "kind": "szpital", "sector": "ratownictwo i zdrowie", "name": "S", "crit": 3,
+                         "lat": 50.0, "lon": 17.0, "h3": a, "isok": 0}])
+    no_lines = pd.DataFrame(columns=["h3", "kind", "sector", "km", "km_q1"])
+    ex = pd.DataFrame({"woj_id": ["w", "w"]}, index=[a, b])
+    hz = pd.DataFrame([
+        {"h3": a, "day": 0, "hazard": "wind", "level": 3, "reasons": ["x"], "prob": 0.62, "kppsp_id": "kp", "woj_id": "w"},
+        # wyższe P, ale w komórce bez obiektów — nie może podbić wartości dla obiektów
+        {"h3": b, "day": 0, "hazard": "wind", "level": 3, "reasons": ["x"], "prob": 0.95, "kppsp_id": "kp", "woj_id": "w"}])
+    ev = recommendations(hz, date(2026, 1, 1), {}, ex, data=(pts, no_lines))[0]["evidence"]
+    assert ev["prawdopodobienstwo"]["p_zagrozenia_max"] == 0.62
+    assert "nie jest prawdopodobieństwo awarii" in ev["prawdopodobienstwo"]["opis"]
+    ev = recommendations(hz.assign(prob=None), date(2026, 1, 1), {}, ex, data=(pts, no_lines))[0]["evidence"]
+    assert "prawdopodobienstwo" not in ev
+
+
 def test_static_infra_bucket_matches_frontend():
     # wartość policzona funkcją infraBucket() z web/src/api.ts
     from pozoga.export_static import infra_bucket

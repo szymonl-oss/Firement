@@ -1,19 +1,19 @@
 {
   "_opis": "Katalog obiektów, o których straż pożarna musi wiedzieć przy zdarzeniu. Kategoria → rodzaje (kody z ingest/infra.py KINDS). 'dlaczego' to ogólne uzasadnienie (bez wartości normatywnych). 'zrodla' — skąd bierzemy obiekty; 'regula' — jak je wybieramy. Kompletność liczy objects_psp.completeness().",
-  "uwaga": "OSM nie jest kompletny; brak obiektu na mapie ≠ brak obiektu w terenie. BDOT10k (rejestr) wczytany dla woj. pomorskiego; dla reszty kraju tylko OSM i wykazy krajowe.",
+  "uwaga": "OSM nie jest kompletny; brak obiektu na mapie ≠ brak obiektu w terenie. BDOT10k i rejestry NID, RSPO/SIO wczytane dla woj. pomorskiego (kod gotowy dla kraju: --woj all); dla reszty kraju OSM i wykazy krajowe.",
   "kategorie": [
     {"id": "ludzie", "nazwa": "Ludzie — ewakuacja i ratowanie", "kolor": "#d64545",
      "dlaczego": "Wiele osób, osoby o ograniczonej zdolności samodzielnej ewakuacji (chorzy, dzieci, osadzeni, seniorzy) albo trudny dostęp na wysokości — decyduje o siłach na ratowanie ludzi i kolejności działań.",
      "rodzaje": [
        {"kind": "szpital", "zrodla": ["OSM amenity=hospital", "BDOT10k funkcja: szpital"]},
        {"kind": "dps", "zrodla": ["OSM amenity=nursing_home, social_facility", "BDOT10k: dom opieki społecznej, hospicjum"]},
-       {"kind": "placowka_opiekuncza", "zrodla": ["BDOT10k: dom dziecka, placówka opiekuńczo-wychowawcza"]},
-       {"kind": "szkola", "zrodla": ["OSM amenity=school", "BDOT10k: szkoła podstawowa / ponadpodstawowa / specjalna"]},
-       {"kind": "przedszkole", "zrodla": ["OSM amenity=kindergarten", "BDOT10k: przedszkole, żłobek"]},
+       {"kind": "placowka_opiekuncza", "zrodla": ["BDOT10k: dom dziecka, placówka opiekuńczo-wychowawcza", "RSPO/SIO: SOSW, MOW, MOS (zakwaterowanie)"]},
+       {"kind": "szkola", "zrodla": ["OSM amenity=school", "BDOT10k: szkoła podstawowa / ponadpodstawowa / specjalna", "RSPO/SIO — wykaz szkół MEN (adres, liczba uczniów; geokodowanie UUG)"]},
+       {"kind": "przedszkole", "zrodla": ["OSM amenity=kindergarten", "BDOT10k: przedszkole, żłobek", "RSPO/SIO — przedszkola i punkty przedszkolne"]},
        {"kind": "zaklad_karny", "zrodla": ["OSM amenity=prison", "BDOT10k: zakład karny, areszt śledczy"]},
        {"kind": "budynek_wysoki", "zrodla": ["BDOT10k: liczba kondygnacji ≥ 10"], "regula": "z liczby kondygnacji w BDOT10k (bez wysokości w metrach)"},
        {"kind": "budynek_wysokosciowy", "zrodla": ["BDOT10k: liczba kondygnacji ≥ 19"], "regula": "z liczby kondygnacji w BDOT10k (bez wysokości w metrach)"},
-       {"kind": "hotel", "zrodla": ["OSM tourism=hotel/motel/hostel", "BDOT10k: hotel, motel, pensjonat, dom wypoczynkowy, internat"]},
+       {"kind": "hotel", "zrodla": ["OSM tourism=hotel/motel/hostel", "BDOT10k: hotel, motel, pensjonat, dom wypoczynkowy, internat", "RSPO/SIO — bursy i schroniska młodzieżowe"]},
        {"kind": "obiekt_sakralny", "zrodla": ["OSM amenity=place_of_worship", "BDOT10k: kościół, kaplica, cerkiew, klasztor"]},
        {"kind": "kino_teatr", "zrodla": ["OSM amenity=theatre/cinema/events_venue/conference_centre", "BDOT10k: kino, teatr, filharmonia"]},
        {"kind": "klub_nocny", "zrodla": ["OSM amenity=nightclub"]},
@@ -56,8 +56,8 @@
     {"id": "dziedzictwo", "nazwa": "Dziedzictwo — zabytki", "kolor": "#a0782c",
      "dlaczego": "Konstrukcje drewniane i historyczne szybko się rozwijają pożarowo i mają ruchome zabytki do ewakuacji; planowanie działań uwzględnia ochronę mienia kultury.",
      "rodzaje": [
-       {"kind": "drewniany_obiekt_sakralny", "zrodla": ["OSM place_of_worship + building:material=wood"]},
-       {"kind": "zabytek", "zrodla": ["OSM heritage=* (budynki)"], "regula": "rejestr zabytków NID nie jest pobierany automatycznie — oznaczenia z OSM są niepełne"}
+       {"kind": "drewniany_obiekt_sakralny", "zrodla": ["OSM place_of_worship + building:material=wood", "NID — materiał „drewniane” + funkcja sakralna"]},
+       {"kind": "zabytek", "zrodla": ["OSM heritage=* (budynki)", "NID — rejestr zabytków nieruchomych (budynki; geokodowanie UUG)"], "regula": "z rejestru NID tylko budynki (bez parków, cmentarzy, układów, ogrodzeń, kapliczek) i tylko wpisy zgeokodowane do numeru adresowego; pozostałe policzone w kompletności jako „nie na mapie”"}
      ]},
     {"id": "krytyczna", "nazwa": "Infrastruktura krytyczna", "kolor": "#2c7fb8",
      "dlaczego": "Awaria albo zagrożenie przenosi skutki na duży obszar (energia, woda, łączność, transport) — informuj zarządcę i uwzględnij w priorytetach.",

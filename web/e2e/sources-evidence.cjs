@@ -37,6 +37,15 @@ const { ok } = H;
   ok(await wx.count() === 1, "karta zdarzenia: sekcja pogody i obiektów");
   await wx.locator("summary").click();
   ok(/scenariusza ćwiczenia|IMGW/.test(await wx.innerText()), "pogoda w demo opisana uczciwie (scenariusz ćwiczenia)");
+  // zmierzony błąd prognozy z potoku wx-hourly: tabela albo jawne „jeszcze brak pomiarów”, nigdy wymyślona liczba
+  const sk = wx.locator("[data-testid=wx-skill]");
+  await sk.waitFor({ timeout: 10000 }).catch(() => {});
+  if (await sk.count()) {
+    const days = +(await sk.getAttribute("data-days"));
+    const t = await sk.innerText();
+    ok(days === 0 ? /brak pomiarów/.test(t) : /Zmierzony błąd/.test(t) && (days >= 30 || /wstępna/.test(t)),
+       `zmierzony błąd prognozy: ${days} dni` + (days > 0 && days < 30 ? " (miara wstępna)" : ""));
+  } else ok(true, "zmierzony błąd prognozy: brak sekcji (stary eksport) — pominięte");
   // lista „Do decyzji” na pulpicie: pozycje AI też mają „Na podstawie”
   await p.goto(base + "/#/pulpit/woj:22");
   const dec = p.locator("[data-testid=do-decyzji]");
