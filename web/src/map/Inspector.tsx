@@ -17,6 +17,7 @@ import { MeasureCard, PlaceCard, type Overlay } from "./Place";
 import { RouteCard } from "./RouteCard";
 import { DecisionPanel } from "../Decyzje";
 import type { Item } from "../attention";
+import PlansList from "../plan/PlansList";
 
 const FIRE_TYPES = new Set(["incident", "grid_cell", "admin_unit", "fire_station", "weather_point"]);
 
@@ -81,7 +82,7 @@ export default function Inspector(p: {
     // „Do decyzji” pierwsza; zakładki z zerem chowamy (chyba że właśnie otwarta) — mniej do przeczytania
     const allTabs: [string, string, number | null][] = [["decide", "Do decyzji", null],
       ...(live.available ? [["live", `Akcje (${nLive})`, nLive], ["ai", `Asystent${nProp ? ` (${nProp})` : ""}`, null]] as [string, string, number | null][] : []),
-      ["recs", `Zadania (${hzRecs.length})`, hzRecs.length], ["warn", `Ostrzeżenia (${nWarn})`, nWarn], ["fires", `Pożary (${p.alerts.length})`, p.alerts.length],
+      ["recs", `Zadania (${hzRecs.length})`, hzRecs.length], ["plans", "Plany", null], ["warn", `Ostrzeżenia (${nWarn})`, nWarn], ["fires", `Pożary (${p.alerts.length})`, p.alerts.length],
       ["hot", `Obiekty (${p.hot.length >= 300 ? "300+" : p.hot.length})`, p.hot.length], ["forces", "Siły", null], ["brief", "Briefing", null], ["log", "Dziennik", null],
       ...(replay ? [["eval", "Ocena", null] as [string, string, number | null]] : [])];
     const tabs = allTabs.filter(([id, , n]) => n !== 0 || id === t || id === "live").map(([id, l]) => [id, l] as [string, string]);
@@ -113,6 +114,7 @@ export default function Inspector(p: {
             onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 11 })} />
         : t === "eval" ? <Evaluation replay={replay} onPick={() => { const d = replay.days; setRday(d[d.length - 1]); setTime("d0"); setTab("recs"); }} />
         : t === "log" ? <Journal scenario={scenario} onPick={(id) => { setSel({ type: "rec", id }); setTab("recs"); setShowAll(true); }} />
+        : t === "plans" ? <PlansList />
         : t === "forces" ? <Forces summary={p.summary?.resources} sample={deltaMeta?.sample_resources} onOpen={p.openRegistry} />
         : t === "warn" ? <WarnList warn={p.warn} />
         : t === "fires" ? <FirePanel day={time.incEnd} alerts={p.alerts} danger={p.danger} onPick={(id) => setSel({ type: "incident", id })} />

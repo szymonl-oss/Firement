@@ -152,6 +152,8 @@ export interface TacticalSource {
   sector?(iid: number, fid: number, b: { status?: string; team?: string; pct?: number }): Promise<Tactical>;
   /** „AI: plan terenowy” — przelicz teraz (serwer z grafem drogowym) */
   terrain?(iid: number): Promise<Tactical>;
+  /** gotowy plan działań zdarzenia (raport + mapa) */
+  plan?(iid: number): Promise<any>;
 }
 export const apiTactical: TacticalSource = {
   get: (iid) => get(`/api/live/incidents/${iid}/tactical`),
@@ -166,6 +168,7 @@ export const apiTactical: TacticalSource = {
   search: (iid, b) => post(`/api/live/incidents/${iid}/search`, b),
   sector: (iid, fid, b) => post(`/api/live/incidents/${iid}/sectors/${fid}`, b),
   terrain: async (iid) => { await post(`/api/live/incidents/${iid}/terrain`, {}); return get(`/api/live/incidents/${iid}/tactical`); },
+  plan: (iid) => get(`/api/plans/incident/${iid}`),
 };
 
 /** Siły w akcji (live/Forces.tsx). */

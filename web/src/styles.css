@@ -1498,3 +1498,77 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 .wx-box th:first-child, .wx-box td:first-child { text-align: left; }
 .obj-box li { margin: 2px 0; }
 .obj-cat { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+
+/* ------------------------------------------------------------------ gotowe plany (raport + mapa) */
+.plan-panel { position: absolute; top: 10px; left: 10px; bottom: 10px; width: min(440px, calc(100% - 20px)); z-index: 6; overflow-y: auto;
+  background: var(--surface-1, #fff); color: var(--text-primary); border-radius: 10px; box-shadow: 0 4px 18px rgba(0,0,0,.22); padding: 12px 14px; }
+.plan-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.plan-title { font-size: 16px; margin: 4px 0 6px; line-height: 1.3; }
+.plan-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.plan-labels { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+.plan-summary { background: var(--surface-2, #f4f5f7); border-left: 3px solid #e8590c; padding: 6px 10px; border-radius: 4px; margin-bottom: 8px; }
+.plan-summary p { margin: 3px 0; font-size: 13.5px; line-height: 1.4; }
+.plan-sec { border-top: 1px solid var(--border, #e1e3e6); padding: 8px 0; }
+.plan-sec h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .03em; margin: 0 0 4px; color: var(--text-secondary, #555); }
+.plan-sec h4 { font-size: 13px; margin: 6px 0 2px; }
+.plan-sec p { margin: 3px 0; font-size: 13px; }
+.plan-sec ol, .plan-sec ul { margin: 3px 0; padding-left: 20px; font-size: 13px; }
+.plan-sec li.crit { color: #b3001b; font-weight: 600; }
+.plan-sec li.done { color: var(--text-secondary, #666); }
+.plan-table { width: 100%; border-collapse: collapse; margin: 4px 0; }
+.plan-table th, .plan-table td { text-align: left; padding: 2px 4px; border-bottom: 1px solid var(--border, #e1e3e6); vertical-align: top; }
+.plan-table tr.short td { color: #b3001b; font-weight: 600; }
+.plan-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.plan-decisions { list-style: none; padding-left: 0 !important; }
+.plan-decisions li { margin: 3px 0; }
+.print-page .plan-panel, .print-page .plan-actions { display: none; }
+.print-page .plan-sec { break-inside: avoid; }
+.print-page details.prop-basis > ul { display: block; }
+@media (max-width: 760px) { .plan-panel { top: auto; height: 62%; left: 6px; right: 6px; width: auto; bottom: 64px; } }
+.plan-items { list-style: none; padding: 0; margin: 4px 0 10px; }
+.plan-items li { padding: 5px 4px; border-bottom: 1px solid var(--border, #e1e3e6); }
+.plan-items li.on { background: var(--surface-2, #f4f5f7); }
+.plan-items button.link { text-align: left; font-weight: 600; }
+.plans-list h3 { font-size: 13px; margin: 10px 0 2px; }
+.rec-plan, .inc-plan { margin: 6px 0; }
+
+/* ---------------------------------------------------------------- wyspa poleceń (agent/Island.tsx) */
+.island { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 45; width: min(560px, calc(100vw - 24px));
+  display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.island > * { pointer-events: auto; }
+.main.view-mapa ~ .island { bottom: 104px; }
+.island-bar { display: flex; gap: 6px; align-items: center; background: var(--surface-1); border: 1px solid var(--line-strong);
+  border-radius: 24px; padding: 5px 6px 5px 14px; box-shadow: var(--shadow); }
+.island-bar input { flex: 1; border: 0; background: transparent; font: inherit; color: var(--text-primary); min-width: 0; padding: 6px 0; outline: none; }
+.island-bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), var(--shadow); }
+.island-mic { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-secondary);
+  display: grid; place-items: center; cursor: pointer; flex: none; }
+.island-mic.rec { background: var(--critical); color: #fff; border-color: var(--critical); animation: island-pulse 1s infinite; }
+.island-mic.stt { color: var(--accent); }
+@keyframes island-pulse { 50% { box-shadow: 0 0 0 6px rgba(200,32,47,.25); } }
+.island-body { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); max-height: 46vh;
+  display: flex; flex-direction: column; overflow: hidden; }
+.island-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.island-head b { flex: 1; }
+.island-tts { font-size: 12px; color: var(--text-secondary); display: flex; gap: 4px; align-items: center; }
+.island-hist { list-style: none; margin: 0; padding: 8px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.island-e { border-left: 3px solid var(--accent); padding: 2px 0 2px 9px; }
+.island-e.k-act { border-left-color: var(--lv3); }
+.island-e.bad { border-left-color: var(--line-strong); }
+.island-cmd { font-size: 13px; color: var(--text-secondary); }
+.island-cmd .badge { font-size: 11px; padding: 0 6px; border-radius: 8px; background: var(--surface-3); color: var(--text-secondary); margin-right: 4px; }
+.island-res { margin-top: 2px; }
+.island-ex, .island-hint { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.island-hint p { flex-basis: 100%; margin: 6px 0 0; font-size: 12px; }
+.island .chip { font-size: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 2px 8px; background: var(--surface-2); cursor: pointer; color: var(--text-primary); }
+.island-prop { margin-top: 6px; border: 1px solid var(--lv3); background: var(--lv3-soft); color: var(--text-primary); border-radius: 8px; padding: 8px 10px; }
+:root[data-theme="dark"] .island-prop { background: rgba(239,125,22,.12); }
+.island-prop ul { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; }
+.island-prop .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.island-prop .row .muted { font-size: 12px; }
+.island-voice-msg, .island-dl { background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; box-shadow: var(--shadow); }
+.island-dl progress { width: 100%; height: 6px; display: block; margin-top: 4px; }
+@media (max-width: 760px) {
+  .island, .main.view-mapa ~ .island { bottom: calc(66px + env(safe-area-inset-bottom)); }
+}
+@media print { .island { display: none !important; } }

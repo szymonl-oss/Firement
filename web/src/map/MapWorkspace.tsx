@@ -30,6 +30,9 @@ import { useLive } from "../live/store";
 import { buildCalls, buildCoverage, buildDrawing, buildLive, buildTactical } from "../live/layer";
 import type { Geom } from "../live/store";
 import Kdr from "../live/Kdr";
+import PlanReport from "../plan/PlanReport";
+import { buildPlan } from "../plan/planLayer";
+import { parsePlanId, loadPlan, bboxFocus } from "../plan/planApi";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 
@@ -257,6 +260,32 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     if (params.get("nc") === "1") go("mapa", { keepParams: true, params: { nc: undefined, t: mode ? undefined : "h0" } });
   }, [params.get("nc")]);
   useEffect(() => { if (params.get("rejestr") === "1") setRegistry(true); }, [params.get("rejestr")]);
+  // wyspa poleceń (agent/actions.ts): warstwy, preset, przybliżenie — wykonane od razu, z funkcją „Cofnij” w detail.undo
+  const agentRef = useRef<(d: any) => void>(() => undefined);
+  agentRef.current = (d: any) => {
+    if (d.type === "layers") {
+      const before = new Set(onSaved);
+      toggle(d.ids, d.on);
+      d.undo = () => setOn(() => before);
+    } else if (d.type === "preset") {
+      const before = new Set(onSaved), hz = hazard;
+      applyPreset(d.id);
+      d.undo = () => { setOn(() => before); setHazard(hz); };
+    } else if (d.type === "zoom") {
+      const m = mapApi.current?.map();
+      if (!m) return;
+      const z = m.getZoom();
+      m.easeTo({ zoom: z + 1.5 * d.dir, duration: 400 });
+      d.undo = () => mapApi.current?.map()?.easeTo({ zoom: z, duration: 400 });
+    } else return;
+    d.done = true;
+  };
+  useEffect(() => {
+    const f = (e: Event) => agentRef.current((e as CustomEvent).detail);
+    window.addEventListener("pozoga:agent", f);
+    return () => window.removeEventListener("pozoga:agent", f);
+  }, []);
+
   const recParam = params.get("rec");
   useEffect(() => {   // link z alertu: ?rec={id} — spoza obszaru: lista całego kraju
     if (!recParam || !recs.length) return;
@@ -429,6 +458,28 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     return buildTactical(t2, { tip });
   }, [live.tac, sel, aiFeat]);
   const drawL = useMemo(() => buildDrawing(draw), [draw]);
+  // gotowy plan (?plan=delta__… | incident__…): raport po lewej, warstwa planu na mapie, kadr na strefę
+  const planParam = params.get("plan");
+  const [plan, setPlan] = useState<any | null>(null);
+  const [planErr, setPlanErr] = useState<string | null>(null);
+  const planFit = useRef<string | null>(null);
+  const planRef = parsePlanId(planParam);
+  const planDep = planRef?.kind === "incident" ? live.tac : null;     // ćwiczenie: plan zmienia się razem z obrazem taktycznym
+  useEffect(() => {
+    if (!planParam) { setPlan(null); setPlanErr(null); planFit.current = null; return; }
+    const ref = parsePlanId(planParam);
+    if (!ref) { setPlanErr("Nieznany plan"); return; }
+    let on = true;
+    setPlanErr(null);
+    loadPlan(ref, scenario, live.source.tactical).then((p) => {
+      if (!on) return;
+      setPlan(p);
+      setLeftRaw(false);          // raport planu zajmuje lewą stronę (bez zmiany zapamiętanego wyboru)
+      if (planFit.current !== planParam) { planFit.current = planParam; const f = bboxFocus(p.map?.bbox); if (f) setFocus(f); }
+    }).catch((e) => { if (on) { setPlan(null); setPlanErr(String(e?.message || e)); } });
+    return () => { on = false; };
+  }, [planParam, scenario, planDep, live.source]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const planL = useMemo(() => (planParam ? buildPlan(plan, { tip }) : []), [plan, planParam]);
   const covL = useMemo(() => buildCoverage(live.cov, (live.cov || []).flatMap((c) => c.moves || []).map((m) => ({
     from: [m.from_lon, m.from_lat] as [number, number], to: [m.to_lon, m.to_lat] as [number, number],
     label: `Przesunięcie: ${m.unit_name} → ${m.to_name || ""}` })), { tip }), [live.cov]);
@@ -436,8 +487,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     t === "LineString" ? "Zmierz: klikaj kolejne punkty linii" : "Pole: klikaj wierzchołki obszaru");
   const ovL = useMemo(() => buildOverlay(overlay), [overlay]);
   const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...hotL, ...fireL, ...radarL, ...recL,
-    ...tacL, ...callsL, ...liveL, ...drawL, ...ovL],
-    [underL, rainL, obsL, hzL, covL, bigL, infraL, fireL, forceL, hotL, radarL, recL, tacL, callsL, liveL, drawL, ovL]);
+    ...planL, ...tacL, ...callsL, ...liveL, ...drawL, ...ovL],
+    [underL, rainL, obsL, hzL, covL, bigL, infraL, fireL, forceL, hotL, radarL, recL, planL, tacL, callsL, liveL, drawL, ovL]);
 
   // panel boczny otwiera się sam, gdy jest w nim coś do zrobienia — dopóki użytkownik sam go nie zamknął / otworzył
   const hasWork = !!sel || openLive.length > 0 || newCalls.length > 0 || pendingAi > 0 || shownRecs.length > 0 || !!params.get("panel");
@@ -520,6 +571,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
             action={actInc && (ACTION_LAYERS[actInc.kind]?.length ?? 0) > 0 ? { label: `Tryb akcji #${actInc.id} (${actInc.kind_label}): dołożone warstwy dobrane do rodzaju zdarzenia${actionOff ? " — wyłączony" : ""}`,
               extra: actExtra, off: actionOff, toggle: () => setActionOff((v) => !v) } : null} />
         </SituationMap>
+        {planParam && <PlanReport plan={plan} err={planErr} loading={!plan && !planErr}
+          onClose={() => go("mapa", { keepParams: true, params: { plan: undefined } })}
+          onShow={() => { const f = bboxFocus(plan?.map?.bbox); if (f) setFocus({ ...f }); }}
+          onDecision={(id) => go("mapa", { keepParams: true, params: { rec: id } })}
+          mapImage={() => mapApi.current?.snapshot() ?? null} />}
         {kdrParam && /^\d+$/.test(kdrParam) && <Kdr id={+kdrParam} onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 14 })}
           onExit={() => { go("mapa", { keepParams: true, params: { kdr: undefined } }); setRightOpen(true); }} />}
         {rightOpen && <Inspector panel={panel} setPanel={setPanel} sel={sel} setSel={pick} setFocus={setFocus} onClose={closeSel}

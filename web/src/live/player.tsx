@@ -13,10 +13,10 @@ import { KINDS, PRIORITY, setClock, useLive, type AiEvent, type AiSource, type B
  *  (dysponowanie, etap, status, wpis) odtwarzacz składa z parametrów propozycji — decyzje naprawdę zmieniają przebieg. */
 
 type RecEv = { t: number; type: "create" | "log" | "stage" | "status" | "proposal" | "call" | "tactical" | "ewid" | "cas" | "act" | "report"
-    | "swarm" | "critique" | "supersede" | "undo" | "confirm" | "level"; iid?: number; requires?: number; area?: string; agent?: string;
+    | "swarm" | "critique" | "supersede" | "undo" | "confirm" | "level" | "plan"; iid?: number; requires?: number; area?: string; agent?: string;
   level?: string;
   dt?: number; unless?: number; incident?: any; nearest?: NearUnit[]; entry?: any; unit_id?: string; stage?: string; status?: string;
-  dispatch?: any; p?: any; c?: Call; snap?: any; data?: any; pid?: number; by?: number; note?: string; critique?: any[] };
+  dispatch?: any; p?: any; c?: Call; snap?: any; plan?: any; data?: any; pid?: number; by?: number; note?: string; critique?: any[] };
 /** Macierz dojazdów zastępów KSRG do komórek komendy (z nagrania) — pokrycie „teraz” liczone po decyzjach oglądającego. */
 type CoverRec = { kppsp_id: string; name: string; cells: { h3: string; pop: number }[];
   units: { id: string; name: string; kind: string; kppsp_id: string | null; lat: number; lon: number; ready: boolean }[];
@@ -292,6 +292,8 @@ class Player {
     const tac = new Map<number, Tactical>();
     const at = (e: RecEv) => { const x = te(e); return x != null && x <= s; };   // migawki zależne od decyzji (requires/unless)
     for (const e of this.rec.events) if (e.type === "tactical" && at(e) && inc.has(e.iid!)) tac.set(e.iid!, this.rebase(e.snap!, te(e)!));
+    const plans = new Map<number, any>();     // plan działań: ostatnia migawka z nagrania (zmienia się razem z akcją)
+    for (const e of this.rec.events) if (e.type === "plan" && at(e) && inc.has(e.iid!)) plans.set(e.iid!, e.plan);
     // propozycje: decyzje oglądającego i wygasanie (sytuacja się zmieniła)
     const busy = new Set<string>();
     for (const d of inc.values()) for (const x of d.dispatches) if (x.status !== "zakończony") busy.add(x.unit_id);
@@ -401,7 +403,7 @@ class Player {
       }
       if (r.values.p31_kdr) r.warnings = r.warnings.filter((x) => !x.startsWith("pkt 31:"));
     }
-    return { inc, near, props, busy, calls, routes, moves, tac, cov, reps };
+    return { inc, near, props, busy, calls, routes, moves, tac, plans, cov, reps };
   }
 
   /** Kolejka w chwili `s`: zgłoszenia z nagrania, scalenia, przydziały (trasy), „załatwione”, zdjęcia z trasy, przesunięcia.
@@ -894,6 +896,11 @@ class Player {
         removeFeature: async (iid: number, fid: number) => {
           P.push({ type: "feat_del", iid, fid });
           return P.tactical(st().tac.get(iid)!, iid);
+        },
+        plan: async (iid: number) => {
+          const p = st().plans.get(iid);
+          if (!p) throw new Error("Plan działań dla tego zdarzenia pojawi się po pierwszym obrazie taktycznym w nagraniu ćwiczenia");
+          return p;
         },
       },
       forces: {

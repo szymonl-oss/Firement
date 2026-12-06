@@ -1149,6 +1149,101 @@ BDOT10k liczy budynki, a OSM obiekty, więc liczby nie są wprost porównywalne.
   krytyczna w strefie” podaje prawdopodobieństwo **zagrożenia** w komórkach z obiektami (ECMWF ENS albo model skutków
   na ENS). Etykieta mówi wprost: „to nie jest prawdopodobieństwo awarii obiektu”.
 
+## Gotowe plany: raport i mapa dla każdego zagrożenia; wyspa poleceń (tekst i głos)
+
+### Plan reagowania dla zagrożenia z prognozy 72 h
+
+Dla każdej pary **obszar × zagrożenie** z rekomendacjami w wydaniu Delta system składa jeden dokument
+(`backend/pozoga/delta/response_plan.py`). Plan nie wymyśla niczego nowego. Zbiera to, co silnik już policzył.
+
+| Sekcja | Co zawiera | Na podstawie |
+|---|---|---|
+| Sytuacja | poziom, okno czasowe i dzień szczytu, powody, szansa z prognozy zespołowej, świeżość źródeł | wydanie Delta, ECMWF ENS, stan źródeł |
+| Skutki | ludność i budynki w strefie, obiekty PSP wg kategorii (przy powodzi najpierw te w strefie Q 1%), infrastruktura krytyczna | siatka H3, ISOK, OSM, BDOT10k, rejestry |
+| Siły | jednostki PSP z czasem dojazdu do strefy, OSP KSRG w strefie i obok, bilans sprzętu, luki pokrycia, proponowane przesunięcia | rejestr sił (w demo: dane przykładowe), czasy dojazdu, MILP |
+| Działania wg faz | teraz / przed szczytem / w trakcie — tylko działania z rekomendacji silnika, każde ze źródłem | rekomendacje Delta |
+| Decyzje | lista rekomendacji z ich identyfikatorami; przyjęcie i odrzucenie przez obecne statusy | rekomendacje Delta |
+| Ograniczenia danych | kompletność OSM, brak RPWDL, dane przykładowe, założenia | opis źródeł |
+
+Na górze raportu są 3 zdania: co, gdzie i kiedy, oraz najważniejsza decyzja. Wartości normatywne, np. minimalny sprzęt
+na zagrożenie czy 30 min dojazdu, mają etykietę **„założenie”**. Mapa planu pokazuje:
+* komórki strefy z poziomem;
+* luki pokrycia (fioletowa obwódka) i brak dojazdu przy zalanych drogach (ciemna obwódka);
+* obiekty w kolorze kategorii i infrastrukturę;
+* jednostki i linie przesunięć.
+
+API: `GET /api/plans?scope=&scenario=` (lista) i `GET /api/plans/delta/{obszar}/{zagrożenie}`. Każdy plan powstaje
+w ok. 0,1–0,2 s.
+
+### Plan działań dla trwającego zdarzenia
+
+`backend/pozoga/incident_plan.py` składa plan z karty zdarzenia i obrazu taktycznego:
+* rozpoznanie (rodzaj, P/MZ/AF, klasa wielkości) i warunki (pogoda w punkcie z błędem prognozy);
+* zagrożenia: strefy, rozprzestrzenianie z etykietą „założenie”, hazmat, Seveso;
+* siły według ramowych wytycznych: wymagane, zadysponowane, brakujące;
+* ludzie i obiekty w strefie, woda;
+* dojazd, ewakuacja, SD/PPS, lista działań ze słownika PSP i otwarte propozycje AI.
+
+API: `GET /api/plans/incident/{id}`. W demo nagrania ćwiczeń zapisują migawkę planu przy każdej zmianie obrazu
+taktycznego, więc plan zmienia się razem z akcją.
+
+**Gdzie w interfejsie:**
+* karta rekomendacji: „Plan reagowania: raport i mapa →”;
+* karta zdarzenia: „Plan działań: raport i mapa →”;
+* zakładka **„Plany”** w prawym panelu mapy;
+* polecenie na wyspie.
+
+Raport ma „Pokaż na mapie” i „Drukuj / PDF” (A4 z mapą). Adres `#/mapa/{obszar}?plan={id}` otwiera plan z linku.
+
+**W demo** pełna treść planów prognozy obejmuje zagrożenia ≥ wysokie: wszystkie z wydania dziennego i do 40 na
+scenariusz. Pozostałe są na liście z dopiskiem, że pełna treść jest tylko na serwerze.
+
+### Wyspa poleceń
+
+Pole „Powiedz albo wpisz polecenie…” u dołu każdego ekranu. Na mapie leży nad osią czasu, na telefonie nad dolną belką.
+**Ctrl+M**: krótkie naciśnięcie przechodzi do pola, przytrzymanie włącza mówienie. Polecenia rozpoznaje silnik reguł
+w przeglądarce (`web/src/agent/intents.ts`). Rozumie odmianę („w Kartuzach”, „w powiecie kartuskim”, „Nowym Sączu”)
+i literówki. Nazwy miejsc szuka tą samą wyszukiwarką co Ctrl+K, bez rozróżniania polskich znaków. Działa bez serwera
+i bez klucza do modelu językowego.
+
+| Grupa | Przykłady | Wykonanie |
+|---|---|---|
+| Widok | „otwórz sztab”, „pokaż powiat kartuski”, „co się dzieje w Gdańsku”, „przybliż” | od razu, z „Cofnij” |
+| Warstwy i podkład | „włącz radar”, „wyłącz ostrzeżenia”, „widok powódź”, „ortofoto” | od razu, z „Cofnij” |
+| Plany | „plan dla powodzi w Nowym Sączu”, „plan zdarzenia 12”, „drukuj plan”, „zamknij plan” | od razu: raport + warstwa planu |
+| Pytania | „jaka pogoda przy dwunastce”, „ile szkół jest w strefie?” | do asystenta AI (odpowiedź z danych, z podstawą) |
+| Działania | „zadysponuj najbliższy zastęp do zdarzenia 12”, „wyślij GBA do zdarzenia 4”, „zakończ zdarzenie 12” | **tylko propozycja** |
+
+Zasady bezpieczeństwa:
+* **Działanie nigdy nie wykonuje się samo.** Wyspa pokazuje kartę, a w niej dokładnie: którą jednostkę, do którego
+  zdarzenia, czas dojazdu i skutek w dzienniku akcji.
+* Wykonanie następuje dopiero po „Potwierdź” albo po poleceniu „potwierdzam”. „Anuluj” odrzuca propozycję.
+* Nowa propozycja zastępuje poprzednią niepotwierdzoną, więc naraz czeka tylko jedna decyzja.
+* Rozpoznany tekst jest zawsze pokazany dosłownie.
+* Każde polecenie trafia do dziennika poleceń w przeglądarce (`pozoga.island.log`, ostatnie 200): tekst, źródło
+  (tekst/głos), rodzaj i wynik. **Nagrania głosu nie są zapisywane.**
+* Niezrozumiałe polecenie daje odpowiedź „Nie rozumiem” i 3 przykłady.
+* W demo działania na zdarzeniach działają w ćwiczeniu na żywo, bo poza nim demo jest tylko do odczytu.
+
+**Głos lokalnie, nie w chmurze.** Rozpoznawanie mowy to Whisper base, wielojęzyczny i skwantowany (77 MB). Działa
+w przeglądarce przez transformers.js (ONNX, WASM) w osobnym wątku (`web/src/agent/voice.ts`, `whisper.worker.ts`).
+* Nagranie trwa najwyżej 15 s, jest przetwarzane w pamięci karty i nie wychodzi z urządzenia.
+* Z sieci pobierany jest tylko model, jednorazowo. Przy budowie trafia do `/models/` na tej samej domenie
+  (`web/scripts/fetch-whisper.mjs`: przypięta rewizja, sprawdzenie sha256). Zapasowo pobiera się z Hugging Face.
+  Potem leży w pamięci przeglądarki.
+* Opcjonalna odpowiedź głosem używa `speechSynthesis` tylko z głosem zainstalowanym lokalnie (`localService`).
+
+Pomiar w teście `e2e/island-voice.cjs`: Chrome z fałszywym mikrofonem i polskimi nagraniami z syntezy Piper
+(głos `pl_PL-gosia-medium`).
+* Rozpoznanie trwa ok. 3,5–4,5 s na CPU kontenera testowego.
+* Intencja trafna w 7 z 8 poleceń, pełny efekt (właściwe miejsce lub widok) w ok. 5 z 8.
+* Typowe błędy: „Pokaż pobiet kartuski”, „Odwórz stup”, „Pokażę wydańsko”. Silnik poprawia zniekształcone czasowniki
+  („Płącz radar” → włącz radar, „Podwierdziam” → potwierdzam) i formy „powiat”. Nie zgaduje nazw zniekształconych bardziej.
+* **Uczciwie:** syntetyczny głos to nie dyżurny w hałasie. Whisper base po polsku myli nazwy własne. Dokładność na
+  prawdziwych nagraniach trzeba sprawdzić ręcznie (lista w `docs/testy_reczne.md`, sekcja H). Lepszą dokładność da
+  większy model (Whisper small, ok. 250 MB) kosztem czasu pobrania.
+* Działania i tak nie wykonają się z samego rozpoznania mowy: zawsze czekają na potwierdzenie.
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |

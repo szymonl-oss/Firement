@@ -106,10 +106,24 @@ Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
 | G6 | Rekomendacja „Infrastruktura krytyczna w strefie” przy prognozie zespołowej | w uzasadnieniu `prawdopodobienstwo` z opisem „to nie jest prawdopodobieństwo awarii obiektu” | test_infra |
 | G7 | Ortofoto: 20 losowych obiektów NID/SIO | punkt na właściwym budynku lub działce (raport w scratchpadzie sesji) | ręcznie |
 
+## H. Gotowe plany i wyspa poleceń (etap E)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| H1 | Mapa → zakładka „Plany” → plan z prognozy | raport: 3 zdania, sekcje z „Na podstawie”, „Ograniczenia danych”; strefa, obiekty i jednostki na mapie | plans |
+| H2 | Raport planu → „Drukuj / PDF” | A4 z mapą i wszystkimi sekcjami | plans |
+| H3 | Ćwiczenie „Pożar budynku” → karta zdarzenia → „Plan działań” | etykieta „ćwiczenie”; plan zmienia się z przebiegiem (strefy, siły, działania) | plans |
+| H4 | Wyspa: „pokaż powiat kartuski”, „włącz radar”, „Cofnij” | kadr na powiat; radar włączony i wyłączony po „Cofnij” | island |
+| H5 | Ćwiczenie → „zadysponuj najbliższy zastęp do zdarzenia 1” | karta propozycji; nic się nie dzieje do „Potwierdź” / „potwierdzam” | island |
+| H6 | Wyspa → mikrofon (prawdziwy głos, cicho i w hałasie): 10 poleceń z tabeli w README | zapisz: rozpoznany tekst, intencję, czas; oczekiwane ≥ 7/10 intencji przy cichym otoczeniu | ręcznie |
+| H7 | Pierwsze użycie mikrofonu na słabym łączu | pasek pobierania modelu (77 MB), potem praca bez sieci (tryb samolotowy) | ręcznie |
+| H8 | Narzędzia przeglądarki → Sieć podczas mówienia | brak żądań z nagraniem; tylko pliki modelu przy pierwszym użyciu | ręcznie |
+| H9 | Ustawienia systemu bez polskiego głosu lokalnego | „odpowiedź głosem” wyłączona z podpowiedzią | ręcznie |
+
 ## Czego automaty nie sprawdzają
 
 * wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px;
-* dyktowania meldunku głosem (zależy od przeglądarki);
+* dyktowania meldunku głosem (zależy od przeglądarki) i dokładności wyspy na prawdziwym głosie (test automatyczny używa syntezy mowy);
 * pracy z prawdziwym SWD PSP i rejestrem sił komendy — demo używa danych przykładowych;
 * poprawności merytorycznej założeń stref wstępnych i liczby zastępów — to ustawienia komendy, nie normy;
 * położenia obiektów w terenie — losowa kontrola na ortofoto jest ręczna (BDOT10k i OSM mogą się mylić).

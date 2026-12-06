@@ -84,6 +84,8 @@ jobs:
           python -m pozoga.export_static delta
           python -m pozoga.export_static forecast
           python -m pozoga.export_static areas
+          # gotowe plany reagowania (obszar × zagrożenie): raport i mapa z danych wydania
+          python -m pozoga.export_static plans || echo "::warning::eksport planów reagowania nie powiódł się"
           # porządek informacji: lista „Teraz”, stan źródeł, obrysy dużych obiektów
           python -m pozoga.export_static teraz
           # zmierzony błąd prognozy ICON na stacjach (z wx_skill) — karta zdarzenia w demo

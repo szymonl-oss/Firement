@@ -4,6 +4,8 @@ import { get, post, STATIC, fmt, people } from "./api";
 import { LevelChip, ProbBar, impactText, shortUnit } from "./ui";
 import { useAuth } from "./auth";
 import { RecThread, useTeamEvents } from "./team";
+import { useApp } from "./context";
+import { deltaPlanId } from "./plan/planApi";
 
 /** Karta rekomendacji Delty (z decyzją i dziennikiem) oraz briefing do druku — wspólne dla Pulpitu i Zagrożeń. */
 
@@ -13,6 +15,7 @@ const areaOf = (_o: any) => (location.hash.match(/^#\/[a-z]+\/((?:pl|woj:|kppsp:
 
 export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean; onClick: () => void; onStatus: () => void }) {
   const st = r.status || "nowa";
+  const { go } = useApp();
   return (
     <div className={`rec ${open ? "open" : ""} rs-${REC_STATUS.indexOf(st)}`} onClick={onClick}>
       <div className="rec-head">
@@ -33,6 +36,9 @@ export function RecCard({ r, open, onClick, onStatus }: { r: any; open: boolean;
       </div>
       {open && (
         <div className="rec-body" onClick={(e) => e.stopPropagation()}>
+          <div className="rec-plan"><button className="btn small primary" data-testid="rec-plan"
+            onClick={() => go("mapa", { keepParams: true, params: { plan: deltaPlanId(r.area_id, r.hazard) } })}>
+            Plan reagowania: raport i mapa →</button></div>
           <StatusEditor r={r} onSaved={onStatus} />
           <RecThread r={r} />
           {r.infra?.length > 0 && (

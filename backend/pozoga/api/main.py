@@ -326,17 +326,22 @@ from .infra import SEARCH_KINDS as INFRA_SEARCH_KINDS  # noqa: E402
 from ..ingest.infra import KINDS as INFRA_KINDS  # noqa: E402
 
 
+_PL_FROM, _PL_TO = "ąćęłńóśźż", "acelnoszz"
+_PL_NAME = f"translate(lower(name), '{_PL_FROM}', '{_PL_TO}') LIKE %s"
+
+
 @app.get("/api/search")
 def search(q: str = Query(min_length=2)):
-    like = f"%{q}%"
-    units = db.query_rows("""SELECT 'admin_unit' AS type, id, name AS label, level AS sub,
+    # bez polskich znaków po obu stronach: „gdansk” znajduje „Gdańsk” (polecenia z wyspy i z rozpoznanej mowy)
+    like = f"%{q.lower().translate(str.maketrans(_PL_FROM, _PL_TO))}%"
+    units = db.query_rows(f"""SELECT 'admin_unit' AS type, id, name AS label, level AS sub,
                                     ST_Y(ST_PointOnSurface(geom)) lat, ST_X(ST_PointOnSurface(geom)) lon
-                             FROM admin_unit WHERE name ILIKE %s ORDER BY length(name) LIMIT 15""", (like,))
-    st = db.query_rows("""SELECT 'fire_station' AS type, id::text, name AS label, kind AS sub, ST_Y(geom) lat, ST_X(geom) lon
-                          FROM fire_station WHERE name ILIKE %s LIMIT 10""", (like,))
+                             FROM admin_unit WHERE {_PL_NAME} ORDER BY length(name) LIMIT 15""", (like,))
+    st = db.query_rows(f"""SELECT 'fire_station' AS type, id::text, name AS label, kind AS sub, ST_Y(geom) lat, ST_X(geom) lon
+                          FROM fire_station WHERE {_PL_NAME} LIMIT 10""", (like,))
     try:
         inf = db.query_rows(f"""SELECT 'infra' AS type, id, name AS label, kind AS sub, lat, lon FROM infra
-                                WHERE name ILIKE %s AND kind = ANY(%s) AND crit >= 3
+                                WHERE {_PL_NAME} AND kind = ANY(%s) AND crit >= 3
                                 ORDER BY length(name) LIMIT 10""", (like, list(INFRA_SEARCH_KINDS)))
     except Exception:  # noqa: BLE001 — brak tabeli infra
         inf = []
@@ -440,6 +445,7 @@ from .sluzba import router as sluzba_router  # noqa: E402
 from .attention import router as attention_router  # noqa: E402
 from .routing import router as routing_router  # noqa: E402
 from .swarm import router as swarm_router  # noqa: E402
+from .plans import router as plans_router  # noqa: E402
 
 app.middleware("http")(auth_middleware)
 app.include_router(auth_router)
@@ -455,6 +461,7 @@ app.include_router(ai_router)
 app.include_router(sluzba_router)
 app.include_router(routing_router)
 app.include_router(swarm_router)
+app.include_router(plans_router)
 
 
 def _ai_observer_loop():

@@ -38,6 +38,13 @@ def test_record_scenario(tmp_path, monkeypatch):
     assert any(p.get("auto") and p["kind"] == "wpis" for p in props.values())
     pw = next(p for p in props.values() if p["kind"] == "punkt_wody")
     assert pw["params"]["options"] and pw["params"]["budget"]["minutes"] < 20
+    # plan działań zdarzenia: migawka przy każdej zmianie obrazu taktycznego, 3 zdania, sekcje z podstawą, mapa z kadrem
+    plans = [e for e in ev if e["type"] == "plan"]
+    assert plans and len(plans) == sum(e["type"] == "tactical" for e in ev)
+    p = plans[-1]["plan"]
+    assert len(p["summary"]) == 3 and p["map"]["bbox"] and p["actions"]["items"]
+    assert all(p[k]["basis"] for k in ("recon", "conditions", "forces", "actions"))
+    assert any(l["label"] == "ćwiczenie" for l in p["limits"])
     assert rec["questions"] and all(rec["chats"][q["q"]] for q in rec["questions"])
     for answers in rec["chats"].values():
         for a in answers:

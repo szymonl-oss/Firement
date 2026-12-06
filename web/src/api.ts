@@ -103,6 +103,15 @@ async function staticArea(path: string): Promise<any | undefined> {
         return fetchJson(staticPath(rawUrl(p0, [["scenario", scn]]))); });
     return note ? { ...b, text: note + (b.text || "") } : b;
   }
+  if (p0 === "/api/plans") {        // lista planów: plik wydania, zawężony do obszaru jak rekomendacje
+    const d = await fetchJson(staticPath(rawUrl(p0, [["scenario", scn]])));
+    if (!scope || scope === "pl") return d;
+    const a = await liveArea(scope).catch(() => null);
+    const up = new Set<string>([scope, ...((a?.area.parents || []).map((x: any) => x.id))]);
+    const lvl = levelOf(scope);
+    const items = d.items.filter((x: any) => lvl === "woj" ? x.woj_id === scope || x.area_id === scope : up.has(x.area_id));
+    return { ...d, items };
+  }
   if (p0 === "/api/infra/exposure") {
     const rows: any[] = await fetchJson(`/data/infra/exposure_all${scn ? "__scenario-" + scn.replace(/:/g, "_") : ""}.json`);
     if (!scope || scope === "pl") return rows.slice(0, 300);
@@ -113,7 +122,7 @@ async function staticArea(path: string): Promise<any | undefined> {
 }
 
 async function staticGet(path: string): Promise<any> {
-  if (/^\/api\/(area|delta\/recommendations\?|delta\/briefing\?|infra\/exposure)/.test(path)) {
+  if (/^\/api\/(area|delta\/recommendations\?|delta\/briefing\?|infra\/exposure|plans(\?|$))/.test(path)) {
     const r = await staticArea(path);
     if (r !== undefined) return r;
   }
@@ -137,9 +146,11 @@ async function staticGet(path: string): Promise<any> {
     return shard[cell[1]];
   }
   if (path.startsWith("/api/search")) {
-    const q = decodeURIComponent(path.split("q=")[1] || "").toLowerCase();
+    // bez polskich znaków po obu stronach (jak /api/search): „gdansk” znajduje „Gdańsk”
+    const fold = (x: string) => x.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ł/g, "l");
+    const q = fold(decodeURIComponent(path.split("q=")[1] || ""));
     const idx: any[] = await fetchJson("/data/search_index.json");
-    const hits = idx.filter((r) => (r.label || "").toLowerCase().includes(q));
+    const hits = idx.filter((r) => fold(r.label || "").includes(q));
     const units = hits.filter((r) => r.type === "admin_unit").sort((a, b) => a.label.length - b.label.length).slice(0, 15);
     return [...units, ...hits.filter((r) => r.type === "fire_station").slice(0, 10),
       ...hits.filter((r) => r.type === "infra").sort((a, b) => a.label.length - b.label.length).slice(0, 10)];

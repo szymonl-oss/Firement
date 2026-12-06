@@ -13,6 +13,7 @@ import Sztab from "./Sztab";
 import Sluzba from "./Sluzba";
 import { Bell } from "./team";
 import { ExerciseRunner } from "./live/player";
+import Island from "./agent/Island";
 
 export default function App() {
   const { view, extra, go, area, firstVisit, dismissFirst, myArea } = useApp();
@@ -96,6 +97,7 @@ export default function App() {
           <Analytics onSelectRegion={(id) => toMap({ sel: { type: "admin_unit", id } })} />
         )}
       </main>
+      <Island />
     </div>
   );
 }

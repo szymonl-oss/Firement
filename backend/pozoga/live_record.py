@@ -504,6 +504,12 @@ class Recorder:
         hide = self.hide_feats | self._auto()[1]
         snap["features"] = [f for f in snap.get("features", []) if f.get("id") not in hide]
         self.events.append({"t": t, "type": "tactical", "iid": iid, "snap": json.loads(json.dumps(snap, default=str))})
+        try:    # plan działań zdarzenia zmienia się razem z akcją — migawka przy każdej zmianie obrazu taktycznego
+            from . import incident_plan
+            p = incident_plan.build(iid, tac=snap)
+            self.events.append({"t": t, "type": "plan", "iid": iid, "plan": json.loads(json.dumps(p, default=str))})
+        except Exception as e:  # noqa: BLE001 — plan to dodatek, nie wstrzymuje nagrania
+            log.warning("plan działań #%s: %s", iid, e)
 
     def _settings(self) -> dict:
         from . import calls, forces_live

@@ -13,6 +13,7 @@ import { ObjectSection, WithinLine } from "./ObjectCard";
 import { SwarmSection } from "./Swarm";
 import { WxObjSection } from "./WxObj";
 import { useApp } from "../context";
+import { incidentPlanId } from "../plan/planApi";
 
 const NEXT_STAGE: Record<string, string | undefined> = { "zadysponowany": "w drodze", "w drodze": "na miejscu", "na miejscu": "powrót",
   "powrót": "zakończony" };
@@ -77,6 +78,8 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       <EwidSection d={d} act={act} busy={busy} closed={closed} />
       <WymSection d={d} act={act} busy={busy} closed={closed} />
       <CasSection d={d} act={act} busy={busy} closed={closed} />
+      <div className="inc-plan"><button className="btn small primary" data-testid="inc-plan"
+        onClick={() => go("mapa", { keepParams: true, params: { plan: incidentPlanId(id) } })}>Plan działań: raport i mapa →</button></div>
       <ActionsSection d={d} act={act} busy={busy} closed={closed} />
 
       <h3>Zastępy ({d.dispatches.filter((x) => x.status !== "zakończony").length} w akcji)</h3>

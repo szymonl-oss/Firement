@@ -351,6 +351,40 @@ def run_areas(out: Path = OUT_DEFAULT) -> None:
     export_areas(ex, meta)
 
 
+PLAN_MIN_LEVEL = 3     # demo: pełne plany dla zagrożeń ≥ wysokie (niższe — tylko na liście, z informacją)
+PLAN_CAP = 40          # demo: najwyżej tyle planów na wydanie (najgroźniejsze najpierw) — rozmiar wdrożenia
+
+
+def export_plans(ex: "Exporter") -> None:
+    """Gotowe plany reagowania (Delta): lista planów i pełne plany dla stanu rzeczywistego i każdego ćwiczenia.
+    Lista ma pole `static` — czy plan jest w demo (UI pokazuje uczciwą informację dla pozostałych)."""
+    meta = ex.fetch("/api/delta/meta")
+    if meta is None:
+        return
+    for scn in [""] + [x["id"] for x in meta["scenarios"]]:
+        q = f"scenario={scn}" if scn else ""
+        idx = ex.fetch("/api/plans" + ("?" + q if q else ""))
+        if not idx:
+            continue
+        n = 0
+        for it in idx["items"]:
+            it["static"] = False
+            if (not scn or it["level"] >= PLAN_MIN_LEVEL) and n < PLAN_CAP:
+                url = f"/api/plans/delta/{it['area_id']}/{it['hazard']}" + ("?" + q if q else "")
+                if ex.save(url) is not None:
+                    it["static"] = True
+                    n += 1
+        ex.write(static_path("/api/plans" + ("?" + q if q else "")), idx)
+        log.info("Plany %s: %d na liście, %d pełnych; razem %d plików, %.1f MB",
+                 scn or "stan rzeczywisty", len(idx["items"]), n, ex.n, ex.bytes / 1e6)
+
+
+def run_plans(out: Path = OUT_DEFAULT) -> None:
+    """Tylko plany reagowania: python -m pozoga.export_static plans"""
+    _clear(out / "plans")
+    export_plans(Exporter(out))
+
+
 INFRA_BUCKETS = 16     # szczegóły obiektów: infra/object/{rodzaj}__{hash % 16}.json
 
 
@@ -621,6 +655,7 @@ def run(out: Path = OUT_DEFAULT) -> None:
     ex.write("search_index.json", idx + infra_search_rows())
     export_delta(ex)
     export_infra(ex)
+    export_plans(ex)
     dmeta = ex.fetch("/api/delta/meta")
     if dmeta:
         export_areas(ex, dmeta)
@@ -658,6 +693,8 @@ if __name__ == "__main__":
         run_wx(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["teraz"]:
         run_teraz(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["plans"]:
+        run_plans(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["sluzba"]:
         run_sluzba(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:
