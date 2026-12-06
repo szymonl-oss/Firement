@@ -1236,7 +1236,8 @@ w przeglądarce przez transformers.js (ONNX, WASM) w osobnym wątku (`web/src/ag
 Pomiar w teście `e2e/island-voice.cjs`: Chrome z fałszywym mikrofonem i polskimi nagraniami z syntezy Piper
 (głos `pl_PL-gosia-medium`).
 * Rozpoznanie trwa ok. 3,5–4,5 s na CPU kontenera testowego.
-* Intencja trafna w 7 z 8 poleceń, pełny efekt (właściwe miejsce lub widok) w ok. 5 z 8.
+* W 4 przebiegach intencja była trafna w 6–7 z 8 poleceń, a pełny efekt (właściwe miejsce lub widok) w 5–7 z 8.
+  Wynik zmienia się między przebiegami, bo rozpoznanie mowy nie jest deterministyczne. Test ma próg 60% trafnych intencji.
 * Typowe błędy: „Pokaż pobiet kartuski”, „Odwórz stup”, „Pokażę wydańsko”. Silnik poprawia zniekształcone czasowniki
   („Płącz radar” → włącz radar, „Podwierdziam” → potwierdzam) i formy „powiat”. Nie zgaduje nazw zniekształconych bardziej.
 * **Uczciwie:** syntetyczny głos to nie dyżurny w hałasie. Whisper base po polsku myli nazwy własne. Dokładność na

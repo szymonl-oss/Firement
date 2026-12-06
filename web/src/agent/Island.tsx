@@ -151,6 +151,18 @@ export default function Island() {
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); };
   });
 
+  // widok KDR: wyspa tuż pod paskiem KDR (dolny arkusz meldunku zostaje wolny) — pozycja z układu, nie na sztywno
+  useEffect(() => {
+    const f = () => {
+      const k = document.querySelector(".kdr-top");
+      if (k) document.documentElement.style.setProperty("--island-kdr-top", `${Math.round(k.getBoundingClientRect().bottom + 8)}px`);
+    };
+    f();
+    const t = setInterval(f, 800);
+    window.addEventListener("resize", f);
+    return () => { clearInterval(t); window.removeEventListener("resize", f); };
+  }, []);
+
   const voiceOk = !!localVoice();
   return (
     <section className={`island${open ? " open" : ""}`} data-testid="island" aria-label="Wyspa poleceń">

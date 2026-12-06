@@ -1572,3 +1572,6 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
   .island, .main.view-mapa ~ .island { bottom: calc(66px + env(safe-area-inset-bottom)); }
 }
 @media print { .island { display: none !important; } }
+/* widok KDR: dolny arkusz meldunku należy do dowódcy — wyspa przechodzi na górę, pod pasek KDR */
+.main:has(.kdr) ~ .island { bottom: auto; top: var(--island-kdr-top, 150px); flex-direction: column-reverse; width: min(460px, calc(100vw - 24px)); }
+.main:has(.kdr) ~ .island .island-body { max-height: 34vh; }
