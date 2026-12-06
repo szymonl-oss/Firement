@@ -179,7 +179,8 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
       m.addLayer({ id: "gfm", type: "raster", source: "gfm", minzoom: 9, paint: { "raster-opacity": 0.9, "raster-hue-rotate": 211 } }, firstSymbol);
     }
   }, [gfmRange, ready]);
-  useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 9, speed: 1.6 }); }, [focus]);
+  useEffect(() => { if (focus && map.current) map.current.flyTo({ center: [focus.lon, focus.lat], zoom: focus.zoom ?? 9, speed: 1.6,
+    ...(focus.pad ? { offset: [((focus.pad.left || 0) - (focus.pad.right || 0)) / 2, ((focus.pad.top || 0) - (focus.pad.bottom || 0)) / 2] as [number, number] } : {}) }); }, [focus]);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }

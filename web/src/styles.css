@@ -1525,6 +1525,36 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 .print-page .plan-sec { break-inside: avoid; }
 .print-page details.prop-basis > ul { display: block; }
 @media (max-width: 760px) { .plan-panel { top: auto; height: 62%; left: 6px; right: 6px; width: auto; bottom: 64px; } }
+/* ------------------------------------------------------------------ karta wyjazdowa (pierwsze 60 s) */
+.dep-panel { width: min(480px, calc(100% - 20px)); font-size: 14.5px; }
+.dep-panel .plan-title { font-size: 18px; }
+.dep-sec { border-top: 1px solid var(--border, #e1e3e6); padding: 9px 0; break-inside: avoid; }
+.dep-sec h3 { display: flex; align-items: center; gap: 7px; font-size: 13.5px; text-transform: uppercase; letter-spacing: .03em; margin: 0 0 5px;
+  color: var(--text-secondary, #555); }
+.dep-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--text-primary, #222);
+  color: var(--surface-1, #fff); font-size: 11.5px; letter-spacing: 0; }
+.dep-sec p { margin: 3px 0; }
+.dep-big { font-size: 17px; font-weight: 650; line-height: 1.3; }
+.dep-list { margin: 3px 0; padding-left: 0; list-style: none; }
+.dep-list > li { padding: 4px 0; border-bottom: 1px dashed var(--border, #e1e3e6); }
+.dep-list > li:last-child { border-bottom: 0; }
+.dep-list.plain > li { border-bottom: 0; padding: 2px 0; }
+.dep-obj.danger > b { color: #6d28d9; }
+.dep-dist { font-weight: 700; white-space: nowrap; }
+.dep-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 50%; background: #d6454f; color: #fff;
+  font-size: 11.5px; font-weight: 700; margin-right: 6px; }
+.dep-badge.danger { background: #7c3aed; }
+.dep-op { background: var(--surface-2, #f4f5f7); border-left: 3px solid #e8590c; padding: 5px 8px; border-radius: 4px; margin-top: 5px; }
+.dep-wind { display: flex; align-items: center; gap: 8px; }
+.dep-arrow { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #d7263d; color: #fff;
+  font-size: 19px; font-weight: 700; flex: none; }
+.dep-radio pre, .dep-radio-print { white-space: pre-wrap; font-size: 12.5px; background: var(--surface-2, #f4f5f7); padding: 6px 8px;
+  border-radius: 4px; margin: 4px 0 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.dep-print .dep-sec { break-inside: avoid; }
+.dep-print .dep-big { font-size: 15px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+@media (max-width: 760px) { .dep-panel { height: 72%; font-size: 15.5px; } .dep-big { font-size: 18px; } }
+
 .plan-items { list-style: none; padding: 0; margin: 4px 0 10px; }
 .plan-items li { padding: 5px 4px; border-bottom: 1px solid var(--border, #e1e3e6); }
 .plan-items li.on { background: var(--surface-2, #f4f5f7); }

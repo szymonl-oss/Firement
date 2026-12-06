@@ -15,6 +15,7 @@ export type Intent =
   | { type: "plan"; hazard?: string; q?: string; iid?: number }
   | { type: "print_plan" } | { type: "close_plan" }
   | { type: "incident"; iid: number }
+  | { type: "departure"; iid?: number; q?: string }
   | { type: "dispatch"; iid?: number; unit?: string; equipment?: string }
   | { type: "status"; iid?: number; status: string }
   | { type: "ask"; text: string }
@@ -23,7 +24,7 @@ export type Intent =
 export const KIND_OF: Record<Intent["type"], Kind> = {
   confirm: "sterowanie", cancel: "sterowanie", undo: "sterowanie", help: "sterowanie",
   view: "widok", zoom: "widok", layers: "widok", preset: "widok", basemap: "widok", place: "widok", plan: "widok",
-  print_plan: "widok", close_plan: "widok", incident: "widok",
+  print_plan: "widok", close_plan: "widok", incident: "widok", departure: "widok",
   dispatch: "działanie", status: "działanie", ask: "pytanie", unknown: "sterowanie",
 };
 
@@ -239,6 +240,13 @@ export function parse(text: string): Intent {
   if (st && /(zdarzen|akcj|status)/.test(t) && /^(zakoncz|zamknij|zmien|ustaw|oznacz|wznow)/.test(t))
     return { type: "status", iid: incidentNo(t), status: st[1] };
 
+  // karta wyjazdowa: „karta wyjazdowa”, „karta na wyjazd do Kartuz”, „karta wyjazdowa dla zdarzenia 12”
+  if (/\bwyjazd\w*\b/.test(t) && !/^(co|czy|jak|ile|kiedy)\b/.test(t)) {
+    const iid = incidentNo(t);
+    const rest = t.replace(/\b(kart(a|e|y|ami|om)?|wyjazd\w*|na|do|dla|pokaz|otworz|daj|przygotuj|zrob|wygeneruj|zdarzen\w*|akcj\w*|nr|numer|miejsc\w*|tego|tej|ten)\b/g, " ");
+    const pq = iid != null ? null : placeQuery(rest);
+    return { type: "departure", iid, q: pq?.raw };
+  }
   if (/^(drukuj|wydrukuj|pdf)\b.*plan|^(drukuj|wydrukuj)$/.test(t)) return { type: "print_plan" };
   if (/^(zamknij|ukryj|schowaj) plan/.test(t)) return { type: "close_plan" };
   if (/\bplan\w*\b/.test(t) && !/planszy|planet/.test(t)) {

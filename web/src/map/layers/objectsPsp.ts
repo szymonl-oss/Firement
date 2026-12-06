@@ -10,6 +10,9 @@ import type maplibregl from "maplibre-gl";
 import { get, hexToRgb } from "../../api";
 import { getTheme } from "../../theme";
 import type { Tip, Pick } from "../types";
+import { SRC_NAMES, toRows, attachShapes, type ObjRow, type ObjShape } from "./objectsRows";
+export { SRC_NAMES, toRows, attachShapes };
+export type { ObjRow, ObjShape };
 
 export const OBJ_CATS: { id: string; label: string; color: string }[] = [
   { id: "ludzie", label: "Ludzie — ewakuacja i ratowanie", color: "#d64545" },
@@ -21,54 +24,11 @@ export const OBJ_CATS: { id: string; label: string; color: string }[] = [
 ];
 export const OBJ_MIN_ZOOM = 8;
 export const SHAPE_SMALL_ZOOM = 12.5;   // obrysy budynków (tier „small”) dociągane od tego przybliżenia
-export const SRC_NAMES: [number, string][] = [[1, "OSM"], [2, "BDOT10k"], [4, "NID"], [8, "RSPO/SIO"], [16, "GIOŚ"]];
 const catColor = Object.fromEntries(OBJ_CATS.map((c) => [c.id, c.color]));
 
 export const objCats = (on: Set<string>) => OBJ_CATS.map((c) => c.id).filter((c) => on.has(`obj:${c}`));
 
-/** Obrys obiektu: z = przybliżenie, od którego obrys ma ≥ 6 px średnicy; src: b = budynek BDOT10k, o = teren OSM,
- *  a = teren przybliżony (zakład Seveso w terenie przemysłowym OSM). */
-export type ObjShape = { z: number; src: "b" | "o" | "a"; areaM2: number; polys: [number, number][][] };
 export const SHAPE_SRC: Record<string, string> = { b: "obrys budynku (BDOT10k)", o: "obrys z OSM (budynek lub teren)", a: "obrys terenu zakładu (OSM) — przybliżony" };
-
-export type ObjRow = {
-  key: string; cat: string; kind: string; kindLabel: string; lat: number; lon: number; name: string | null; crit: number | null;
-  srcBits: number; sources: string[]; confirmed: boolean; ids: string | null; date: string | null; katWys: string | null;
-  floors: number | null; areaM2: number | null; pupils: number | null; wood: boolean; dating: string | null; isok: number;
-  tPsp: number | null; hydrantM: number | null; hydrants200: number | null; waterM: number | null; func: string | null; pow: string | null;
-  shape?: ObjShape;
-};
-
-function decodeRing(a: number[]): [number, number][] {
-  const out: [number, number][] = [];
-  let x = 0, y = 0;
-  for (let i = 0; i + 1 < a.length; i += 2) { x += a[i]; y += a[i + 1]; out.push([x / 1e5, y / 1e5]); }
-  if (out.length) out.push(out[0]);
-  return out;
-}
-
-function attachShapes(rows: ObjRow[], d: any) {
-  for (const [i, z, src, area, rings] of d?.rows || []) {
-    const r = rows[i];
-    if (r) r.shape = { z, src, areaM2: area, polys: rings.map(decodeRing) };
-  }
-}
-
-const bitsCount = (b: number) => SRC_NAMES.filter(([m]) => b & m).length;
-
-function toRows(d: any, meta: any, woj: string, cat: string): ObjRow[] {
-  const names: Record<string, string> = {};
-  for (const c of meta?.kategorie || []) for (const r of c.rodzaje) names[r.kind] = r.nazwa || r.kind;
-  return (d?.rows || []).map((r: any[], i: number) => {
-    const kind = meta?.rodzaje?.[r[0]] ?? "?";
-    return {
-      key: `${woj}:${cat}:${i}`, cat, kind, kindLabel: names[kind] || kind, lat: r[1], lon: r[2], name: r[3], crit: r[4],
-      srcBits: r[5], sources: SRC_NAMES.filter(([m]) => r[5] & m).map(([, n]) => n), confirmed: bitsCount(r[5]) >= 2,
-      ids: r[6], date: r[7], katWys: r[8], floors: r[9], areaM2: r[10], pupils: r[11], wood: !!r[12], dating: r[13], isok: r[14] || 0,
-      tPsp: r[15], hydrantM: r[16], hydrants200: r[17], waterM: r[18], func: r[19], pow: r[20],
-    } as ObjRow;
-  });
-}
 
 type View = { w: number; s: number; e: number; n: number };
 

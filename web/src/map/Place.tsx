@@ -6,6 +6,8 @@ import { dms, elevationAt, inPoland, lineLength, profile, ringArea, toPuwg92 } f
 import { fmt } from "../api";
 import { Close } from "../icons";
 import { routeEnds } from "./RouteCard";
+import { useApp } from "../context";
+import { parcelAt, type Parcel } from "./uldk";
 
 /** „Co tu jest?” (prawy klik / przytrzymanie na mapie): współrzędne WGS84 i PUWG 1992, wysokość i nachylenie z NMT,
  *  działka z ULDK (GUGiK, bez danych właściciela), najbliższy adres z OSM w widoku. Oraz pomiar: długość z profilem
@@ -13,31 +15,6 @@ import { routeEnds } from "./RouteCard";
 
 export type Overlay = { type: "place" | "measure" | "route"; point?: [number, number]; point2?: [number, number]; geom?: any;
   paths?: { path: [number, number][]; main: boolean }[] } | null;
-
-const ULDK = "https://uldk.gugik.gov.pl/?request=GetParcelByXY&result=teryt,voivodeship,county,commune,region,parcel,geom_wkt&srid=4326&xy=";
-
-type Parcel = { teryt: string; woj: string; powiat: string; gmina: string; obreb: string; nr: string; geom: any | null };
-
-/** WKT POLYGON / MULTIPOLYGON (bez dziur poza pierwszym pierścieniem — wystarczy do obrysu) → GeoJSON. */
-export function wktToGeo(wkt: string): any | null {
-  const body = wkt.replace(/^SRID=\d+;/, "").trim();
-  const rings = (s: string) => s.split(/\)\s*,\s*\(/).map((r) => r.replace(/[()]/g, "").split(",").map((p) => p.trim().split(/\s+/).map(Number) as [number, number]));
-  if (body.startsWith("POLYGON")) return { type: "Polygon", coordinates: rings(body.slice(7).trim().replace(/^\(|\)$/g, "")) };
-  if (body.startsWith("MULTIPOLYGON")) {
-    const inner = body.slice(12).trim().replace(/^\(|\)$/g, "");
-    return { type: "MultiPolygon", coordinates: inner.split(/\)\)\s*,\s*\(\(/).map((p) => rings(p.replace(/^\(+|\)+$/g, ""))) };
-  }
-  return null;
-}
-
-async function parcelAt(lon: number, lat: number): Promise<Parcel | null> {
-  const r = await fetch(ULDK + `${lon.toFixed(7)},${lat.toFixed(7)},4326`, { signal: AbortSignal.timeout(15000) });
-  if (!r.ok) throw new Error(`ULDK ${r.status}`);
-  const t = (await r.text()).trim().split("\n");
-  if (t[0].trim() !== "0" || !t[1]) return null;           // −1: brak działki (np. poza Polską, woda)
-  const [teryt, woj, powiat, gmina, obreb, nr, wkt] = t[1].split("|");
-  return { teryt, woj, powiat, gmina, obreb, nr, geom: wkt ? wktToGeo(wkt) : null };
-}
 
 function nearestAddress(m: maplibregl.Map | null, lon: number, lat: number): string | null {
   if (!m) return null;
@@ -58,6 +35,7 @@ export function PlaceCard({ lon, lat, getMap, setOverlay, onClose, onReport, onR
   onReport?: (lon: number, lat: number) => void; onRoute?: (a: [number, number], b: [number, number]) => void;
 }) {
   const [hint, setHint] = useState<string | null>(null);
+  const { go } = useApp();
   const routeEnd = (role: "a" | "b") => {
     routeEnds[role] = [lon, lat];
     const other = role === "a" ? routeEnds.b : routeEnds.a;
@@ -108,6 +86,8 @@ export function PlaceCard({ lon, lat, getMap, setOverlay, onClose, onReport, onR
       <p className="small muted">Działka: Usługa Lokalizacji Działek Katastralnych (GUGiK) — dane ewidencji, bez danych właściciela.
         Adres: OpenStreetMap. Wysokość liczona w przeglądarce z kafli rzeźby terenu.</p>
       <div className="btn-row">
+        {pl && <button className="btn small primary" data-testid="place-dep" title="Obiekt w miejscu, niebezpieczne w 300 m, woda, dojazd, wiatr, zagrożenia — na jednym ekranie"
+          onClick={() => go("mapa", { keepParams: true, params: { wyjazd: `${lat.toFixed(6)},${lon.toFixed(6)}`, wa: addr || undefined } })}>Karta wyjazdowa</button>}
         {onRoute && <button className="btn small" onClick={() => routeEnd("a")} title="Trasa dla wozu z tego miejsca">Trasa stąd</button>}
         {onRoute && <button className="btn small" onClick={() => routeEnd("b")} title="Trasa dla wozu do tego miejsca">Trasa tutaj</button>}
         {onReport && <button className="btn small" onClick={() => onReport(lon, lat)}>Zgłoszenie w tym miejscu</button>}

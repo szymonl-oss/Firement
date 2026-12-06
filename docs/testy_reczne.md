@@ -147,9 +147,24 @@ Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
 | J8 | Wody na podkładach Ortofoto i ciemnym | woda czytelna, nazwy z obwódką | ręcznie |
 | J9 | Wyspa: „włącz rzeki i jeziora” | warstwa „Wody” włączona | hydro |
 
+## K. Karta wyjazdowa (etap X)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| K1 | Prawy klik w budynek szkoły (np. Wola Zachariaszowa pod Krakowem) → „Karta wyjazdowa” | panel po lewej; „Obiekt w miejscu”: szkoła w obrysie z liczbą uczniów; gmina z działki ULDK; punkt i okrąg 300 m widoczne obok panelu | departure |
+| K2 | Link `#/mapa/pl?wyjazd=52.587,19.6518` (Płock) | w 300 m zakłady Seveso i rafineria z odległością i kierunkiem; numery na mapie jak w karcie | departure |
+| K3 | „Kopiuj tekst” i wklejenie do SMS | 5–8 linii: obiekt, uwaga 300 m, ludzie, woda, wiatr / dojazd | departure |
+| K4 | „Drukuj / PDF” | A4: mapa i 8 sekcji, czytelne w druku czarno-białym | departure (układ), ręcznie (wydruk) |
+| K5 | Ćwiczenie „Pożar budynku” → karta zdarzenia → „Karta wyjazdowa →” | tytuł #N, etykieta ĆWICZENIE, zastępy z czasami, wiatr z obrazu taktycznego | departure |
+| K6 | Wyspa: „karta wyjazdowa” przy otwartym zdarzeniu; „karta na wyjazd do Kartuz” | karta zdarzenia; karta dla miejsca | departure, intents |
+| K7 | Telefon w kabinie: link z „Link na tablet” | karta w dolnej części ekranu, duże litery, przewijanie jedną ręką | departure (emulacja), ręcznie |
+| K8 | Punkt w lesie / na wodzie / przy granicy gmin | „brak obiektu z katalogu PSP w miejscu”; woda „punkt na wodzie”; gmina z ULDK zgodna z kartą miejsca | ręcznie |
+| K9 | Bez sieci do Open-Meteo / ULDK | „prognoza wiatru niedostępna”; gmina z komórki z dopiskiem „przy granicy sprawdź” | ręcznie |
+| K10 | 10 losowych punktów w różnych województwach | obiekt w miejscu i sąsiedztwo zgodne z ortofoto i z tym, co widać na mapie | ręcznie |
+
 ## Czego automaty nie sprawdzają
 
-* wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px;
+* wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px; dotyczy też karty wyjazdowej;
 * dyktowania meldunku głosem (zależy od przeglądarki) i dokładności wyspy na prawdziwym głosie (test automatyczny używa syntezy mowy);
 * pracy z prawdziwym SWD PSP i rejestrem sił komendy — demo używa danych przykładowych;
 * poprawności merytorycznej założeń stref wstępnych i liczby zastępów — to ustawienia komendy, nie normy;

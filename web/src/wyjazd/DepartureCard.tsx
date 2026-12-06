@@ -1,0 +1,187 @@
+/** Karta wyjazdowa „pierwsze 60 sekund” — widok (panel na mapie, czytelny w kabinie na telefonie i tablecie),
+ *  wersja do druku A4 i krótki tekst do radia / SMS. Dane: ./card.ts. */
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
+import { BasisView } from "../live/ai";
+import { cleanName, LEVEL_NAMES } from "../ui";
+import { Close } from "../icons";
+import { DANGER_KINDS, NEAR_M, HERE_M, WATER_POINT_M, dir8, dir8pl, downwind, fmtM, type Hit } from "./core";
+import type { Departure } from "./card";
+
+const deg = (x: number) => `${Math.round(x)}°`;
+const short = (s: string) => cleanName(s).replace(/Jednostka Ratowniczo-Gaśnicza Państwowej Straży Pożarnej/i, "JRG PSP")
+  .replace(/Ochotnicza Straż Pożarna/i, "OSP");
+
+function Sec({ id, n, title, basis, labels, children }: { id: string; n: number; title: string; basis?: any[]; labels?: string[]; children: React.ReactNode }) {
+  return (
+    <section className="dep-sec" data-sec={id}>
+      <h3><span className="dep-n">{n}</span>{title}</h3>
+      {children}
+      {basis !== undefined && <BasisView basis={basis} labels={labels} />}
+    </section>
+  );
+}
+
+function ObjLine({ h, no }: { h: Hit; no?: number }) {
+  const r = h.r;
+  const bits = [r.katWys ? `kat. wysokości ${r.katWys}` : null, r.floors ? `${r.floors} kond.` : null, r.pupils ? `${r.pupils} uczniów (SIO)` : null,
+    r.wood ? `drewniany${r.dating ? `, ${r.dating}` : ""}` : null, r.isok >= 2 ? "strefa zalewowa ISOK Q 1%" : r.isok === 1 ? "strefa zalewowa ISOK Q 0,2%" : null,
+    r.func && r.func !== r.kindLabel.toLowerCase() ? r.func : null].filter(Boolean);
+  return (
+    <li className={`dep-obj${DANGER_KINDS.has(r.kind) ? " danger" : ""}`} data-kind={r.kind}>
+      {no != null && <span className={`dep-badge${DANGER_KINDS.has(r.kind) ? " danger" : ""}`}>{no}</span>}
+      <b>{r.name || r.kindLabel}</b>{r.name && <span className="muted"> · {r.kindLabel}</span>}
+      {!h.inside && h.m > 0 && <span className="dep-dist"> {fmtM(h.m)} {dir8(h.brg)}</span>}
+      {h.inside && <span className="dep-dist"> w obrysie</span>}
+      {bits.length > 0 && <div className="small">{bits.join(" · ")}</div>}
+      <div className="small muted">źródła: {r.sources.join(" + ")}{r.confirmed ? " (potwierdzony)" : ""}</div>
+    </li>
+  );
+}
+
+export function DepartureBody({ d, sample }: { d: Departure; sample?: boolean }) {
+  const w = d.where, wt = d.water, rc = d.reach;
+  const danger = d.near.filter((h) => DANGER_KINDS.has(h.r.kind)).length;
+  return (
+    <div className="dep-body">
+      {d.exercise && <div className="print-label">ĆWICZENIE — dane syntetyczne</div>}
+      {d.failed.length > 0 && <p className="small err" role="status">Niedostępne: {d.failed.join(", ")}.</p>}
+      <Sec id="gdzie" n={1} title="Gdzie" basis={d.basis.where}>
+        <p className="dep-big">{w.address || <span className="muted">adres: brak w źródłach (podaje dyżurny)</span>}</p>
+        <p>{[w.gmina ? `gm. ${w.gmina}` : null, w.powiat, w.woj].filter(Boolean).join(" · ") || <span className="muted">obszar: brak w źródłach</span>}</p>
+        {(w.parcel || w.adminFrom === "h3") && <p className="small muted">{w.parcel ? `${w.parcel} (ULDK)` : "gmina wg komórki ~36 km² — przy granicy sprawdź (ULDK niedostępne)"}</p>}
+        {w.kppsp && <p className="small">Teren: {w.kppsp}</p>}
+        <p className="small mono">WGS84 {d.lat.toFixed(6)}, {d.lon.toFixed(6)} · PUWG 1992 x {w.x92.toFixed(0)} y {w.y92.toFixed(0)}</p>
+        <p className="small no-print"><a href={`https://www.google.com/maps/dir/?api=1&destination=${d.lat.toFixed(6)},${d.lon.toFixed(6)}`} target="_blank" rel="noreferrer">Nawigacja (Google)</a>
+          {" · "}<a href={`geo:${d.lat.toFixed(6)},${d.lon.toFixed(6)}`}>geo: (telefon)</a>
+          {" · "}<a href={`https://www.openstreetmap.org/directions?to=${d.lat.toFixed(6)}%2C${d.lon.toFixed(6)}`} target="_blank" rel="noreferrer">OSM</a></p>
+      </Sec>
+
+      <Sec id="obiekt" n={2} title="Obiekt w miejscu" basis={d.basis.here} labels={["założenie"]}>
+        {d.here.length ? <ul className="dep-list">{d.here.map((h) => <ObjLine key={h.r.key} h={h} />)}</ul>
+          : <p>Brak obiektu z katalogu PSP w obrysie ani w {HERE_M} m <span className="muted">— zwykły budynek, teren otwarty albo obiekt spoza źródeł.</span></p>}
+        {d.opCard && <div className="dep-op small"><b>Karta operacyjna: {d.opCard.name}</b> ({d.opCard.distance_m} m)
+          {d.opCard.floors != null && <> · {d.opCard.floors} kond.</>}{d.opCard.persons != null && <> · ludzie: {d.opCard.persons}</>}
+          {d.opCard.access && <div>Dojazd: {d.opCard.access}</div>}{d.opCard.cutoffs && <div>Wyłączniki: {d.opCard.cutoffs}</div>}
+          {d.opCard.hazards && <div>Zagrożenia: {d.opCard.hazards}</div>}{d.opCard.substances?.length ? <div>Substancje: {d.opCard.substances.join(", ")}</div> : null}</div>}
+      </Sec>
+
+      <Sec id="sasiedztwo" n={3} title={`W promieniu ${NEAR_M} m: niebezpieczne i ludzie`} basis={d.basis.near} labels={["założenie"]}>
+        {d.near.length ? <>
+          <p className="small">{danger ? <b>{danger} obiekt(y) niebezpieczne</b> : "Bez obiektów niebezpiecznych"} · {d.near.length - danger} z ludźmi
+            {d.nearCount > d.near.length ? ` · pokazano ${d.near.length} z ${d.nearCount}` : ""} · numery jak na mapie</p>
+          <ul className="dep-list">{d.near.map((h, k) => <ObjLine key={h.r.key} h={h} no={k + 1} />)}</ul></>
+          : <p>Brak obiektów niebezpiecznych i obiektów z ludźmi z katalogu PSP w {NEAR_M} m.</p>}
+        {d.seveso.length > 0 && <p className="small">Seveso (obraz taktyczny): {d.seveso.map((s) => `${s.name || s.label} ${fmtM(s.m)}`).join("; ")}</p>}
+      </Sec>
+
+      <Sec id="woda" n={4} title="Woda" basis={d.basis.water} labels={["dane niekompletne"]}>
+        <ul className="dep-list plain">
+          <li>Hydrant: {wt.hydrantM != null ? <b>{fmtM(wt.hydrantM)}</b> : <span className="muted">brak w źródłach dla tego punktu</span>}
+            {wt.hydrants200 != null && <> · w 200 m: {wt.hydrants200}</>}
+            {wt.hydrantFrom && <span className="muted small"> (od obiektu: {wt.hydrantFrom.toLowerCase()})</span>}
+            {wt.hydrantM == null && wt.cellHydrants != null && <span className="small muted"> · w komórce ~36 km²: {wt.cellHydrants} hydrantów w OSM</span>}</li>
+          {wt.tac.map((x, k) => <li key={k}>Punkt czerpania (zdarzenie): {x.kind}{x.name ? ` „${x.name}”` : ""} — <b>{fmtM(x.m)}</b></li>)}
+          <li>Zbiornik ppoż.: {wt.point ? <><b>{fmtM(wt.point.m)} {dir8(wt.point.brg)}</b>{wt.point.r.name ? ` — ${wt.point.r.name}` : ""}</>
+            : <span className="muted">brak w {fmtM(WATER_POINT_M)}</span>}</li>
+          <li>Woda powierzchniowa: {wt.surface ? <><b>{wt.surface.inside ? "punkt na wodzie" : `${fmtM(wt.surface.m)} ${dir8(wt.surface.brg)}`}</b> — {wt.surface.name || wt.surface.kind}
+            {wt.surface.name ? <span className="muted"> ({wt.surface.kind})</span> : null}</>
+            : wt.tilesOk ? <span className="muted">brak rzeki / jeziora w ok. 10 km</span> : <span className="muted">kafle wód niedostępne</span>}
+            {wt.surfaceAny && wt.surface && wt.surfaceAny !== wt.surface && wt.surfaceAny.m < wt.surface.m &&
+              <div className="small muted">bliżej: {wt.surfaceAny.name || wt.surfaceAny.kind} {fmtM(wt.surfaceAny.m)} {dir8(wt.surfaceAny.brg)} — może okresowo wysychać</div>}</li>
+        </ul>
+        <p className="small muted">Hydranty z OSM — bez wydajności i stanu. Dostęp do wody powierzchniowej (brzeg, podjazd) sprawdź na miejscu.</p>
+      </Sec>
+
+      <Sec id="dojazd" n={5} title="Dojazd i siły" basis={d.basis.reach} labels={sample ? ["dane przykładowe"] : undefined}>
+        {rc.dispatches.length > 0 && <ul className="dep-list plain">{rc.dispatches.map((x, k) => <li key={k}><b>{short(x.name)}</b> — {x.status}
+          {x.onscene ? " (na miejscu)" : x.minutes != null ? `, dojazd ok. ${Math.round(x.minutes)} min` : ""}</li>)}</ul>}
+        {rc.tPsp != null ? <p>Najbliższa JRG PSP: <b>ok. {Math.round(rc.tPsp)} min</b> · OSP: {rc.tOsp != null ? `ok. ${Math.round(rc.tOsp)} min` : "—"}
+          {rc.n20 != null && <> · JRG PSP w 20 min: {rc.n20}</>}</p> : <p className="muted">Dojazd z modelu: brak w źródłach dla tej komórki.</p>}
+        {rc.psp.length > 0 && <ul className="dep-list plain small">{rc.psp.map((u, k) => <li key={k}>{short(u.name)} — {Math.round(u.minutes)} min{u.status ? ` · ${u.status}` : ""}
+          {Object.keys(u.equipment).length > 0 && <span className="muted"> · {Object.entries(u.equipment).map(([t, n]) => `${t}×${n}`).join(" ")}</span>}</li>)}</ul>}
+        <p className="small muted">Czasy z modelu sieci drogowej (średnie prędkości), bez korków i zamknięć. Trasa szczegółowa: „Trasa tutaj” w karcie miejsca.</p>
+      </Sec>
+
+      <Sec id="warunki" n={6} title="Wiatr — dokąd idzie dym" basis={d.basis.wind}>
+        {d.wind ? <>
+          <p className="dep-big">{Math.round(d.wind.kmh)} km/h z {dir8(d.wind.from)} ({deg(d.wind.from)}){d.wind.gust != null && <>, porywy {Math.round(d.wind.gust)} km/h</>}</p>
+          <p className="dep-wind"><span className="dep-arrow" style={{ transform: `rotate(${downwind(d.wind.from)}deg)` }} aria-hidden>↑</span>
+            Dym i gaz idą na <b>{dir8pl(downwind(d.wind.from))}</b> — podjazd i SD od strony nawietrznej ({dir8(d.wind.from)}).</p>
+          {d.wind.t60 && <p className="small">Za ok. 1 h: {Math.round(d.wind.t60.kmh)} km/h z {dir8(d.wind.t60.from)}
+            {Math.abs(((d.wind.t60.from - d.wind.from + 540) % 360) - 180) >= 45 ? <b> — zmiana kierunku ≥ 45°</b> : ""}</p>}
+        </> : <p className="muted">{d.windNote || "Wiatr: brak w źródłach"}</p>}
+      </Sec>
+
+      <Sec id="zagrozenia" n={7} title="Zagrożenia i ostrzeżenia (prognoza 72 h)" basis={d.basis.hazards}>
+        {d.hazards.length ? <ul className="dep-list plain">{d.hazards.map((h, k) => <li key={k}><span className={`chip lvl-chip lvl-${h.level}`}>{LEVEL_NAMES[h.level]}</span>{" "}
+          <b>{h.name}</b> <span className="muted">· {h.date}</span>{h.reasons?.length ? <div className="small">{h.reasons.slice(0, 3).join("; ")}</div> : null}</li>)}</ul>
+          : <p className="muted">Brak zagrożeń w komórce w horyzoncie prognozy.</p>}
+      </Sec>
+
+      <Sec id="braki" n={8} title="Czego karta nie wie">
+        <ul className="dep-list plain small">{d.unknown.map((u) => <li key={u.what}><b>{u.what}</b> — {u.why}</li>)}</ul>
+      </Sec>
+      <p className="small muted">Karta złożona automatycznie {new Date(d.made).toLocaleString("pl-PL")} z danych systemu; wspiera decyzję, nie zastępuje rozpoznania.</p>
+    </div>
+  );
+}
+
+export default function DepartureCard({ dep, err, loading, onClose, onShow, link, mapImage, sample }: {
+  dep: Departure | null; err?: string | null; loading?: boolean; onClose: () => void; onShow?: () => void; link?: string;
+  mapImage?: () => string | null; sample?: boolean;
+}) {
+  const [print, setPrint] = useState<string | null | false>(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const copy = async (t: string, what: string) => {
+    try { await navigator.clipboard.writeText(t); setMsg(`${what} skopiowany do schowka.`); }
+    catch { setMsg(`Nie udało się skopiować — zaznacz tekst ręcznie.`); }
+  };
+  useEffect(() => { setMsg(null); }, [dep]);
+  return (
+    <aside className="plan-panel dep-panel" role="complementary" aria-label="Karta wyjazdowa" data-testid="dep-panel">
+      <div className="plan-head">
+        <span className="eyebrow">Karta wyjazdowa · pierwsze 60 sekund{dep?.exercise ? " · ĆWICZENIE" : ""}</span>
+        <button className="icon" onClick={onClose} aria-label="Zamknij kartę wyjazdową"><Close /></button>
+      </div>
+      {loading && <p className="small muted" role="status">Składam kartę z danych (obiekty województwa, komórka Delty, wody, wiatr)…</p>}
+      {err && <p className="small err" role="alert">{err}</p>}
+      {dep && <>
+        <h2 className="plan-title">{dep.title}</h2>
+        <div className="plan-actions no-print">
+          {onShow && <button className="btn small" onClick={onShow}>Pokaż na mapie</button>}
+          <button className="btn small" data-testid="dep-copy" onClick={() => copy(dep.radio, "Tekst do radia / SMS")}>Kopiuj tekst</button>
+          {link && <button className="btn small" onClick={() => copy(link, "Link do karty")}>Link na tablet</button>}
+          <button className="btn small" data-testid="dep-print" onClick={() => setPrint(mapImage?.() ?? null)}>Drukuj / PDF</button>
+        </div>
+        {msg && <p className="small" role="status">{msg}</p>}
+        <details className="dep-radio"><summary>Tekst do radia / SMS</summary><pre data-testid="dep-radio">{dep.radio}</pre></details>
+        <DepartureBody d={dep} sample={sample} />
+      </>}
+      {dep && print !== false && <DeparturePrint d={dep} map={print} sample={sample} onClose={() => setPrint(false)} />}
+    </aside>
+  );
+}
+
+function DeparturePrint({ d, map, sample, onClose }: { d: Departure; map: string | null; sample?: boolean; onClose: () => void }) {
+  useEffect(() => { document.body.classList.add("printing"); return () => document.body.classList.remove("printing"); }, []);
+  return createPortal(
+    <div className="print-wrap">
+      <div className="print-toolbar no-print">
+        <button className="btn primary" onClick={() => window.print()}>Drukuj / zapisz PDF</button>
+        <button className="btn" onClick={onClose}>Zamknij</button>
+      </div>
+      <article className="print-page dep-print" data-testid="dep-print-page">
+        <header>
+          <div className="eyebrow">Pożoga · karta wyjazdowa</div>
+          <h1>{d.title}</h1>
+        </header>
+        {map && <figure><img src={map} alt="Mapa w chwili wydruku" /><figcaption>Czerwony punkt — miejsce; przerywany okrąg — {NEAR_M} m; numery jak w punkcie 3; niebieskie — woda.</figcaption></figure>}
+        <pre className="dep-radio-print">{d.radio}</pre>
+        <DepartureBody d={d} sample={sample} />
+        <footer className="small">Wydrukowano {new Date().toLocaleString("pl-PL")}. Karta wspiera decyzję, nie zastępuje rozpoznania.</footer>
+      </article>
+    </div>,
+    document.body,
+  );
+}

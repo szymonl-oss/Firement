@@ -79,7 +79,9 @@ export default function IncidentCard({ id, onClose, onFocus, extra }: { id: numb
       <WymSection d={d} act={act} busy={busy} closed={closed} />
       <CasSection d={d} act={act} busy={busy} closed={closed} />
       <div className="inc-plan"><button className="btn small primary" data-testid="inc-plan"
-        onClick={() => go("mapa", { keepParams: true, params: { plan: incidentPlanId(id) } })}>Plan działań: raport i mapa →</button></div>
+        onClick={() => go("mapa", { keepParams: true, params: { plan: incidentPlanId(id) } })}>Plan działań: raport i mapa →</button>
+        <button className="btn small" data-testid="inc-dep" title="Pierwsze 60 sekund: obiekt, niebezpieczne w 300 m, woda, wiatr, zagrożenia — do kabiny i do druku"
+          onClick={() => go("mapa", { keepParams: true, params: { wyjazd: `inc:${id}` } })}>Karta wyjazdowa →</button></div>
       <ActionsSection d={d} act={act} busy={busy} closed={closed} />
 
       <h3>Zastępy ({d.dispatches.filter((x) => x.status !== "zakończony").length} w akcji)</h3>

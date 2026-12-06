@@ -58,6 +58,10 @@ const CASES = [
   ["Płącz Radar.", "layers", { on: true, ids: ["radar"] }], ["Odwórz sztap!", "view", { view: "sztab" }],
   ["Podwierdziam.", "confirm"], ["Pokaż powiet kartuski.", "place", null, "pow:2205"],
   ["Pokaż w dansk.", "place", null, "Gdańsk"], ["Pokaż pobiet kartuski.", "place", null, "pow:2205"],
+  // karta wyjazdowa: dla zdarzenia albo dla miejsca
+  ["karta wyjazdowa dla zdarzenia 12", "departure", { iid: 12 }], ["karta na wyjazd do dwunastki", "departure", { iid: 12 }],
+  ["Karta wyjazdowa.", "departure", { iid: undefined, q: undefined }], ["karta wyjazdowa do Kartuz", "departure", null, "Kartuzy"],
+  ["przygotuj kartę wyjazdową dla Słupska", "departure", null, "Słupsk"],
   ["zrób kawę", "unknown"], ["", "unknown"], ["czy pada", "ask"],
 ];
 

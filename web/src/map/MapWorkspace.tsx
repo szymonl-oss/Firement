@@ -34,6 +34,9 @@ import Kdr from "../live/Kdr";
 import PlanReport from "../plan/PlanReport";
 import { buildPlan } from "../plan/planLayer";
 import { parsePlanId, loadPlan, bboxFocus } from "../plan/planApi";
+import DepartureCard from "../wyjazd/DepartureCard";
+import { buildDeparture, type Departure } from "../wyjazd/card";
+import { buildDepartureLayer } from "../wyjazd/layer";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
 
@@ -499,6 +502,40 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     return () => { on = false; };
   }, [planParam, scenario, planDep, live.source]);   // eslint-disable-line react-hooks/exhaustive-deps
   const planL = useMemo(() => (planParam ? buildPlan(plan, { tip }) : []), [plan, planParam]);
+  // karta wyjazdowa (?wyjazd=lat,lon[&wa=adres] | inc:{id}): panel po lewej, warstwa na mapie, kadr na miejsce
+  // (okrąg 300 m w kadrze; na szerokim ekranie punkt przesunięty w prawo spod panelu, na telefonie panel jest u dołu)
+  const depFocus = (lat: number, lon: number): Focus => (window.innerWidth > 900
+    ? { lat, lon, zoom: 15.5, pad: { left: Math.min(520, window.innerWidth * 0.4) } }
+    : { lat, lon, zoom: 15, pad: { bottom: window.innerHeight * 0.6 } });
+  const depParam = params.get("wyjazd"), depAddr = params.get("wa");
+  const [dep, setDep] = useState<Departure | null>(null);
+  const [depErr, setDepErr] = useState<string | null>(null);
+  const depFit = useRef<string | null>(null);
+  const depInc = depParam?.match(/^inc:(\d+)$/)?.[1];
+  useEffect(() => {
+    if (!depParam) { setDep(null); setDepErr(null); depFit.current = null; return; }
+    let on = true;
+    setDepErr(null);
+    const ll = depParam.split(",").map(Number);
+    const run = async () => {
+      if (depInc) {
+        const d = await live.source.detail(+depInc);
+        const tac = await live.source.tactical?.get(+depInc).catch(() => null) ?? null;
+        return buildDeparture({ lat: d.lat, lon: d.lon, incident: d, tactical: tac, address: d.address ?? null });
+      }
+      if (ll.length !== 2 || !ll.every(Number.isFinite)) throw new Error("Nieprawidłowe miejsce karty wyjazdowej (oczekiwane: szerokość,długość)");
+      return buildDeparture({ lat: ll[0], lon: ll[1], address: depAddr });
+    };
+    if (depFit.current !== depParam) setDep(null);
+    run().then((x) => {
+      if (!on) return;
+      setDep(x); setLeftRaw(false);
+      setSel((s) => (s?.type === "place" ? null : s));     // karta „Co tu jest?” ustępuje karcie wyjazdowej
+      if (depFit.current !== depParam) { depFit.current = depParam; setFocus(depFocus(x.lat, x.lon)); }
+    }).catch((e) => { if (on) { setDep(null); setDepErr(String(e?.message || e)); } });
+    return () => { on = false; };
+  }, [depParam, depAddr, live.source]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const depL = useMemo(() => (depParam ? buildDepartureLayer(dep, { tip }) : []), [dep, depParam]);
   const covL = useMemo(() => buildCoverage(live.cov, (live.cov || []).flatMap((c) => c.moves || []).map((m) => ({
     from: [m.from_lon, m.from_lat] as [number, number], to: [m.to_lon, m.to_lat] as [number, number],
     label: `Przesunięcie: ${m.unit_name} → ${m.to_name || ""}` })), { tip }), [live.cov]);
@@ -506,8 +543,8 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     t === "LineString" ? "Zmierz: klikaj kolejne punkty linii" : "Pole: klikaj wierzchołki obszaru");
   const ovL = useMemo(() => buildOverlay(overlay), [overlay]);
   const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...objL, ...hotL, ...fireL, ...radarL, ...recL,
-    ...planL, ...tacL, ...callsL, ...liveL, ...drawL, ...ovL],
-    [underL, rainL, obsL, hzL, covL, bigL, infraL, objL, fireL, forceL, hotL, radarL, recL, planL, tacL, callsL, liveL, drawL, ovL]);
+    ...planL, ...tacL, ...callsL, ...liveL, ...depL, ...drawL, ...ovL],
+    [underL, rainL, obsL, hzL, covL, bigL, infraL, objL, fireL, forceL, hotL, radarL, recL, planL, tacL, callsL, liveL, depL, drawL, ovL]);
 
   // panel boczny otwiera się sam, gdy jest w nim coś do zrobienia — dopóki użytkownik sam go nie zamknął / otworzył
   const hasWork = !!sel || openLive.length > 0 || newCalls.length > 0 || pendingAi > 0 || shownRecs.length > 0 || !!params.get("panel");
@@ -594,6 +631,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
           onClose={() => go("mapa", { keepParams: true, params: { plan: undefined } })}
           onShow={() => { const f = bboxFocus(plan?.map?.bbox); if (f) setFocus({ ...f }); }}
           onDecision={(id) => go("mapa", { keepParams: true, params: { rec: id } })}
+          mapImage={() => mapApi.current?.snapshot() ?? null} />}
+        {depParam && <DepartureCard dep={dep} err={depErr} loading={!dep && !depErr} sample={!!deltaMeta?.sample_resources}
+          onClose={() => go("mapa", { keepParams: true, params: { wyjazd: undefined, wa: undefined } })}
+          onShow={() => dep && setFocus(depFocus(dep.lat, dep.lon))}
+          link={`${location.origin}${location.pathname}#/mapa/pl?wyjazd=${encodeURIComponent(depParam)}${depAddr ? `&wa=${encodeURIComponent(depAddr)}` : ""}`}
           mapImage={() => mapApi.current?.snapshot() ?? null} />}
         {kdrParam && /^\d+$/.test(kdrParam) && <Kdr id={+kdrParam} onFocus={(lat, lon, zoom) => setFocus({ lat, lon, zoom: zoom ?? 14 })}
           onExit={() => { go("mapa", { keepParams: true, params: { kdr: undefined } }); setRightOpen(true); }} />}

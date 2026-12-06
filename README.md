@@ -1413,6 +1413,74 @@ Jezior i zbiorników ≥ 1 ha: 28 483, ≥ 100 ha: 653. Nazwanych cieków: 178 2
   Vercel skleja części, sprawdza sha256 (wskaźnik `web/wody-pl.json`) i rozpakowuje do `public/data/hydro`.
   `python -m pozoga.demo_bundle hydro-pack web/public/data/hydro /tmp/wody-pack`.
 
+## Karta wyjazdowa: pierwsze 60 sekund
+
+Jedna strona dla miejsca zdarzenia, złożona z danych, które system już ma. Przedtem były rozsiane po karcie zdarzenia,
+karcie obiektu, Delcie i warstwie wód. Działa dla dowolnego punktu w Polsce, także w demo statycznym i bez klucza AI.
+
+**Jak otworzyć:**
+* prawy klik na mapie → „Co tu jest?” → **Karta wyjazdowa**;
+* karta zdarzenia → **Karta wyjazdowa →**, a także widok KDR;
+* wyspa poleceń: „karta wyjazdowa” (przy otwartym zdarzeniu), „karta wyjazdowa dla zdarzenia 12”, „karta na wyjazd
+  do Kartuz”;
+* link `#/mapa/pl?wyjazd=52.587,19.652` (opcjonalnie `&wa=adres`) albo `?wyjazd=inc:12`. Przycisk „Link na tablet”
+  kopiuje go do wysłania na tablet w wozie.
+
+**Sekcje (w kolejności, w jakiej czyta się je w kabinie):**
+
+| # | Sekcja | Skąd |
+|---|---|---|
+| 1 | Gdzie: adres, gmina, powiat, województwo, działka, KP PSP, WGS84 i PUWG 1992, linki do nawigacji (Google, `geo:`, OSM) | ULDK (GUGiK) w punkcie; bez ULDK gmina z komórki H3 (~36 km², z dopiskiem „przy granicy sprawdź”) |
+| 2 | Obiekt w miejscu: rodzaj, nazwa, kategoria wysokości, kondygnacje, ludzie (uczniowie SIO), drewniany zabytek, ISOK, źródła | obiekty PSP; obiekt, w którego obrysie leży punkt, albo do 15 m od krawędzi obrysu, a bez obrysu najbliższy do 50 m (założenie) |
+| 3 | W promieniu 300 m: niebezpieczne (Seveso ZDR/ZZR, stacje paliw i LPG, zbiorniki, stacje WN, magazyny energii, silosy, składowiska…) i z ludźmi (szpital, DPS, szkoła, przedszkole, hotel…) z odległością od krawędzi obrysu i kierunkiem, np. „30 m NW” | obiekty PSP; promień 300 m to założenie; najpierw krytyczność, potem niebezpieczne, potem odległość; numery jak na mapie |
+| 4 | Woda: najbliższy hydrant i liczba w 200 m, zbiornik ppoż. do 2 km, najbliższa woda powierzchniowa (nazwa, odległość, kierunek), w zdarzeniu także punkty z obrazu taktycznego | hydranty z OSM (bez wydajności i stanu); wody z kafli BDOT10k z11 liczone w przeglądarce |
+| 5 | Dojazd i siły: zastępy zdarzenia z czasem albo model: najbliższa JRG PSP i OSP, liczba JRG w 20 min, dwie najbliższe jednostki | dysponowanie zdarzenia; model sieci drogowej Delty |
+| 6 | Wiatr: prędkość, porywy, skąd wieje i dokąd idzie dym lub gaz, teraz i za ok. 1 h | obraz taktyczny zdarzenia; dla punktu Open-Meteo z przeglądarki. Kierunek dymu to opis, nie model dyspersji |
+| 7 | Zagrożenia i ostrzeżenia na 72 h w komórce: poziom, dzień, powody | Delta (prognoza i ostrzeżenia IMGW) |
+| 8 | Czego karta nie wie | zawsze widoczna lista (niżej) |
+
+Każda sekcja ma „Na podstawie” (źródło, rekord, metoda) i etykiety „założenie” przy progach. Brak danych to
+„brak w źródłach”, nigdy wartość domyślna.
+
+**Na mapie:** punkt, przerywany okrąg 300 m, obrys obiektu w miejscu, numerowane obiekty sąsiedztwa (fioletowe:
+niebezpieczne, czerwone: ludzie) i woda. Kadr omija panel karty.
+
+**Kopiuj tekst** daje 5–8 linii do radia lub SMS, np.:
+
+```
+Miejsce wskazane na mapie (50.15040, 19.93260)
+Obiekt: Szkoła Podstawowa … (szkoła), N, 3 kond., 301 uczniów
+Ludzie 300 m: Przedszkole … 30 m NW
+Woda: hydrant 80 m; Białucha (rzeka) 2,8 km W
+Dojazd JRG PSP ok. 5 min, OSP ok. 8 min (model)
+```
+
+**Druk / PDF:** układ A4 z mapą i wszystkimi sekcjami. Na telefonie (390 px) karta zajmuje dolne 72% ekranu.
+
+**Czego karta nie wie** (i skąd by to było):
+* dokumentacja operacyjna obiektu (plany, drogi pożarowe, przyłącza): jest w komendzie, nie w otwartych danych.
+  W ćwiczeniu z kartą obiektu ta pozycja znika;
+* ilu ludzi jest w obiekcie teraz: liczba uczniów i miejsc to stan z rejestru, nie obecność;
+* sprawność i wydajność hydrantów: OSM ma tylko położenie;
+* rzeczywiste położenie zastępów (AVL): demo zna tylko czasy z modelu i statusy z dysponowania;
+* treść zgłoszenia z CPR / SWD PSP: system nie jest połączony z SWD PSP.
+
+**Dane w demo.** Szczegóły komórki Delty (`delta/cell`) eksportujemy tylko dla komórek z zagrożeniem. Dla
+pozostałych karta czyta nowy eksport `delta/reach/{H3 r3}.json`: dojazd PSP/OSP, JRG w 20 min, hydranty i dwie
+najbliższe jednostki dla każdej komórki r6 w Polsce (9 727 komórek, 44 pliki, ok. 570 KB). Poziomy zagrożeń bierze
+wtedy z map dziennych, bez powodów.
+
+**Prywatność.** Prognoza wiatru dla punktu idzie z przeglądarki do Open-Meteo ze współrzędnymi zaokrąglonymi do
+0,01° (ok. 1 km). Działka idzie do ULDK GUGiK, tak jak w karcie miejsca. Bez danych osobowych. Gdy Open-Meteo nie
+odpowiada (np. limit), karta pisze „prognoza wiatru niedostępna”.
+
+**Kod:** `web/src/wyjazd/` (`core.ts`: czyste funkcje geometrii, wyboru obiektów, dekoder kafli MVT i tekst radiowy;
+`card.ts`: składanie karty; `DepartureCard.tsx`; `layer.ts`). Eksport: `export_reach` w
+`backend/pozoga/export_static.py`. Testy:
+* `node web/e2e/departure-unit.cjs` (22 sprawdzenia na danych demo);
+* `node web/e2e/departure.cjs URL` (24 kroki: szkoła pod Krakowem, Seveso w Płocku, telefon, ćwiczenie, wyspa);
+* `tests/test_export_reach.py`.
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -1429,7 +1497,7 @@ Jezior i zbiorników ≥ 1 ha: 28 483, ≥ 100 ha: 653. Nazwanych cieków: 178 2
 | CARTO basemap | podkład mapy | © CARTO, © OpenStreetMap |
 | GUGiK — ortofotomapa (WMS ORTO Standard/HighResolution) | podkład Ortofoto | zasób otwarty, art. 40a Prawa geodezyjnego i kartograficznego; „Ortofotomapa © GUGiK” |
 | GUGiK — NMT 1 m przez Mapterhorn (`tiles.mapterhorn.com`) | rzeźba, 3D, warstwice, wysokość i profil | NMT: zasób otwarty GUGiK; kafle Mapterhorn z przypisaniem źródeł (poza PL Copernicus GLO-30) |
-| GUGiK — KIEG (działki, budynki ewidencji), PRG punkty adresowe (WMS), ULDK | nakładki ewidencyjne, działka w karcie miejsca | zasób otwarty GUGiK; bez danych osobowych |
+| GUGiK — KIEG (działki, budynki ewidencji), PRG punkty adresowe (WMS), ULDK | nakładki ewidencyjne, działka w karcie miejsca i gmina w karcie wyjazdowej | zasób otwarty GUGiK; bez danych osobowych |
 | OpenFreeMap (`tiles.openfreemap.org`) | podkład Szczegółowa, etykiety na ortofoto, budynki 3D | ODbL, © współtwórcy OpenStreetMap; OpenMapTiles |
 | GUS, Bank Danych Lokalnych (API) | pożary lasów, upraw i nieużytków wg województw i przyczyn (dane PSP i LP) | otwarte dane publiczne, „Źródło: GUS” |
 | Lasy Państwowe, Bank Danych o Lasach (WMS) | gatunek panujący, wiek, typ siedliskowy drzewostanów (próbka punktów) | dane publiczne BDL; pobierane z umiarem |

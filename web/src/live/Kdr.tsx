@@ -3,6 +3,7 @@ import { useLive, useIncident, nowMs, type Proposal } from "./store";
 import { ProposalCard } from "./ai";
 import { Indicators, useSwarm } from "./Swarm";
 import { useTacticalData } from "./Tactical";
+import { useApp } from "../context";
 
 /** Widok KDR (dowódca na miejscu, tablet / telefon): mapa taktyczna na cały ekran, dolny arkusz z 3 najważniejszymi
  *  propozycjami roju (wg priorytetu: życie → bezpieczeństwo ratowników → rozwój zdarzenia → logistyka → dokumentacja),
@@ -15,6 +16,7 @@ const speechCtor = (): (new () => SR) | null => (window as any).SpeechRecognitio
 
 export default function Kdr({ id, onExit, onFocus }: { id: number; onExit: () => void; onFocus: (lat: number, lon: number, zoom?: number) => void }) {
   const { source, proposals, canWrite, bump } = useLive();
+  const { go } = useApp();
   const { d } = useIncident(id);
   const { t } = useTacticalData(id);               // obraz taktyczny dla mapy (warstwy planu terenowego i prognozy roju)
   const { s } = useSwarm(id);
@@ -64,6 +66,8 @@ export default function Kdr({ id, onExit, onFocus }: { id: number; onExit: () =>
       <div className="kdr-top">
         <span className="kdr-title"><span className="eyebrow">KDR · #{id}{d?.mode === "exercise" ? " · ĆWICZENIE" : ""}</span>
           <b>{d?.title || "…"}</b></span>
+        <button className="btn small" data-testid="kdr-dep" onClick={() => go("mapa", { keepParams: true, params: { wyjazd: `inc:${id}` } })}
+          title="Karta wyjazdowa: obiekt, niebezpieczne w 300 m, woda, wiatr">Karta wyjazdowa</button>
         <button className="btn small" onClick={onExit} title="Wróć do mapy sytuacyjnej z panelem">Zamknij widok KDR</button>
       </div>
       <Indicators f={t?.swarm} units={units} rotMax={rotMax} />

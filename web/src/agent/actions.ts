@@ -97,6 +97,23 @@ export async function execute(it: Intent, ctx: Ctx): Promise<Result> {
       ctx.go("mapa", { keepParams: true, params: { op: String(p.inc.id), plan: undefined } });
       return { ok: true, text: `Zdarzenie #${p.inc.id}: ${p.inc.title}.`, undo };
     }
+    case "departure": {
+      const undo = hashUndo();
+      if (it.q) {
+        const q = placeQuery(it.q);
+        const r = q ? await resolvePlace(q, (x) => get(`/api/search?q=${encodeURIComponent(x)}`)) : null;
+        if (!r || r.lat == null) return { ok: false, text: `Nie znaleziono miejsca „${it.q}”. Kliknij prawym przyciskiem na mapie → „Karta wyjazdowa”.` };
+        const area = r.type === "admin_unit";
+        ctx.go("mapa", { keepParams: true, params: { wyjazd: `${(+r.lat).toFixed(6)},${(+r.lon).toFixed(6)}`, wa: area ? undefined : r.label, plan: undefined } });
+        return { ok: true, text: `Karta wyjazdowa: ${r.label}${area ? " — środek obszaru; dokładne miejsce wskaż na mapie (prawy klik → Karta wyjazdowa)" : ""}.`, undo };
+      }
+      const p = pickIncident(ctx, it.iid);
+      if (!p.inc) return { ok: false, text: it.iid != null || ctx.live.incidents.some((i) => i.status !== "zakończone") ? (ctx.live.available ? p.err! : LIVE_OFF)
+        : "Podaj miejsce („karta wyjazdowa do Kartuz”) albo numer zdarzenia — albo kliknij prawym na mapie → „Karta wyjazdowa”.",
+        examples: ["karta wyjazdowa do Kartuz", "karta wyjazdowa dla zdarzenia 12"] };
+      ctx.go("mapa", { keepParams: true, params: { wyjazd: `inc:${p.inc.id}`, plan: undefined } });
+      return { ok: true, text: `Karta wyjazdowa zdarzenia #${p.inc.id}: ${p.inc.title}.`, undo };
+    }
     case "plan": {
       const undo = hashUndo();
       if (it.iid != null || (!it.hazard && !it.q && (ctx.params.get("op") || ctx.params.get("kdr")))) {

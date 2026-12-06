@@ -140,6 +140,10 @@ def export_delta(ex: "Exporter") -> None:
         log.info("Delta %s: %d rekomendacji, %d komórek; razem %d plików, %.1f MB",
                  scn or "stan rzeczywisty", len(recs), len(cells), ex.n, ex.bytes / 1e6)
     export_replays(ex, meta)
+    try:
+        export_reach(ex)
+    except Exception as e:  # noqa: BLE001 — brak dojazdu z modelu nie wstrzymuje wydania
+        log.warning("eksport dojazdu z modelu: %s", e)
     nm = ex.save("/api/delta/nowcast/meta")
     for k in range(len((nm or {}).get("hours", []))):
         ex.save(f"/api/delta/nowcast?h={k}")
@@ -156,6 +160,35 @@ def export_delta(ex: "Exporter") -> None:
     for d0 in sorted({i["d0"] for i in issues}):
         ex.save(f"/api/delta/archive/hazards?date={d0}")
         ex.save(f"/api/delta/observed?date={d0}")      # zalew z satelity na dzień historyczny osi czasu
+
+
+def export_reach(ex: "Exporter") -> None:
+    """Dojazd z modelu dla każdej komórki H3 r6 w Polsce (karta wyjazdowa w demo, poza komórkami z delta/cell):
+    czas najbliższej JRG PSP i OSP, liczba JRG w 20 min, hydranty z OSM, 2 najbliższe JRG z minutami.
+    Shardy H3 r3: delta/reach/{rodzic}.json = {"u": [nazwy JRG], "c": {h3: [t_psp, t_osp, n_psp_20, hydranty, [[u, min], …]]}}."""
+    cells = db.query_rows("SELECT h3, t_psp, t_osp, n_psp_20, hydrants FROM grid_cell")
+    if not cells:
+        log.warning("dojazd z modelu: brak komórek — pomijam")
+        return
+    near: dict[str, list] = {}
+    for r in db.query_rows("""SELECT h3, name, minutes FROM (
+                                SELECT r.h3, s.name, r.minutes, row_number() OVER (PARTITION BY r.h3 ORDER BY r.minutes) k
+                                FROM station_reach r JOIN fire_station s ON s.id = r.station_id) x
+                              WHERE k <= 2 ORDER BY h3, minutes"""):
+        near.setdefault(r["h3"], []).append((r["name"], r["minutes"]))
+    shards: dict[str, dict] = {}
+    for c in cells:
+        sh = shards.setdefault(h3.cell_to_parent(c["h3"], CELL_SHARD_RES), {"u": [], "c": {}})
+        ui = []
+        for name, mins in near.get(c["h3"], []):
+            if name not in sh["u"]:
+                sh["u"].append(name)
+            ui.append([sh["u"].index(name), round(float(mins), 1)])
+        f = lambda v: None if v is None else round(float(v), 1)  # noqa: E731
+        sh["c"][c["h3"]] = [f(c["t_psp"]), f(c["t_osp"]), c["n_psp_20"], c["hydrants"], ui]
+    for parent, v in shards.items():
+        ex.write(f"delta/reach/{parent}.json", v)
+    log.info("dojazd z modelu: %d komórek w %d shardach", len(cells), len(shards))
 
 
 def export_team(ex: "Exporter") -> None:
