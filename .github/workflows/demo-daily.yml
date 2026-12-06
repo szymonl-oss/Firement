@@ -68,6 +68,14 @@ jobs:
         run: |
           gh release download "$RELEASE" --pattern demo-state.dump --dir "$RUNNER_TEMP" --clobber || echo "brak stanu — pierwszy przebieg"
           cd backend && python -m pozoga.demo_bundle state-restore --pg "$PG" "$RUNNER_TEMP/demo-state.dump"
+      - name: Pomiar jakości prognozy (stan potoku wx-hourly)
+        run: |
+          # godzinny potok wx-hourly trzyma wx_skill w wydaniu „wx-skill”; brak stanu = demo mówi „brak pomiarów”
+          if gh release download wx-skill --pattern wx-state.dump --dir "$RUNNER_TEMP" --clobber; then
+            $PG pg_restore -U pozoga -d pozoga --no-owner --clean --if-exists < "$RUNNER_TEMP/wx-state.dump" || echo "::warning::stan wx z błędami"
+          else
+            echo "brak stanu wx-hourly"
+          fi
       - name: Źródła, silnik Delty, aktywność demo
         run: cd backend && python -m pozoga.demo_daily
       - name: Eksport statyczny
@@ -78,6 +86,8 @@ jobs:
           python -m pozoga.export_static areas
           # porządek informacji: lista „Teraz”, stan źródeł, obrysy dużych obiektów
           python -m pozoga.export_static teraz
+          # zmierzony błąd prognozy ICON na stacjach (z wx_skill) — karta zdarzenia w demo
+          python -m pozoga.export_static wx || echo "::warning::eksport wx/skill.json nie powiódł się"
           # ćwiczenie na żywo z AI (nagranie przez backend, dostawca offline) — błąd nie wstrzymuje wydania
           python -m pozoga.export_static live || echo "::warning::nagranie ćwiczenia na żywo nie powiodło się"
       - name: Walidacja przed publikacją

@@ -1,4 +1,4 @@
-"""Wspólny magazyn obserwacji ze stacji: IMGW synop, IMGW telemetria, DWD (stacje niemieckie przy granicy).
+"""Wspólny magazyn obserwacji ze stacji: IMGW synop, IMGW telemetria, DWD i ČHMÚ (stacje niemieckie i czeskie przy granicy).
 
 Zasada: każda wartość ma WŁASNY czas pomiaru ze źródła. Telemetria IMGW podaje czas osobno dla każdego pola i część
 pól bywa nieaktualna od dni (np. poryw sprzed tygodnia przy bieżącym opadzie) — zapisujemy prawdziwy czas pola, a
@@ -18,7 +18,7 @@ from .. import db
 log = logging.getLogger(__name__)
 KEEP_DAYS = 35
 
-SOURCE_LABEL = {"imgw_synop": "IMGW-PIB synop", "imgw_tele": "IMGW-PIB telemetria", "dwd": "DWD (Niemcy)"}
+SOURCE_LABEL = {"imgw_synop": "IMGW-PIB synop", "imgw_tele": "IMGW-PIB telemetria", "dwd": "DWD (Niemcy)", "chmi": "ČHMÚ (Czechy)"}
 FIELDS = ("wind", "wind_max", "gust", "wdir", "temp", "rh", "precip10", "precip_synop")
 
 DDL = """

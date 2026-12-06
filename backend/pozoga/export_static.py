@@ -13,7 +13,7 @@ import logging
 import os
 import sys
 import warnings
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import h3
@@ -492,6 +492,32 @@ def run_teraz(out: Path = OUT_DEFAULT) -> None:
     export_teraz(Exporter(out))
 
 
+def run_wx(out: Path = OUT_DEFAULT) -> None:
+    """Zmierzony błąd prognozy ICON na stacjach (stan potoku wx-hourly): python -m pozoga.export_static wx"""
+    from .weather import verify_point as V
+    rows = V.summary(days=30)
+    try:
+        d = db.query_rows("""SELECT count(DISTINCT day) n, min(day)::text d0, max(day)::text d1,
+                                    count(DISTINCT source || ':' || station) st FROM wx_skill WHERE day >= current_date - 30""")[0]
+        src = db.query_rows("""SELECT k.source, count(DISTINCT k.station) n FROM wx_skill k WHERE k.day >= current_date - 30
+                               GROUP BY 1 ORDER BY 2 DESC""")
+    except Exception:  # noqa: BLE001 — brak tabel: stan potoku niedostępny
+        d, src = {"n": 0, "d0": None, "d1": None, "st": 0}, []
+    from .weather import obs as OBS
+    out_d = {"generated": datetime.now(timezone.utc).isoformat(timespec="minutes"), "days": int(d["n"] or 0),
+             "from": d["d0"], "to": d["d1"], "stations": int(d["st"] or 0),
+             "sources": [{"source": OBS.SOURCE_LABEL.get(r["source"], r["source"]), "stations": int(r["n"])} for r in src],
+             "preliminary": int(d["n"] or 0) < 30,
+             "rows": [{"model": r["model"], "field": r["field"], "b0": int(r["b0"]), "b1": int(r["b1"]), "n": int(r["n"]),
+                       "mae": round(float(r["mae"]), 2), "bias": round(float(r["bias"]), 2), "stations": int(r["stations"])}
+                      for r in rows if r["n"]],
+             "units": {"gust": "m/s", "wind": "m/s", "wdir": "°", "temp": "°C", "rh": "%", "precip": "mm/h"},
+             "method": "ICON z DWD w komórce najbliższej stacji vs pomiar stacji (IMGW, DWD, ČHMÚ); MAE = średni błąd "
+                       "bezwzględny, obciążenie = prognoza − pomiar; poryw i opad tylko z godzin z ≥ 5 pomiarami 10-min"}
+    Exporter(out).write("wx/skill.json", out_d)
+    log.info("wx/skill.json: %d dób, %d stacji, %d wierszy", out_d["days"], out_d["stations"], len(out_d["rows"]))
+
+
 def run_delta(out: Path = OUT_DEFAULT) -> None:
     """Tylko część Delta (bez pełnego eksportu): python -m pozoga.export_static delta"""
     for d in (out / "delta", out / "team"):
@@ -628,6 +654,8 @@ if __name__ == "__main__":
             log.warning("eksport grafu dla przeglądarki: %s", e)
     elif args[:1] == ["routing"]:
         run_routing(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["wx"]:
+        run_wx(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["teraz"]:
         run_teraz(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["sluzba"]:

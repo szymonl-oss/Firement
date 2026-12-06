@@ -19,6 +19,8 @@ SOURCES: dict[str, tuple[str, str, str, int, list[str]]] = {
     "tele": ("Posterunki telemetryczne", "IMGW-PIB", "SELECT max(ts) t FROM tele_obs", 120, ["radar24"]),
     "dwd_obs": ("Stacje przy granicy (Niemcy)", "DWD Open Data",
                 "SELECT max(ts) t FROM obs_value WHERE source = 'dwd'", 90, []),  # pliki „now” DWD: ~40–60 min opóźnienia
+    "chmi_obs": ("Stacje przy granicy (Czechy)", "ČHMÚ Open Data",
+                 "SELECT max(ts) t FROM obs_value WHERE source = 'chmi'", 90, []),
     "icon_d2": ("Prognoza punktowa ICON-D2 (2,2 km)", "DWD Open Data", "SELECT run t FROM icon_run WHERE model = 'icon-d2'",
                 5 * 60, []),
     "icon_eu": ("Prognoza punktowa ICON-EU (6,5 km)", "DWD Open Data", "SELECT run t FROM icon_run WHERE model = 'icon-eu'",

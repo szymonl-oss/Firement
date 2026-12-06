@@ -3,8 +3,8 @@
 1. Po każdym pobraniu biegu (00/06/12/18 UTC) zapisujemy prognozę w komórkach najbliższych stacjom pomiarowym
    (`wx_fc`: model, bieg, stacja, wyprzedzenie, wartości) — ICON-D2 dla stacji w jego obszarze, ICON-EU dla reszty.
 2. Raz na dobę (i na żądanie) porównujemy ją z obserwacjami (`obs_value`):
-   - poryw: maksimum porywu 10-min z godziny przed terminem ↔ VMAX_10M (maksimum z tej samej godziny);
-   - wiatr, kierunek, temperatura, wilgotność: wartość z terminu (pomiar o pełnej godzinie);
+   - poryw: maksimum porywu 10-min z godziny przed terminem (≥ 5 z 6 pomiarów) ↔ VMAX_10M (maksimum z tej samej godziny);
+   - wiatr, kierunek, temperatura, wilgotność: pomiar najbliższy terminowi (najdalej ±10 min);
    - kierunek tylko przy wietrze ≥ 2 m/s (założenie: przy ciszy kierunek nie ma znaczenia);
    - opad: suma 10-min z godziny przed terminem (≥ 5 z 6 pomiarów) ↔ przyrost TOT_PREC.
    Wynik: `wx_skill` (doba × model × pole × przedział wyprzedzenia × stacja: n, MAE, obciążenie = prognoza − obs).
@@ -33,6 +33,7 @@ MIN_PAIRS = int(os.environ.get("POZOGA_MOS_MIN_PAIRS", "24"))     # założenie
 RADIUS_KM = float(os.environ.get("POZOGA_MOS_RADIUS_KM", "50"))   # założenie
 FC_KEEP_DAYS = 10
 CALM_MS = 2.0
+INST_TOL_MIN = 10   # założenie: tolerancja czasu dla wartości chwilowej
 
 DDL = """
 CREATE TABLE IF NOT EXISTS wx_fc (model text, run timestamptz, source text, station text, lead_h smallint, valid timestamptz,
@@ -103,8 +104,15 @@ def pairs(day: date) -> pd.DataFrame:
         return pd.DataFrame(columns=["model", "field", "lead_h", "source", "station", "fc", "ob"])
     ob["ts"] = pd.to_datetime(ob.ts, utc=True)
     ob["hour"] = ob.ts.dt.ceil("h")          # pomiar 12:10…13:00 → termin 13:00 (godzina przed terminem)
-    inst = ob[ob.ts == ob.hour].pivot_table(index=["source", "station", "hour"], columns="field", values="value", aggfunc="last")
-    g = ob[ob.field == "gust"].groupby(["source", "station", "hour"]).value.max().rename("gust_h")
+    # wartość chwilowa: pomiar najbliższy pełnej godzinie, najdalej ±INST_TOL_MIN (odpytywanie co godzinę nie trafia w :00)
+    ob["near"] = ob.ts.dt.round("h")
+    ob["dt"] = (ob.ts - ob.near).abs()
+    ii = ob[ob.dt <= pd.Timedelta(minutes=INST_TOL_MIN)].sort_values("dt").groupby(["source", "station", "field", "near"]).head(1)
+    inst = ii.pivot_table(index=["source", "station", "near"], columns="field", values="value", aggfunc="first")
+    inst.index = inst.index.set_names("hour", level="near")
+    # poryw: maksimum z godziny przed terminem, tylko gdy jest ≥ 5 z 6 pomiarów 10-min (inaczej maksimum byłoby zaniżone)
+    g = ob[ob.field == "gust"].groupby(["source", "station", "hour"]).value.agg(["max", "count"])
+    g = g[g["count"] >= 5]["max"].rename("gust_h")
     p = ob[ob.field == "precip10"].groupby(["source", "station", "hour"]).value.agg(["sum", "count"])
     p = p[p["count"] >= 5]["sum"].rename("precip_h")
     O = inst.join(g, how="outer").join(p, how="outer").reset_index().rename(columns={"hour": "valid"})

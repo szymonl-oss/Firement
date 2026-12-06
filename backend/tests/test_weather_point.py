@@ -98,7 +98,7 @@ def test_stale_run_not_for_auto(wdb, monkeypatch):
 def test_verification_gust_is_hour_max(wdb):
     st = [{"id": "t1", "name": "A", "lat": 54.0, "lon": 18.0}]
     valid = datetime(2026, 12, 4, 13, tzinfo=timezone.utc)
-    vals = [("t1", "gust", valid - timedelta(minutes=m), g) for m, g in ((50, 8.0), (30, 12.0), (0, 9.0))]
+    vals = [("t1", "gust", valid - timedelta(minutes=m), g) for m, g in ((50, 8.0), (40, 7.0), (30, 12.0), (20, 6.0), (0, 9.0))]
     vals += [("t1", "gust", valid - timedelta(minutes=70), 30.0)]        # poza godziną przed terminem — nie liczy się
     vals += [("t1", "wind", valid, 4.0)]
     OBS.store("imgw_tele", st, vals)
@@ -110,3 +110,19 @@ def test_verification_gust_is_hour_max(wdb):
     assert V.verify_day(valid.date()) >= 2
     rows = {(r["field"]): r for r in V.summary(days=3650)}
     assert rows["gust"]["bias"] == pytest.approx(2.0) and rows["wind"]["mae"] == pytest.approx(1.0)
+
+
+def test_verification_needs_full_hour_and_nearest_instant(wdb):
+    """Poryw z < 5 pomiarów w godzinie nie jest weryfikowany; wiatr chwilowy z pomiaru ±10 min od terminu."""
+    st = [{"id": "t2", "name": "B", "lat": 54.0, "lon": 18.0}]
+    valid = datetime(2026, 12, 4, 15, tzinfo=timezone.utc)
+    vals = [("t2", "gust", valid - timedelta(minutes=m), 20.0) for m in (40, 10)]   # 2 pomiary — za mało
+    vals += [("t2", "wind", valid + timedelta(minutes=7), 6.0), ("t2", "wind", valid - timedelta(minutes=20), 1.0)]
+    OBS.store("imgw_tele", st, vals)
+    db.execute("""INSERT INTO wx_fc VALUES ('icon-d2', %s, 'imgw_tele', 't2', 3, %s, 14.0, 5.0, 270, NULL, NULL, NULL)""",
+               (valid - timedelta(hours=3), valid))
+    pr = V.pairs(valid.date())
+    pr = pr[pr.station == "t2"]
+    assert pr[pr.field == "gust"].empty
+    w = pr[pr.field == "wind"].iloc[0]
+    assert w.ob == 6.0 and w.fc == 5.0

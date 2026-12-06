@@ -69,7 +69,7 @@ KEY_SOURCES = {
     "czerwony": ("segregacja START (meldunek KDR)", "meldunek", None),
 }
 FORECAST_SID = (("ICON-D2", "icon_d2"), ("ICON-EU", "icon_eu"), ("synop", "synop"), ("telemetria", "tele"),
-                ("DWD (Niemcy)", "dwd_obs"), ("ECMWF", "ens"), ("Open-Meteo", None), ("ćwiczeniowa", None))
+                ("DWD (Niemcy)", "dwd_obs"), ("ČHMÚ (Czechy)", "chmi_obs"), ("ECMWF", "ens"), ("Open-Meteo", None), ("ćwiczeniowa", None))
 
 
 @dataclass

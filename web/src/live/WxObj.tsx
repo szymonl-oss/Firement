@@ -33,8 +33,9 @@ export function WxObjSection({ d }: { d: Detail }) {
       <details className="info-box wx-box" data-testid="wx-box">
         <summary>Pogoda i obiekty w pobliżu</summary>
         <p className="small muted">W demo pogoda zdarzenia pochodzi ze scenariusza ćwiczenia (etykieta „ćwiczenie”). W wersji z serwerem tutaj jest
-          pomiar z najbliższej stacji IMGW / DWD (odległość, wiek), prognoza ICON z DWD skorygowana o zmierzony błąd i obiekty
+          pomiar z najbliższej stacji IMGW / DWD / ČHMÚ (odległość, wiek), prognoza ICON z DWD skorygowana o zmierzony błąd i obiekty
           ważne dla PSP z OSM, BDOT10k i wykazu Seveso — każdy ze źródłem.</p>
+        <SkillMeasured />
       </details>
     );
   }
@@ -89,4 +90,40 @@ function skillText(s: Wx["skill"]): string {
   const part = (x: typeof w, name: string) => x ? `${name} ±${fmt(x.mae, 1)} km/h (${x.n} porównań, ${x.scope})` : null;
   const t = [part(w, "wiatr"), part(g, "poryw")].filter(Boolean);
   return t.length ? ` · zmierzony błąd z ${(w || g)!.days} dni, wyprzedzenie do 6 h: ${t.join(", ")}` : " · błąd prognozy jeszcze nie zmierzony";
+}
+
+type SkillRow = { model: string; field: string; b0: number; b1: number; n: number; mae: number; bias: number; stations: number };
+type Skill = { generated: string; days: number; from: string | null; to: string | null; stations: number; preliminary: boolean;
+  sources: { source: string; stations: number }[]; rows: SkillRow[]; units: Record<string, string>; method: string };
+const FIELD: Record<string, string> = { gust: "poryw", wind: "wiatr", wdir: "kierunek", temp: "temperatura", rh: "wilgotność", precip: "opad" };
+
+/** Zmierzony błąd prognozy ICON na stacjach (potok godzinny wx-hourly) — prawdziwe liczby, także w demo. */
+export function SkillMeasured() {
+  const [sk, setSk] = useState<Skill | null | undefined>(undefined);
+  useEffect(() => {
+    let on = true;
+    fetch("/data/wx/skill.json").then((r) => (r.ok ? r.json() : null)).then((j) => on && setSk(j)).catch(() => on && setSk(null));
+    return () => { on = false; };
+  }, []);
+  if (sk === undefined) return null;
+  if (!sk || !sk.days || !sk.rows.length)
+    return <p className="small muted" data-testid="wx-skill" data-days="0">Zmierzony błąd prognozy: jeszcze brak pomiarów (potok godzinny dopiero zbiera dane).</p>;
+  const pick = (m: string, f: string) => sk.rows.find((r) => r.model === m && r.field === f && r.b0 === 0) || null;
+  const models = Array.from(new Set(sk.rows.map((r) => r.model))).sort();
+  return (
+    <div className="small" data-testid="wx-skill" data-days={sk.days}>
+      <p><b>Zmierzony błąd prognozy ICON (0–6 h)</b> — z {sk.days} {sk.days === 1 ? "doby" : "dób"} ({sk.from} – {sk.to}), {sk.stations} stacji
+        {sk.preliminary && <span className="basis-lab warn">miara wstępna (&lt; 30 dób)</span>}</p>
+      <table className="small">
+        <thead><tr><th>model</th>{["gust", "wind", "wdir", "temp", "rh"].map((f) => <th key={f}>{FIELD[f]}</th>)}</tr></thead>
+        <tbody>{models.map((m) => (
+          <tr key={m}><td>{m.toUpperCase()}</td>{["gust", "wind", "wdir", "temp", "rh"].map((f) => {
+            const r = pick(m, f);
+            return <td key={f} title={r ? `${r.n} par, ${r.stations} stacji, obciążenie ${r.bias > 0 ? "+" : ""}${r.bias}` : "brak par"}>
+              {r ? `±${r.mae} ${sk.units[f] || ""}` : "—"}</td>;
+          })}</tr>))}</tbody>
+      </table>
+      <p className="muted">Stacje: {sk.sources.map((x) => `${x.source} ${x.stations}`).join(", ")}. {sk.method}.</p>
+    </div>
+  );
 }

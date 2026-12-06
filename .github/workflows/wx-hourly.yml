@@ -1,0 +1,76 @@
+# Godzinny pomiar jakości prognozy pogody (bez stałego serwera).
+# Obserwacje IMGW (synop, telemetria), DWD i ČHMÚ przy granicy + biegi ICON-D2/EU z DWD (00/06/12/18 UTC) →
+# pary prognoza–obserwacja → `wx_skill` (MAE i obciążenie per stacja, pole, wyprzedzenie).
+# Stan (tabele obs_*, wx_*, icon_run) trzymany jako asset wydania „wx-skill”; codzienne demo bierze z niego
+# „błąd prognozy z N dni”. Błąd przebiegu nie nadpisuje stanu — następna godzina zaczyna od ostatniego dobrego.
+name: wx-hourly
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wx-hourly
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pozoga
+          POSTGRES_USER: pozoga
+          POSTGRES_PASSWORD: pozoga
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U pozoga -d pozoga" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      DATABASE_URL: postgresql://pozoga:pozoga@localhost:5432/pozoga
+      POZOGA_DATA: ${{ github.workspace }}/data
+      POZOGA_AUTH: "0"
+      POZOGA_WX_OBS_KEEP_DAYS: "3"
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: wx-skill
+      TABLES: "-t obs_station -t obs_value -t wx_fc -t wx_skill -t icon_run"
+    steps:
+      - name: Kontener bazy
+        run: echo "PG=docker exec -i ${{ job.services.db.id }}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Zależności
+        run: |
+          python -m pip install --quiet uv
+          uv pip install --system --quiet -e backend
+      - name: Stan z poprzedniej godziny
+        run: |
+          mkdir -p "$POZOGA_DATA"
+          if gh release download "$RELEASE" --pattern wx-state.dump --dir "$RUNNER_TEMP" --clobber; then
+            $PG pg_restore -U pozoga -d pozoga --no-owner < "$RUNNER_TEMP/wx-state.dump" || echo "::warning::odtworzenie stanu z błędami"
+          else
+            echo "brak stanu — pierwszy przebieg"
+          fi
+          echo "N0=$(./.github/wx_days.sh)" >> "$GITHUB_ENV"
+      - name: Obserwacje, biegi ICON, weryfikacja
+        run: cd backend && python -m pozoga.weather.hourly
+      - name: Zapis stanu
+        run: |
+          N1=$(./.github/wx_days.sh)
+          echo "doby w wx_skill: przed $N0, po $N1"
+          # bezpiecznik: stan z mniejszą historią niż odtworzona nie nadpisuje wydania
+          [ "$N1" -ge "$N0" ] || { echo "::error::historia wx_skill skróciła się ($N0 → $N1) — nie zapisuję"; exit 1; }
+          $PG pg_dump -U pozoga -d pozoga -Fc $TABLES > "$RUNNER_TEMP/wx-state.dump"
+          ls -la "$RUNNER_TEMP/wx-state.dump"
+          gh release view "$RELEASE" >/dev/null 2>&1 || gh release create "$RELEASE" --prerelease \
+            --title "Pogoda: pomiar jakości prognozy" --notes "Stan potoku wx-hourly (obserwacje z 3 dni, prognozy ICON na stacjach, wx_skill). Nie do instalacji."
+          gh release upload "$RELEASE" "$RUNNER_TEMP/wx-state.dump" --clobber
