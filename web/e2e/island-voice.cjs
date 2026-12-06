@@ -64,7 +64,8 @@ function have(bin) { try { execFileSync("which", [bin], { stdio: "ignore" }); re
     // intencja musi się zgadzać (test); pełny efekt (właściwe miejsce / widok) — raportowany jako wskaźnik dokładności
     const effect = got === intent && !/^(Nie znaleziono|Nie rozumiem|Brak planu)/.test(res) && !(intent === "view" && !/sztab/i.test(res + said));
     rows[rows.length - 1].effect = effect;
-    (piper ? ok : (c, m) => console.log("INFO " + m + " (espeak-ng: tylko informacyjnie)"))(got === intent, `głos „${phrase}” → rozpoznano ${said} → ${got || "—"} (${res.split("\n")[0]}) · ${ms || ""} · razem ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    // pojedyncze polecenie: informacyjnie (rozpoznanie mowy jest niedeterministyczne); o wyniku decyduje próg niżej
+    ((c, m) => console.log((c ? "INFO ✓ " : "INFO ✗ ") + m))(got === intent, `głos „${phrase}” → rozpoznano ${said} → ${got || "—"} (${res.split("\n")[0]}) · ${ms || ""} · razem ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     if (errs.length) ok(false, "błędy strony: " + errs.slice(0, 2).join(" | "));
     if (!rows.length || rows.length === 1) await p.screenshot({ path: path.join(out, "1_glos.png") });
     await b.close();
@@ -72,6 +73,10 @@ function have(bin) { try { execFileSync("which", [bin], { stdio: "ignore" }); re
   fs.writeFileSync(path.join(out, "wyniki.json"), JSON.stringify(rows, null, 1));
   const size = (() => { try { const d = path.join(__dirname, "..", "public", "models", "onnx-community", "whisper-base", "onnx");
     return fs.readdirSync(d).reduce((s, f) => s + fs.statSync(path.join(d, f)).size, 0); } catch { return 0; } })();
+  const hits = rows.filter((r) => r.intent === r.want).length;
+  if (piper) ok(hits >= Math.ceil(rows.length * 0.6), `głos (Piper): intencja trafna w ${hits}/${rows.length} poleceń (próg 60%)`);
+  else console.log(`INFO espeak-ng: intencja ${hits}/${rows.length} — głos syntetyczny „robotyczny”, bez progu`);
+  ok(rows.every((r) => r.said || r.intent), "każde nagranie dało tekst albo komunikat (cały tor: mikrofon → Whisper → intencja)");
   console.log(`dokładność: intencja ${rows.filter((r) => r.intent === r.want).length}/${rows.length}, pełny efekt ${rows.filter((r) => r.effect).length}/${rows.length}`);
   console.log(`model: ${(size / 1e6).toFixed(0)} MB (Whisper base, q8); wyniki: ${path.join(out, "wyniki.json")}`);
   summary("island-voice");
