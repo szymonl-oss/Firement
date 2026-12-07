@@ -651,6 +651,20 @@ def export_ksrg_gminy(out: Path = OUT_DEFAULT) -> int:
     return n
 
 
+def run_osint(out: Path = OUT_DEFAULT) -> dict:
+    """Otwarte źródła dodatkowe dla demo: python -m pozoga.export_static osint (GIOŚ; każde źródło osobno — błąd jednego
+    nie zatrzymuje pozostałych)."""
+    ex = Exporter(out)
+    res = {}
+    try:
+        res["airq"] = len((ex.save("/api/osint/airq") or {}).get("s", []))
+    except Exception as e:  # noqa: BLE001
+        log.warning("osint airq: %s", e)
+        res["airq"] = f"błąd: {e}"
+    log.info("osint: %s", res)
+    return res
+
+
 def write_ref_meta(out: Path, gminy: int, trasy: list[dict]) -> dict:
     """ref/meta.json — opis paczki ref-pl (wymagany przez fetch-demo-data.mjs)."""
     meta = {"data": date.today().isoformat(), "ksrg_gminy": gminy, "trasy_woj": len(trasy),
@@ -830,6 +844,8 @@ if __name__ == "__main__":
             log.warning("eksport grafu dla przeglądarki: %s", e)
     elif args[:1] == ["routing"]:
         run_routing(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["osint"]:
+        run_osint(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["wx"]:
         run_wx(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["teraz"]:

@@ -1634,3 +1634,5 @@ body.cabin.cabin-night .maplibregl-canvas, body.cabin.cabin-night canvas#deckgl-
 body.cabin.cabin-night .dep-panel { background: #0a0a0a; color: #ffcf9e; }
 body.cabin.cabin-night .dep-panel .muted { color: #c9a27e; }
 @media (max-width: 900px) { body.cabin .dep-panel { width: auto; } }
+
+.dep-aq { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }

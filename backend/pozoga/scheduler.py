@@ -87,6 +87,9 @@ def main():
     from .ingest import chmi_obs, dwd_icon, dwd_obs
     from .weather import verify_point
     s.add_job(lambda: _safe("synop", weather.fetch_imgw_now), "cron", minute=20, id="synop")
+    # jakość powietrza GIOŚ (etap Y3): indeks liczony ok. 20 min po pełnej godzinie
+    from .ingest import airq
+    s.add_job(lambda: _safe("airq", airq.update), "cron", minute=25, id="airq")
     s.add_job(lambda: _safe("dwd_obs", dwd_obs.update), "interval", minutes=10, id="dwd_obs")
     s.add_job(lambda: _safe("chmi_obs", chmi_obs.update), "interval", minutes=10, id="chmi_obs")
     s.add_job(lambda: _safe("icon", dwd_icon.update), "cron", hour="2,5,8,11,14,17,20,23", minute=10, id="icon")

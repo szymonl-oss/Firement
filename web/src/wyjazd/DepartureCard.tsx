@@ -5,7 +5,9 @@ import { createPortal } from "react-dom";
 import { BasisView } from "../live/ai";
 import { cleanName, LEVEL_NAMES } from "../ui";
 import { Close } from "../icons";
-import { DANGER_KINDS, NEAR_M, HERE_M, WATER_POINT_M, dir8, dir8pl, downwind, fmtM, type Hit } from "./core";
+import { DANGER_KINDS, NEAR_M, HERE_M, WATER_POINT_M, dir8, dir8pl, downwind, fmtM, distM, bearing, type Hit } from "./core";
+import { loadAirq, perText, hhmm as aqTime, AQ_COLORS, type AqData } from "../map/layers/airq";
+import { fetchAircraft, acKind, acName, acAlt, kmTo, AC_KINDS, type AcData } from "../map/layers/aircraft";
 import { monthName, LPR_KMH, speechText, type Departure, type DepAid } from "./card";
 import OfflineBox from "../offline/OfflineBox";
 import { areaFor } from "../offline/pack";
@@ -43,6 +45,34 @@ function ObjLine({ h, no }: { h: Hit; no?: number }) {
 }
 
 const km = (x: number) => `${x < 10 ? x.toFixed(1).replace(".", ",") : Math.round(x)} km`;
+/** Najbliższa stacja GIOŚ (do 30 km): indeks i wskaźniki, z odległością i godziną — odczyt stacji, nie pomiar w miejscu. */
+function AirQuality({ lat, lon }: { lat: number; lon: number }) {
+  const [d, setD] = useState<AqData | null | undefined>(undefined);
+  useEffect(() => { let a = true; loadAirq().then((x) => a && setD(x)); return () => { a = false; }; }, [lat, lon]);
+  if (d === undefined) return <p className="small muted" data-testid="dep-airq" data-state="wait">Powietrze GIOŚ: wczytywanie…</p>;
+  const st = (d?.s || []).map((s) => ({ s, m: distM(lat, lon, s.lat, s.lon) })).filter((x) => x.m <= 30_000).sort((a, b) => a.m - b.m)[0];
+  if (!st) return <p className="small muted" data-testid="dep-airq" data-state="none">Powietrze GIOŚ: {d ? "brak stacji z odczytem w 30 km" : "niedostępne"}</p>;
+  const { s, m } = st;
+  return <p className="small" data-testid="dep-airq" data-state="ok">
+    <span className="dep-aq" style={{ background: s.idx != null ? AQ_COLORS[Math.min(5, s.idx)] : "#8b93a1" }} aria-hidden />
+    Powietrze (GIOŚ): <b>{s.cat ?? "brak indeksu ogólnego"}</b>{Object.keys(s.per).length ? ` — ${perText(s.per, d!.skala)}` : ""}
+    <span className="muted"> · stacja {s.name}, {fmtM(m)} {dir8(bearing(lat, lon, s.lat, s.lon))}, dane z {aqTime(s.at)}. Odczyt stacji, nie pomiar w miejscu — przy dymie i zdarzeniu chemicznym tylko tło.</span></p>;
+}
+
+/** Statki powietrzne w 10 km (ADS-B, jedno zapytanie przy otwarciu karty). */
+function AirNear({ lat, lon }: { lat: number; lon: number }) {
+  const [d, setD] = useState<AcData | null | undefined>(undefined);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { let a = true; fetchAircraft(lat, lon, 6).then((x) => a && setD(x)).catch((e) => { if (a) { setD(null); setErr(String(e?.message || e)); } }); return () => { a = false; }; }, [lat, lon]);
+  if (d === undefined) return <li className="muted" data-testid="dep-air" data-state="wait">Statki powietrzne w 10 km: wczytywanie…</li>;
+  if (!d) return <li className="muted" data-testid="dep-air" data-state="none">Statki powietrzne (ADS-B): niedostępne{err && !navigator.onLine ? " bez sieci" : ""}</li>;
+  const near = d.ac.map((a) => ({ a, km: kmTo(lat, lon, a) })).filter((x) => x.km <= 10).sort((x, y) => x.km - y.km);
+  const sp = near.filter((x) => acKind(x.a) !== "other");
+  return <li data-testid="dep-air" data-state="ok">Statki powietrzne w 10 km (ADS-B {new Date(d.t).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}): {near.length
+    ? <>{near.length}{sp.length ? <> — {sp.slice(0, 3).map((x) => `${AC_KINDS[acKind(x.a)].label.split(" (")[0]} ${acName(x.a)}, ${x.km.toFixed(1).replace(".", ",")} km, ${acAlt(x.a)}`).join("; ")}</> : " (bez LPR i śmigłowców)"}</>
+    : "brak w zasięgu odbiorników"}<span className="muted"> · ADSB.lol (ODbL); nisko lecące śmigłowce bywają niewidoczne</span></li>;
+}
+
 function AidLine({ a, kind }: { a: DepAid; kind: "sor" | "lpr" }) {
   return <li data-aid={kind}><b>{a.name}</b> — {km(a.km)} {dir8(a.brg)}
     {kind === "lpr" && <> · lot ok. {a.min} min · {a.onDuty ? (a.h24 ? "dyżur całodobowy" : "dyżur teraz (7–20)") : <b>teraz bez dyżuru</b>}</>}
@@ -132,6 +162,7 @@ export function DepartureBody({ d, sample }: { d: Departure; sample?: boolean })
         <ul className="dep-list plain small" data-testid="dep-aid">
           {d.sor.length ? d.sor.map((a) => <AidLine key={a.name} a={a} kind="sor" />) : <li className="muted">SOR: brak w źródłach</li>}
           {d.lpr.map((a) => <AidLine key={a.name} a={a} kind="lpr" />)}
+          <AirNear lat={d.lat} lon={d.lon} />
         </ul>
         {d.sorNote && <p className="small muted">{d.sorNote}. LPR: odległość w linii prostej, czas lotu — założenie {LPR_KMH} km/h; dysponuje dyspozytor medyczny.</p>}
         <BasisView basis={d.basis.aid || []} labels={["założenie", "dane niekompletne"]} />
@@ -145,6 +176,7 @@ export function DepartureBody({ d, sample }: { d: Departure; sample?: boolean })
           {d.wind.t60 && <p className="small">Za ok. 1 h: {Math.round(d.wind.t60.kmh)} km/h z {dir8(d.wind.t60.from)}
             {Math.abs(((d.wind.t60.from - d.wind.from + 540) % 360) - 180) >= 45 ? <b> — zmiana kierunku ≥ 45°</b> : ""}</p>}
         </> : <p className="muted">{d.windNote || "Wiatr: brak w źródłach"}</p>}
+        <AirQuality lat={d.lat} lon={d.lon} />
       </Sec>
 
       <Sec id="zagrozenia" n={7} title="Zagrożenia i ostrzeżenia (prognoza 72 h)" basis={d.basis.hazards}>

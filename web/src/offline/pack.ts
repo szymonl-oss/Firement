@@ -67,6 +67,7 @@ export async function planArea(lat: number, lon: number): Promise<OfflinePlan> {
   add(api("/api/delta/meta"));
   (meta?.days || [0, 1, 2]).forEach((_: any, k: number) => add(api(`/api/delta/hazards?k=${k}`)));
   add(api("/api/delta/sor"));
+  add(api("/api/osint/airq"));          // ostatni odczyt GIOŚ (w karcie z godziną danych)
   // demo: komórki są w plikach zbiorczych po rodzicu H3 r3 (api.ts staticGet), serwer: zapytanie na komórkę
   const r3 = [...new Set(cells.map((c) => cellToParent(c, 3)))];
   if (STATIC) for (const p of r3) { add(`/data/area/at/${p}.json`); add(`/data/delta/cell/${p}.json`); }

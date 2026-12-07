@@ -28,6 +28,10 @@ export const GROUPS: Group[] = [
     { id: "fwi", label: "FWI na stacjach IMGW" },
     { id: "effis", label: "FWI EFFIS (Copernicus)", source: "EFFIS" },
   ] },
+  { id: "osint", label: "Powietrze i lotnictwo", layers: [
+    { id: "airq", label: "Jakość powietrza (stacje GIOŚ)", hint: "indeks ogólny 0–5 i wskaźniki PM10, PM2,5, NO₂, SO₂, O₃; dym z pożaru, wsparcie przy zdarzeniu chemicznym — odczyt stacji, nie pomiar w miejscu zdarzenia; demo: kopia z eksportu dziennego", source: "GIOŚ — Państwowy Monitoring Środowiska" },
+    { id: "aircraft", label: "Statki powietrzne (ADS-B)", hint: "wokół środka kadru, od przybliżenia 7, odświeżanie co 60 s; wyróżnione LPR, śmigłowce i typy używane do gaszenia; nisko lecące śmigłowce bywają niewidoczne", source: "ADSB.lol (dane ODbL)" },
+  ] },
   { id: "infra", label: "Infrastruktura", layers: [
     { id: "bigareas", label: "Duże obiekty (obrysy)", hint: "jeziora i zbiorniki ≥ 1 km², lotniska, elektrownie, kopalnie, bazy paliw, porty, zakłady Seveso — cały obszar zamiast punktu; mniejsze od progu czytelności jako punkt", source: "OpenStreetMap (© współtwórcy OSM); zakłady Seveso: GIOŚ + teren z OSM" },
     { id: "hotinfra", label: "Zagrożona infrastruktura", hint: "obiekty krytyczne w komórkach z zagrożeniem ≥ wysokie w 72 h; obwódka = poziom", source: "OSM + silnik Delta" },

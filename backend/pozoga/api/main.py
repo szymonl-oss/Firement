@@ -447,6 +447,7 @@ from .routing import router as routing_router  # noqa: E402
 from .swarm import router as swarm_router  # noqa: E402
 from .plans import router as plans_router  # noqa: E402
 from .objects_pl import router as objects_pl_router  # noqa: E402
+from .osint import router as osint_router  # noqa: E402
 
 app.middleware("http")(auth_middleware)
 app.include_router(auth_router)
@@ -464,6 +465,7 @@ app.include_router(routing_router)
 app.include_router(swarm_router)
 app.include_router(plans_router)
 app.include_router(objects_pl_router)
+app.include_router(osint_router)
 
 
 def _ai_observer_loop():

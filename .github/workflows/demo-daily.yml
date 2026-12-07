@@ -90,6 +90,7 @@ jobs:
           python -m pozoga.export_static teraz
           # zmierzony błąd prognozy ICON na stacjach (z wx_skill) — karta zdarzenia w demo
           python -m pozoga.export_static wx || echo "::warning::eksport wx/skill.json nie powiódł się"
+          python -m pozoga.export_static osint || echo "::warning::eksport źródeł dodatkowych (GIOŚ) nie powiódł się"
           # ćwiczenie na żywo z AI (nagranie przez backend, dostawca offline) — błąd nie wstrzymuje wydania
           python -m pozoga.export_static live || echo "::warning::nagranie ćwiczenia na żywo nie powiodło się"
       - name: Walidacja przed publikacją

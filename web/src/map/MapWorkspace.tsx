@@ -24,6 +24,8 @@ import { BaseBar, buildOverlay, type Overlay } from "./Place";
 import { CADASTRE, useBasemap } from "./basemap";
 import { LEVEL_NAMES } from "../ui";
 import { useRadar, buildRadar } from "./layers/radar";
+import { useAirq, buildAirq, airqAgeH, hhmm as aqTime } from "./layers/airq";
+import { useAircraft, buildAircraft, acKind, AC_MIN_ZOOM } from "./layers/aircraft";
 import { useObserved, buildObserved } from "./layers/observed";
 import { useRadarAccum, buildRadarAccum, hhmm, calText } from "./layers/radar24";
 import type { Selection, Focus } from "./types";
@@ -396,6 +398,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const bigStale = isStale(src.bigareas);
   const getMapFn = useCallback(() => mapApi.current?.map() ?? null, []);
   const objData = useObjectsPsp(on, zoom, getMapFn);
+  const airq = useAirq(on.has("airq") && ready);
+  const airqL = useMemo(() => buildAirq(airq, { on: on.has("airq"), tip, zoom }), [airq, on, zoom >= 8]);
+  const ac = useAircraft(on.has("aircraft") && ready, getMapFn);
   const objL = useMemo(() => buildObjectsPsp({ data: objData, on, zoom, selKey: sel?.type === "psp" ? selId : undefined, tip, pick }),
     [objData.rows.length, objData.ver, objData.view, objData.density, objData.dense, objData.cats.join(","), on, Math.floor(zoom * 2), sel]);
   const bigL = useMemo(() => buildBigAreas({ on, feats: bigFeats, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick, dim: bigStale }),
@@ -433,6 +438,16 @@ export default function MapWorkspace({ ext }: { ext: External }) {
         rows.push({ id: `obj:${c.id}`, shown: objData.loading ? "wczytywanie…" : `${fmt(n)} w kadrze` });
       }
     }
+    if (on.has("airq")) {
+      const n = airq?.s.length ?? 0, bad = airq?.s.filter((x) => (x.idx ?? 0) >= 3).length ?? 0, age = airqAgeH(airq);
+      rows.push({ id: "airq", shown: airq ? `${n} stacji${bad ? `, ${bad} z indeksem dostateczny lub gorszym` : ""}` : "wczytywanie…",
+        hidden: age != null && age > 3 ? { text: `dane sprzed ${Math.round(age)} h — kopia z eksportu dziennego` } : undefined });
+    }
+    if (on.has("aircraft")) {
+      const n = ac.data?.ac.length ?? 0, sp = ac.data?.ac.filter((a) => acKind(a) !== "other").length ?? 0;
+      rows.push(zoom < AC_MIN_ZOOM ? { id: "aircraft", hidden: { text: `od przybliżenia ${AC_MIN_ZOOM} (kadr ≤ ok. 150 km)`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(AC_MIN_ZOOM + 0.2) } } }
+        : { id: "aircraft", shown: ac.err ? `niedostępne (${ac.err})` : ac.data ? `${n} w promieniu ${Math.round(ac.data.r * 1.852)} km${sp ? `, w tym ${sp} LPR / śmigłowce / gaśnicze` : ""}` : "wczytywanie…" });
+    }
     if (on.has("psp")) { const n = forces.units.filter((u: any) => u[2] === "PSP").length; rows.push({ id: "psp", shown: `${n} jednostek` }); }
     if (on.has("osp")) {
       const n = forces.units.filter((u: any) => u[2] !== "PSP" && u[3]).length;
@@ -445,7 +460,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       : { id, hidden: { text: `${c.label} — od przybliżenia ${c.minzoom} (usługa GUGiK)`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(c.minzoom + 0.2) } } });
     return rows;
   }, [on, hz.cells, hz.warn, hazard, minLevel, hiddenModerate, shownRecs, recs, bigFeats, Math.floor(zoom * 2), hot, forces.units,
-    objData.rows.length, objData.density, objData.dense, objData.loading, objData.view]);
+    objData.rows.length, objData.density, objData.dense, objData.loading, objData.view, airq, ac.data, ac.err]);
   const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
     [on, hot, kinds, zoom < 6.5, zoom >= 10, sel]);
   const zoomTo = useCallback((lat: number, lon: number, z: number) => setFocus({ lat, lon, zoom: z }), []);
@@ -455,6 +470,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
     [on, shownRecs, selRec, minLevel, zq]);
   const radar = useRadar(on.has("radar"), !mode);
   const radarL = useMemo(() => buildRadar(radar, { on: on.has("radar") && !mode, tip }), [radar, on, mode]);
+  const acL = useMemo(() => buildAircraft(ac.data, { on: on.has("aircraft"), tip, zoom }), [ac.data, on, zoom >= 9, zoom >= 10.5]);
   // zalew z satelity: stan rzeczywisty — ostatnia obserwacja; odtworzenie — do dnia wydania; dzień historyczny — do tego dnia;
   // ćwiczenia (scenariusze syntetyczne) — brak
   const obsDate = time.kind === "hist" ? time.t : replay ? (rday || null) : mode ? null : undefined;
@@ -547,9 +563,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const startMeasure = (t: "LineString" | "Polygon") => startDrawRef.current?.(t, (g: any) => setTimeout(() => pick({ type: "measure", id: String(Date.now()), props: g }), 0),   // po zwolnieniu trybu rysowania
     t === "LineString" ? "Zmierz: klikaj kolejne punkty linii" : "Pole: klikaj wierzchołki obszaru");
   const ovL = useMemo(() => buildOverlay(overlay), [overlay]);
-  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...objL, ...hotL, ...fireL, ...radarL, ...recL,
+  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...objL, ...hotL, ...fireL, ...airqL, ...radarL, ...acL, ...recL,
     ...planL, ...tacL, ...callsL, ...liveL, ...depL, ...drawL, ...ovL],
-    [underL, rainL, obsL, hzL, covL, bigL, infraL, objL, fireL, forceL, hotL, radarL, recL, planL, tacL, callsL, liveL, depL, drawL, ovL]);
+    [underL, rainL, obsL, hzL, covL, bigL, infraL, objL, fireL, forceL, hotL, airqL, radarL, acL, recL, planL, tacL, callsL, liveL, depL, drawL, ovL]);
 
   // panel boczny otwiera się sam, gdy jest w nim coś do zrobienia — dopóki użytkownik sam go nie zamknął / otworzył
   const hasWork = !!sel || openLive.length > 0 || newCalls.length > 0 || pendingAi > 0 || shownRecs.length > 0 || !!params.get("panel");
@@ -612,6 +628,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
             Radar {hhmm(radar.ts)}: {radar.cells.length
               ? `${radar.cells.length} ${radar.cells.length === 1 ? "komórka burzowa" : "komórek burzowych"}`
               : "brak burz ≥ 45 dBZ"}{radar.stale ? " · dane opóźnione" : ""}</div>}
+          {on.has("airq") && airq && <div className="map-note small" title={airq.zrodlo}>
+            Powietrze GIOŚ: odczyt stacji {aqTime(airq.s.reduce((m, x) => (x.at && x.at > m ? x.at : m), ""))}{(airqAgeH(airq) ?? 0) > 3 ? " (kopia z eksportu dziennego)" : ""} — nie pomiar w miejscu zdarzenia</div>}
+          {on.has("aircraft") && ac.data && zoom >= AC_MIN_ZOOM && <div className="map-note small" title="ADS-B widzi tylko statki z transponderem w zasięgu odbiorników społecznościowych; nisko lecące śmigłowce bywają niewidoczne.">
+            ADS-B {new Date(ac.data.t).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}: ADSB.lol (ODbL) · brak na mapie ≠ brak w powietrzu</div>}
           {on.has("prob") && time.delta && hz.cells.length > 0 && !hz.cells.some((c: any) => c.p != null) && <div className="map-note small"
             title={!mode && ensInfo?.members ? `Prognoza zespołowa ECMWF: ${ensInfo.members} członków${ensInfo.run ? `, bieg ${new Date(ensInfo.run).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}.` : undefined}>
             {!mode && ensInfo?.members

@@ -1519,6 +1519,52 @@ więc tekst nie wychodzi do sieci; bez lokalnego głosu pojawia się jawny komun
 (17 kroków: service worker, pobranie powiatu, `setOffline(true)`, karta bez sieci, tryb kabiny i nocny, czytanie).
 Parametr `?nosw` wyłącza service worker.
 
+### Powietrze i lotnictwo (etap Y3)
+
+Nowa grupa warstw mapy **„Powietrze i lotnictwo”** i dwie linie w karcie wyjazdowej.
+
+**Jakość powietrza GIOŚ** (`backend/pozoga/ingest/airq.py`, `/api/osint/airq`):
+* indeks ogólny 0–5 i indeksy wskaźników PM10, PM2,5, NO₂, SO₂, O₃ na ok. 290 stacjach Państwowego Monitoringu
+  Środowiska (w danej godzinie indeks ma zwykle ok. 210 stacji);
+* API `api.gios.gov.pl/pjp-api/v1/rest` jest otwarte i bez klucza, ale nie pozwala na odczyt z przeglądarki z innej
+  domeny, więc dane idą przez serwer (harmonogram co godzinę, minuta 25) albo przez eksport demo
+  (`export_static osint` w `demo-daily`);
+* w demo to **kopia z eksportu dziennego**: mapa i karta zawsze pokazują godzinę danych, a przy danych starszych niż 3 h
+  piszą to wprost;
+* karta wyjazdowa (sekcja „Wiatr”) pokazuje najbliższą stację do 30 km z kategorią, wskaźnikami, odległością,
+  kierunkiem i godziną, z dopiskiem „odczyt stacji, nie pomiar w miejscu — przy dymie i zdarzeniu chemicznym tylko tło”.
+
+**Statki powietrzne (ADS-B):**
+* warstwa włączana ręcznie: zapytanie wokół środka kadru, promień ≤ 40 mil morskich (ok. 74 km), od przybliżenia 7,
+  odświeżanie co 60 s i po przesunięciu mapy, tylko gdy warstwa jest włączona;
+* wyróżnione:
+  * LPR (rejestracja SP-HX…, flota EC135 LPR, albo znak wywoławczy LPR…);
+  * śmigłowce (kategoria ADS-B A7);
+  * typy używane do gaszenia (M-18 Dromader, Air Tractor, Canadair) — **założenie**, bo te typy latają też rolniczo;
+* karta wyjazdowa (sekcja „Dojazd i siły”): „statki powietrzne w 10 km” z odległością i wysokością.
+
+Źródło to **ADSB.lol** (dane ODbL, bez klucza). OpenSky Network, planowany pierwotnie, nie odpowiadał z naszej
+infrastruktury (połączenie zrywane), a ADSB.lol nie pozwala na zapytania z przeglądarki (CORS). Dlatego zapytania idą
+przez pośrednika:
+* serwer: `/api/osint/aircraft` w `backend/pozoga/api/osint.py`, pamięć 30 s;
+* demo: funkcja Vercel `web/api/osint/aircraft.js`, ten sam adres i kształt odpowiedzi, odpowiedź w CDN 30 s;
+* dzienny limit ADSB.lol to ok. 500 zapytań na adres IP — przy wielu użytkownikach demo może chwilowo pisać
+  „niedostępne”.
+
+Ograniczenia: brak statku na mapie nie znaczy, że go nie ma — nisko lecące śmigłowce bywają poza zasięgiem
+odbiorników, a część statków nie nadaje ADS-B. Bez sieci karta pisze „niedostępne”.
+
+**Utrudnienia GDDKiA — brak otwartego strumienia:**
+* Krajowy Punkt Dostępowy (DATEX II) wymaga umowy i certyfikatu;
+* stary plik `utrdane.xml` przekierowuje na stronę główną GDDKiA;
+* serwis `drogi.gddkia.gov.pl` blokuje zapytania automatyczne;
+* warstwa „Utrudnienia drogowe GDDKiA” w Geoportalu (od 29.10.2026) nie ma opublikowanego adresu usługi WMS/WFS.
+
+Warstwy nie dodajemy. Do sprawdzenia, gdy GUGiK opublikuje adres usługi.
+
+**Testy:** `node web/e2e/osint.cjs URL` (11 kroków; lokalnie odpowiedź pośrednika ADS-B jest składana w teście
+z prawdziwego zapytania do ADSB.lol), `tests/test_osint.py`.
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -1532,6 +1578,8 @@ Parametr `?nosw` wyłącza service worker.
 | OpenStreetMap | remizy, budynki, drogi, kolej | ODbL, © współtwórcy OpenStreetMap |
 | IBL / traxelektronik.pl | dzienny stopień zagrożenia pożarowego lasów | dane publiczne; pobierane z umiarem, tylko w sezonie |
 | EFFIS (JRC) | warstwa WMS FWI w UI | © European Union, EFFIS |
+| GIOŚ (api.gios.gov.pl, PMŚ) | indeks jakości powietrza na stacjach | dane publiczne; „Źródło: GIOŚ” |
+| ADSB.lol | pozycje statków powietrznych (ADS-B) | ODbL; tylko w trybie niekomercyjnym, z umiarem (limit na IP) |
 | CARTO basemap | podkład mapy | © CARTO, © OpenStreetMap |
 | GUGiK — ortofotomapa (WMS ORTO Standard/HighResolution) | podkład Ortofoto | zasób otwarty, art. 40a Prawa geodezyjnego i kartograficznego; „Ortofotomapa © GUGiK” |
 | GUGiK — NMT 1 m przez Mapterhorn (`tiles.mapterhorn.com`) | rzeźba, 3D, warstwice, wysokość i profil | NMT: zasób otwarty GUGiK; kafle Mapterhorn z przypisaniem źródeł (poza PL Copernicus GLO-30) |
