@@ -40,7 +40,8 @@ async function mockOutages(p) {
 
 (async () => {
   const b = await launch();
-  const p = await page(b, { area: "pl", serviceWorkers: LOCAL ? "block" : "allow", init: { "pozoga.layers.mapa4": JSON.stringify(["airq", "aircraft"]) } });
+  // service worker blokowany: page.route nie widzi zapytań obsłużonych przez SW (pamięć offline testuje offline.cjs)
+  const p = await page(b, { area: "pl", serviceWorkers: "block", init: { "pozoga.layers.mapa4": JSON.stringify(["airq", "aircraft"]) } });
   await mockAircraft(p);
   const acReq = [];
   p.on("request", (r) => { if (/\/api\/osint\/aircraft/.test(r.url())) acReq.push(r.url()); });
@@ -90,7 +91,7 @@ async function mockOutages(p) {
   ok(p.errs.length === 0, "bez błędów strony " + p.errs.slice(0, 3).join(" | "));
 
   // 5. wyłączenia prądu: warstwa z obszarami i karta w obszarze awarii / wyłączenia
-  const q = await page(b, { area: "pl", serviceWorkers: LOCAL ? "block" : "allow", init: { "pozoga.layers.mapa4": JSON.stringify(["outages", "snow", "obj:ludzie"]) } });
+  const q = await page(b, { area: "pl", serviceWorkers: "block", init: { "pozoga.layers.mapa4": JSON.stringify(["outages", "snow", "obj:ludzie"]) } });
   await mockOutages(q);
   await q.goto(`${base}/#/mapa/pl?ll=51.0,19.5,6`);
   await settle(q, 20000);

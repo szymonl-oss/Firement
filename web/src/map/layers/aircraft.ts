@@ -63,12 +63,18 @@ export function useAircraft(on: boolean, getMap: () => any) {
       fetchAircraft(c.lat, c.lng, halfKm / NM).then((x) => { if (alive) { setD(x); setErr(null); } })
         .catch((e) => alive && setErr(String(e?.message || e)));
     };
-    load(true);
     const iv = setInterval(() => load(true), 60_000);
-    const m = getMap();
     const mv = () => { clearTimeout(timer); timer = setTimeout(() => load(), 800); };
-    m?.on("moveend", mv);
-    return () => { alive = false; clearInterval(iv); clearTimeout(timer); m?.off("moveend", mv); };
+    // mapa bywa jeszcze niegotowa przy włączeniu warstwy z zapisanych ustawień — podpinamy się, gdy już jest
+    let m: any = null, wait: any = null;
+    const attach = () => {
+      m = getMap();
+      if (!m) { if (alive) wait = setTimeout(attach, 500); return; }
+      m.on("moveend", mv);
+      load(true);
+    };
+    attach();
+    return () => { alive = false; clearInterval(iv); clearTimeout(timer); clearTimeout(wait); m?.off("moveend", mv); };
   }, [on]);
   return { data: on ? d : null, err: on ? err : null };
 }
