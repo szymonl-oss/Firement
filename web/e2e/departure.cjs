@@ -45,6 +45,17 @@ const sec = (p, id) => p.locator(`[data-testid=dep-panel] .dep-sec[data-sec=${id
   await p.waitForTimeout(1500);
   const ds = await deckState(p);
   ok(ds.ids.includes("dep-ring") && ds.ids.includes("dep-here") && ds.ids.includes("dep-pt"), "mapa: okrąg 300 m, obrys obiektu, punkt — " + ds.ids.filter((x) => x.startsWith("dep-")).join(", "));
+  // (Y1) trasa z najbliższej JRG (graf województwa w przeglądarce), historia KSRG gminy, SOR i LPR
+  await p.waitForSelector("[data-testid=dep-route]:not([data-state=wait])", { timeout: 90000 }).catch(() => {});
+  const rt = p.locator("[data-testid=dep-route]");
+  const rState = await rt.getAttribute("data-state").catch(() => null), rTxt = (await rt.innerText().catch(() => "")).replace(/\s+/g, " ");
+  ok(rState === "ok" && /\d+,\d km, ok\. \d+ min/.test(rTxt) && /graf dróg: woj\. małopolskie|obszar|api/.test(rTxt + rState), "trasa JRG → miejsce: " + rTxt.slice(0, 160));
+  await p.waitForTimeout(800);
+  ok((await deckState(p)).ids.includes("dep-route"), "mapa: linia trasy");
+  const hist = await sec(p, "historia");
+  ok(/średnio na rok \(2021–2025\)/.test(hist) && /pożary/.test(hist) && /miejscowe zagrożenia/.test(hist), "KSRG gminy: " + hist.split("\n").slice(2, 5).join(" · ").slice(0, 140));
+  const aid = await p.locator("[data-testid=dep-aid]").innerText();
+  ok(/SOR|Szpital|szpital/i.test(aid) && /LPR Kraków/.test(aid) && /lot ok\. \d+ min/.test(aid), "SOR i LPR: " + aid.replace(/\n/g, " | ").slice(0, 180));
   await p.screenshot({ path: out + "/1_szkola.png" });
 
   // 2. kopiuj tekst do radia
@@ -57,7 +68,7 @@ const sec = (p, id) => p.locator(`[data-testid=dep-panel] .dep-sec[data-sec=${id
   // 3. druk A4
   await p.click("[data-testid=dep-print]");
   await p.waitForSelector("[data-testid=dep-print-page]", { timeout: 8000 });
-  ok(await p.locator("[data-testid=dep-print-page] .dep-sec").count() >= 8, "druk A4: 8 sekcji karty");
+  ok(await p.locator("[data-testid=dep-print-page] .dep-sec").count() >= 9, "druk A4: 9 sekcji karty");
   await p.screenshot({ path: out + "/2_druk.png", fullPage: true });
   await p.locator(".print-wrap button:has-text('Zamknij')").first().click();
 

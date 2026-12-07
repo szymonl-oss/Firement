@@ -6,10 +6,10 @@ import { BasisView } from "../live/ai";
 import { cleanName, LEVEL_NAMES } from "../ui";
 import { Close } from "../icons";
 import { DANGER_KINDS, NEAR_M, HERE_M, WATER_POINT_M, dir8, dir8pl, downwind, fmtM, type Hit } from "./core";
-import type { Departure } from "./card";
+import { monthName, LPR_KMH, type Departure, type DepAid } from "./card";
 
 const deg = (x: number) => `${Math.round(x)}°`;
-const short = (s: string) => cleanName(s).replace(/Jednostka Ratowniczo-Gaśnicza Państwowej Straży Pożarnej/i, "JRG PSP")
+const short = (s: string) => cleanName(s).replace(/Jednostka Ratowniczo-Gaśnicza Państwowej Straży Pożarnej/i, "JRG PSP").replace(/Jednostka Ratowniczo-Gaśnicza/i, "JRG")
   .replace(/Ochotnicza Straż Pożarna/i, "OSP");
 
 function Sec({ id, n, title, basis, labels, children }: { id: string; n: number; title: string; basis?: any[]; labels?: string[]; children: React.ReactNode }) {
@@ -36,6 +36,29 @@ function ObjLine({ h, no }: { h: Hit; no?: number }) {
       {bits.length > 0 && <div className="small">{bits.join(" · ")}</div>}
       <div className="small muted">źródła: {r.sources.join(" + ")}{r.confirmed ? " (potwierdzony)" : ""}</div>
     </li>
+  );
+}
+
+const km = (x: number) => `${x < 10 ? x.toFixed(1).replace(".", ",") : Math.round(x)} km`;
+function AidLine({ a, kind }: { a: DepAid; kind: "sor" | "lpr" }) {
+  return <li data-aid={kind}><b>{a.name}</b> — {km(a.km)} {dir8(a.brg)}
+    {kind === "lpr" && <> · lot ok. {a.min} min · {a.onDuty ? (a.h24 ? "dyżur całodobowy" : "dyżur teraz (7–20)") : <b>teraz bez dyżuru</b>}</>}
+    {a.note && <span className="muted"> ({a.note})</span>}</li>;
+}
+
+function RouteBlock({ d }: { d: Departure }) {
+  const r = d.route;
+  if (r === undefined || (r === null && !d.reach.psp.length)) return null;
+  if (r === null) return <p className="small muted" data-testid="dep-route" data-state="wait">Trasa z najbliższej JRG: liczę (graf dróg województwa)…</p>;
+  if (r.error || r.time_s == null) return <p className="small" data-testid="dep-route" data-state="none">Trasa{r.from ? ` z ${short(r.from)}` : ""}: <span className="muted">{r.error || "brak"}</span></p>;
+  return (
+    <div className="dep-route" data-testid="dep-route" data-state="ok">
+      <p>Trasa z <b>{short(r.from)}</b> (wóz ciężki): <b>{(r.length_m! / 1000).toFixed(1).replace(".", ",")} km, ok. {Math.round(r.time_s / 60)} min</b></p>
+      {r.warnings.length > 0 ? <ul className="dep-list plain small">{r.warnings.map((w) => <li key={w} className="warn">⚠ {w}</li>)}</ul>
+        : <p className="small">Bez brodów, dróg gruntowych i mostów z limitem na trasie (wg OSM).</p>}
+      <p className="small muted">Trasa omija odcinki z limitem tonażu / wysokości poniżej wozu ciężkiego (OSM maxweight / maxheight — oznaczenia niepełne).
+        {r.via === "demo" ? ` Liczone w przeglądarce (${r.graph}).` : ""} Na mapie — linia przerywana.</p>
+    </div>
   );
 }
 
@@ -100,7 +123,15 @@ export function DepartureBody({ d, sample }: { d: Departure; sample?: boolean })
           {rc.n20 != null && <> · JRG PSP w 20 min: {rc.n20}</>}</p> : <p className="muted">Dojazd z modelu: brak w źródłach dla tej komórki.</p>}
         {rc.psp.length > 0 && <ul className="dep-list plain small">{rc.psp.map((u, k) => <li key={k}>{short(u.name)} — {Math.round(u.minutes)} min{u.status ? ` · ${u.status}` : ""}
           {Object.keys(u.equipment).length > 0 && <span className="muted"> · {Object.entries(u.equipment).map(([t, n]) => `${t}×${n}`).join(" ")}</span>}</li>)}</ul>}
-        <p className="small muted">Czasy z modelu sieci drogowej (średnie prędkości), bez korków i zamknięć. Trasa szczegółowa: „Trasa tutaj” w karcie miejsca.</p>
+        <RouteBlock d={d} />
+        <p className="small muted">Czasy z modelu sieci drogowej (średnie prędkości), bez korków i zamknięć.</p>
+        <h4 className="dep-h4">Pomoc medyczna</h4>
+        <ul className="dep-list plain small" data-testid="dep-aid">
+          {d.sor.length ? d.sor.map((a) => <AidLine key={a.name} a={a} kind="sor" />) : <li className="muted">SOR: brak w źródłach</li>}
+          {d.lpr.map((a) => <AidLine key={a.name} a={a} kind="lpr" />)}
+        </ul>
+        {d.sorNote && <p className="small muted">{d.sorNote}. LPR: odległość w linii prostej, czas lotu — założenie {LPR_KMH} km/h; dysponuje dyspozytor medyczny.</p>}
+        <BasisView basis={d.basis.aid || []} labels={["założenie", "dane niekompletne"]} />
       </Sec>
 
       <Sec id="warunki" n={6} title="Wiatr — dokąd idzie dym" basis={d.basis.wind}>
@@ -119,7 +150,18 @@ export function DepartureBody({ d, sample }: { d: Departure; sample?: boolean })
           : <p className="muted">Brak zagrożeń w komórce w horyzoncie prognozy.</p>}
       </Sec>
 
-      <Sec id="braki" n={8} title="Czego karta nie wie">
+      <Sec id="historia" n={8} title="Co tu się zwykle dzieje (gmina)" basis={d.basis.ksrg || []}>
+        {d.ksrg ? <>
+          <p className="small">Interwencje KSRG w gminie, średnio na rok ({d.ksrg.lata[0]}–{d.ksrg.lata[1]}):</p>
+          <ul className="dep-list plain dep-ksrg" data-testid="dep-ksrg">{d.ksrg.rows.map((r) => <li key={r.kind} data-kind={r.kind}>
+            <b>{r.perYear < 10 ? r.perYear.toFixed(1).replace(".", ",") : Math.round(r.perYear)}</b> — {r.label}</li>)}</ul>
+          {(d.ksrg.peakP != null || d.ksrg.peakMZ != null) && <p className="small">Najwięcej:
+            {d.ksrg.peakP != null && <> pożarów — <b>{monthName(d.ksrg.peakP)}</b></>}{d.ksrg.peakP != null && d.ksrg.peakMZ != null && ";"}
+            {d.ksrg.peakMZ != null && <> miejscowych zagrożeń — <b>{monthName(d.ksrg.peakMZ)}</b></>}</p>}
+        </> : <p className="muted">Historia interwencji: brak w źródłach dla tej gminy.</p>}
+      </Sec>
+
+      <Sec id="braki" n={9} title="Czego karta nie wie">
         <ul className="dep-list plain small">{d.unknown.map((u) => <li key={u.what}><b>{u.what}</b> — {u.why}</li>)}</ul>
       </Sec>
       <p className="small muted">Karta złożona automatycznie {new Date(d.made).toLocaleString("pl-PL")} z danych systemu; wspiera decyzję, nie zastępuje rozpoznania.</p>

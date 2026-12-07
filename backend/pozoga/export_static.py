@@ -165,30 +165,34 @@ def export_delta(ex: "Exporter") -> None:
 def export_reach(ex: "Exporter") -> None:
     """Dojazd z modelu dla każdej komórki H3 r6 w Polsce (karta wyjazdowa w demo, poza komórkami z delta/cell):
     czas najbliższej JRG PSP i OSP, liczba JRG w 20 min, hydranty z OSM, 2 najbliższe JRG z minutami.
-    Shardy H3 r3: delta/reach/{rodzic}.json = {"u": [nazwy JRG], "c": {h3: [t_psp, t_osp, n_psp_20, hydranty, [[u, min], …]]}}."""
+    Shardy H3 r3: delta/reach/{rodzic}.json = {"u": [[nazwa, lat, lon, rodzaj], …], "c": {h3: [t_psp, t_osp, n_psp_20, hydranty,
+    [[u, min], …]]}}. Do tego delta/sor.json: szpitale z SOR wg OSM (emergency=yes) dla karty wyjazdowej."""
     cells = db.query_rows("SELECT h3, t_psp, t_osp, n_psp_20, hydrants FROM grid_cell")
     if not cells:
         log.warning("dojazd z modelu: brak komórek — pomijam")
         return
     near: dict[str, list] = {}
-    for r in db.query_rows("""SELECT h3, name, minutes FROM (
-                                SELECT r.h3, s.name, r.minutes, row_number() OVER (PARTITION BY r.h3 ORDER BY r.minutes) k
+    for r in db.query_rows("""SELECT h3, name, minutes, lat, lon, kind FROM (
+                                SELECT r.h3, s.name, r.minutes, s.kind, ST_Y(s.geom) lat, ST_X(s.geom) lon,
+                                       row_number() OVER (PARTITION BY r.h3 ORDER BY r.minutes) k
                                 FROM station_reach r JOIN fire_station s ON s.id = r.station_id) x
                               WHERE k <= 2 ORDER BY h3, minutes"""):
-        near.setdefault(r["h3"], []).append((r["name"], r["minutes"]))
+        near.setdefault(r["h3"], []).append(((r["name"], r.get("lat"), r.get("lon"), r.get("kind")), r["minutes"]))
     shards: dict[str, dict] = {}
     for c in cells:
         sh = shards.setdefault(h3.cell_to_parent(c["h3"], CELL_SHARD_RES), {"u": [], "c": {}})
         ui = []
-        for name, mins in near.get(c["h3"], []):
-            if name not in sh["u"]:
-                sh["u"].append(name)
-            ui.append([sh["u"].index(name), round(float(mins), 1)])
+        for (name, la, lo, kind), mins in near.get(c["h3"], []):
+            u = [name, None if la is None else round(float(la), 5), None if lo is None else round(float(lo), 5), kind]
+            if u not in sh["u"]:
+                sh["u"].append(u)
+            ui.append([sh["u"].index(u), round(float(mins), 1)])
         f = lambda v: None if v is None else round(float(v), 1)  # noqa: E731
         sh["c"][c["h3"]] = [f(c["t_psp"]), f(c["t_osp"]), c["n_psp_20"], c["hydrants"], ui]
     for parent, v in shards.items():
         ex.write(f"delta/reach/{parent}.json", v)
     log.info("dojazd z modelu: %d komórek w %d shardach", len(cells), len(shards))
+    ex.save("/api/delta/sor")
 
 
 def export_team(ex: "Exporter") -> None:
@@ -588,6 +592,74 @@ def run_routing(out: Path = OUT_DEFAULT) -> list[dict]:
     return idx
 
 
+DROP_ROUTE_CLASSES = ("track", "service")     # drogi leśne / polne i wewnętrzne: 52% odcinków grafu; karta liczy dojazd wozu ciężkiego
+ROUTE_BUFFER_KM = 15                          # bufor województwa (założenie): JRG z sąsiedniego województwa blisko granicy
+
+
+def export_routing_pl(out: Path = OUT_DEFAULT) -> list[dict]:
+    """Graf drogowy całej Polski dla przeglądarki, po województwach (wielokąt + 15 km), bez dróg leśnych i wewnętrznych:
+    ref/trasy/{woj}.bin.gz + ref/trasy/index.json. Do karty wyjazdowej (trasa JRG → miejsce) i trybu offline.
+    Wymaga pełnego grafu (data/derived/roads/graph.npz) — budowane lokalnie, do demo trafia paczką `ref-pl`."""
+    import gzip
+
+    import numpy as np
+    import shapely
+    from shapely import wkb
+    from .routing import browser
+    from .routing import graph as G
+    d = out / "ref" / "trasy"
+    d.mkdir(parents=True, exist_ok=True)
+    g = G.load()
+    rows = db.query_rows("""SELECT id, name, ST_AsBinary(ST_Transform(ST_Buffer(ST_Transform(geom, 2180), %s), 4326)) b
+                            FROM admin_unit WHERE level = 'woj' ORDER BY id""", (ROUTE_BUFFER_KM * 1000,))
+    idx = []
+    for r in rows:
+        w = r["id"].split(":")[1]
+        poly = wkb.loads(bytes(r["b"]))
+        x0, y0, x1, y1 = poly.bounds
+        pre = (g["node_lon"] >= x0) & (g["node_lon"] <= x1) & (g["node_lat"] >= y0) & (g["node_lat"] <= y1)
+        mask = np.zeros(len(pre), bool)
+        ii = np.flatnonzero(pre)
+        mask[ii] = shapely.contains_xy(poly, g["node_lon"][ii], g["node_lat"][ii])
+        sub = G.subgraph(g, None, node_mask=mask, drop_classes=DROP_ROUTE_CLASSES)
+        tmp = d / f"{w}.bin"
+        info = browser.export(f"woj-{w}", None, tmp, g=sub)
+        raw = tmp.read_bytes()
+        (d / f"{w}.bin.gz").write_bytes(gzip.compress(raw, 6))
+        tmp.unlink()
+        idx.append({"woj": w, "name": r["name"], "file": f"{w}.bin.gz", "bbox": info["bbox"], "nodes": info["nodes"],
+                    "edges": info["edges"], "bytes": (d / f"{w}.bin.gz").stat().st_size, "raw": len(raw)})
+        log.info("trasy %s %s: %d węzłów, %d odcinków, %.1f MB (gz %.1f MB)", w, r["name"], info["nodes"], info["edges"],
+                 len(raw) / 1e6, idx[-1]["bytes"] / 1e6)
+    meta = {"woj": idx, "bufor_km": ROUTE_BUFFER_KM, "pominiete_klasy": list(DROP_ROUTE_CLASSES),
+            "zrodlo": "OpenStreetMap (ODbL) — graf dróg Pożoga", "data": date.today().isoformat()}
+    (d / "index.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    return idx
+
+
+def export_ksrg_gminy(out: Path = OUT_DEFAULT) -> int:
+    """Historia interwencji KSRG per gmina (ksrg_hist.by_woj) → ref/ksrg/{woj}.json. Tabeli psp_daily nie ma w zrzucie demo,
+    więc pliki buduje się lokalnie i dostarcza paczką `ref-pl`."""
+    from . import ksrg_hist
+    d = out / "ref" / "ksrg"
+    d.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for w, v in ksrg_hist.by_woj().items():
+        (d / f"{w}.json").write_text(json.dumps(v, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        n += len(v["g"])
+    log.info("historia KSRG: %d gmin", n)
+    return n
+
+
+def write_ref_meta(out: Path, gminy: int, trasy: list[dict]) -> dict:
+    """ref/meta.json — opis paczki ref-pl (wymagany przez fetch-demo-data.mjs)."""
+    meta = {"data": date.today().isoformat(), "ksrg_gminy": gminy, "trasy_woj": len(trasy),
+            "trasy_bajty": sum(t["bytes"] for t in trasy)}
+    (out / "ref").mkdir(parents=True, exist_ok=True)
+    (out / "ref" / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    return meta
+
+
 def run_teraz(out: Path = OUT_DEFAULT) -> None:
     """Tylko porządek informacji i obrysy: python -m pozoga.export_static teraz"""
     for f in list((out / "infra").glob("areas__*.json")) + list(out.glob("attention__*.json")):
@@ -766,6 +838,13 @@ if __name__ == "__main__":
         run_plans(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["objects_pl"]:
         run_objects_pl(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
+    elif args[:1] == ["ref_pl"]:     # graf dróg po województwach + historia KSRG (lokalnie, paczka ref-pl)
+        o = Path(args[1]) if len(args) > 1 else OUT_DEFAULT
+        n = export_ksrg_gminy(o)
+        idx = export_routing_pl(o)
+        write_ref_meta(o, n, idx)
+    elif args[:1] == ["ksrg"]:
+        export_ksrg_gminy(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     elif args[:1] == ["sluzba"]:
         run_sluzba(Path(args[1]) if len(args) > 1 else OUT_DEFAULT)
     else:

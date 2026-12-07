@@ -95,7 +95,7 @@ const ok = (c, msg) => { console.log((c ? "OK  " : "FAIL") + " " + msg); if (!c)
   const t2 = (await p.locator(".route-card .route-list li").first().innerText()).match(/(\d+) min/)[1];
   ok(+t2 >= +t1, `profil drabina: ${t2} min (średni: ${t1} min)`);
   await p.screenshot({ path: out + "/3_trasa.png" });
-  // poza obszarem ćwiczeń
+  // poza obszarem ćwiczeń (Kraków)
   await p.click(".route-card .icon-btn");
   await p.goto(base + "/#/mapa/pl?ll=50.0600,19.9400,12");
   await p.waitForTimeout(5000);
@@ -103,9 +103,11 @@ const ok = (c, msg) => { console.log((c ? "OK  " : "FAIL") + " " + msg); if (!c)
   await p.click(".card.place button:has-text('Trasa stąd')");
   await p.mouse.click(box.x + box.width * 0.55, box.y + box.height * 0.25, { button: "right" });   // nad legendą „Co widzisz”
   await p.click(".card.place button:has-text('Trasa tutaj')");
-  const outside = await p.waitForFunction(() => /obszarze ćwiczeń/.test(document.querySelector(".route-card")?.textContent || ""), null, { timeout: 20000 }).then(() => true, () => false);
+  // (Y1) poza obszarem ćwiczeń — graf województwa z paczki ref-pl (bez dróg leśnych i wewnętrznych)
+  const outside = await p.waitForFunction(() => /graf dróg: woj\. małopolskie/.test(document.querySelector(".route-card")?.textContent || "")
+    && /\d+ min/.test(document.querySelector(".route-card .route-list")?.textContent || ""), null, { timeout: 60000 }).then(() => true, () => false);
   if (!outside) { await p.screenshot({ path: out + "/fail_outside.png" }); console.log(await p.locator(".card").first().innerText().catch(() => "-")); }
-  ok(outside, "poza obszarem ćwiczeń: komunikat");
+  ok(outside, "poza obszarem ćwiczeń: trasa na grafie województwa (małopolskie)");
   ok(!errs.length, "bez błędów: " + errs.join(" | "));
   await b.close();
 })();

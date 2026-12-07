@@ -1,15 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { STATIC, fmt } from "../api";
+import { fmt } from "../api";
 import { Close } from "../icons";
 import type { Overlay } from "./Place";
 import { via as viaNames, type Profile } from "./route";
+import { routeAB, type RouteOut as Out } from "./routeClient";
 
 /** Trasa A→B dla profilu pojazdu (prawy klik na mapie → „Trasa stąd” / „Trasa tutaj”). Z serwerem: API na grafie całej
  *  Polski (`/api/route`); w demo: przeglądarka liczy na wycinku grafu obszaru ćwiczeń (Web Worker, te same czasy). */
 
 type Pt = [number, number];
 type R = { coords: Pt[]; time_s: number; length_m: number; streets: { name: string; m: number; named?: boolean }[]; warnings: string[] };
-type Out = { best: R | null; alts: R[]; graph: string; via: "api" | "demo"; ms?: number; error?: string };
 
 const PROFILES_FALLBACK: Profile[] = [
   { id: "lekki", label: "lekki (SLRt, SLOp)", mass_t: 3.5, height_m: 2.8, speed_mult: 0.95, unpaved_mult: 1.15, ford_ok: false },
@@ -21,42 +21,6 @@ const PROFILES_FALLBACK: Profile[] = [
 
 /** Końce trasy wskazane w kartach miejsca (przeżywają zamknięcie karty). */
 export const routeEnds: { a: Pt | null; b: Pt | null } = { a: null, b: null };
-
-let worker: Worker | null = null;
-let seq = 0;
-const waiting = new Map<number, (x: any) => void>();
-function work(msg: any): Promise<any> {
-  if (!worker) {
-    worker = new Worker(new URL("./route.worker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (e) => { const f = waiting.get(e.data.id); waiting.delete(e.data.id); f?.(e.data); };
-  }
-  const id = ++seq;
-  return new Promise((res) => { waiting.set(id, res); worker!.postMessage({ ...msg, id }); });
-}
-
-type Region = { name: string; file: string; bbox: [number, number, number, number] };
-let regions: Promise<Region[]> | null = null;
-const regionList = () => (regions ??= fetch("/data/routing/index.json").then((r) => (r.ok ? r.json() : [])).catch((): Region[] => []));
-const inBox = (p: Pt, b: number[]) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3];
-
-async function viaDemo(a: Pt, b: Pt, profile: string): Promise<Out> {
-  const reg = (await regionList()).find((r: Region) => inBox(a, r.bbox) && inBox(b, r.bbox));
-  if (!reg) return { best: null, alts: [], graph: "", via: "demo",
-    error: "W demo trasy liczą się w obszarze ćwiczeń (powiat kościerski i okolice). W wersji z serwerem — cała Polska." };
-  const r = await work({ url: `/data/routing/${reg.file}`, a, b, profile, alt: 2 });
-  if (!r.ok) return { best: null, alts: [], graph: reg.name, via: "demo", error: r.error };
-  return { best: r.best, alts: r.alts, graph: r.graph, via: "demo", ms: r.ms, error: r.best ? undefined : "brak przejazdu dla tego profilu" };
-}
-
-async function viaApi(a: Pt, b: Pt, profile: string): Promise<Out | null> {
-  const r = await fetch(`/api/route?from=${a[0]},${a[1]}&to=${b[0]},${b[1]}&profile=${profile}&alt=2`, { credentials: "same-origin" });
-  if (r.status === 503) return null;              // serwer bez grafu — spróbuj wycinka z demo
-  const d = await r.json();
-  if (!r.ok) return { best: null, alts: [], graph: "", via: "api", error: d.detail || `${r.status}` };
-  const conv = (f: any): R => ({ coords: f.geometry.coordinates, time_s: f.properties.time_s, length_m: f.properties.length_m,
-    streets: f.properties.streets, warnings: (f.properties.warnings || []).map((w: any) => w.text || String(w)) });
-  return { best: conv(d.route), alts: (d.alternatives || []).map(conv), graph: d.graph, via: "api" };
-}
 
 const km = (m: number) => (m >= 1000 ? `${fmt(m / 1000, 1)} km` : `${Math.round(m)} m`);
 const mins = (s: number) => `${Math.max(1, Math.round(s / 60))} min`;
@@ -72,12 +36,7 @@ export function RouteCard({ a: a0, b: b0, setOverlay, onClose }: { a: Pt; b: Pt;
   useEffect(() => {
     const k = ++run.current;
     setOut(null); setSel(0);
-    (async () => {
-      let r: Out | null = null;
-      if (!STATIC) r = await viaApi(a, b, profile).catch(() => null);
-      if (!r) r = await viaDemo(a, b, profile);
-      if (k === run.current) setOut(r);
-    })();
+    routeAB(a, b, profile, { alt: 2 }).then((r) => { if (k === run.current) setOut(r); });
   }, [a[0], a[1], b[0], b[1], profile]);   // eslint-disable-line react-hooks/exhaustive-deps
   const all = out?.best ? [out.best, ...out.alts] : [];
   useEffect(() => {
@@ -104,7 +63,7 @@ export function RouteCard({ a: a0, b: b0, setOverlay, onClose }: { a: Pt; b: Pt;
         <button className="btn small" onClick={() => setEnds([b, a])}>Zamień kierunek</button>
       </div>
       <p className="small muted">Graf dróg OpenStreetMap: jednokierunkowe, limity masy i wysokości, brody; prędkości wg klasy drogi i profilu
-        (masa i wysokość pojazdu — wartości typowe, założenie). {out?.via === "demo" ? "W demo: liczone w przeglądarce na wycinku obszaru ćwiczeń, początek i koniec dociągnięte do najbliższego skrzyżowania." : ""}
+        (masa i wysokość pojazdu — wartości typowe, założenie). {out?.via === "demo" ? `W demo: liczone w przeglądarce (${out.graph || "wycinek grafu"}), początek i koniec dociągnięte do najbliższego skrzyżowania; bez dróg leśnych i wewnętrznych poza obszarem ćwiczeń.` : ""}
         {" "}Czas bez sygnałów uprzywilejowania i korków — orientacyjny.</p>
     </div>
   );

@@ -8,12 +8,20 @@ import { toRows, attachShapes, type ObjRow } from "../map/layers/objectsRows";
 import { toPuwg92 } from "../map/terrain";
 import { parcelAt } from "../map/uldk";
 import { coldMechs } from "../ui";
+import { LPR_BASES, LPR_SOURCE, lprOnDuty } from "./lpr";
 import type { Detail, Tactical, BasisRec, IncObject } from "../live/store";
 import { pickHere, pickNear, pickWaterPoint, decodeMvt, tileOf, nearestSurface, distM, radioText, NEAR_M, HERE_M, WATER_POINT_M,
   type Hit, type Surface, type MvtLayer } from "./core";
 
 export type DepHazard = { date: string; hazard: string; level: number; reasons: string[]; name: string };
 export type DepWind = { kmh: number; from: number; gust: number | null; src: string; at: string | null; t60?: { kmh: number; from: number; gust: number | null } | null };
+export type DepUnit = { name: string; minutes: number; status: string; equipment: Record<string, number>; lat?: number; lon?: number; kind?: string };
+/** Trasa jednostka → miejsce (liczona po złożeniu karty, osobno — graf województwa ładuje się kilka sekund). */
+export type DepRoute = { from: string; time_s?: number; length_m?: number; warnings: string[]; coords: [number, number][];
+  graph: string; via: "api" | "demo"; error?: string };
+export type DepKsrg = { teryt6: string; lata: [number, number]; zrodlo: string; rows: { kind: string; label: string; perYear: number }[];
+  peakP: number | null; peakMZ: number | null; mP: number[]; mMZ: number[] };
+export type DepAid = { name: string; km: number; brg: number; lat: number; lon: number; onDuty?: boolean; h24?: boolean; min?: number; note?: string };
 export type Departure = {
   lat: number; lon: number; made: string; title: string; incidentId?: number; exercise?: boolean;
   where: { address: string | null; gmina: string | null; powiat: string | null; kppsp: string | null; woj: string | null; x92: number; y92: number;
@@ -23,10 +31,15 @@ export type Departure = {
   water: { hydrantM: number | null; hydrants200: number | null; hydrantFrom: string | null; cellHydrants: number | null;
     point: Hit | null; tac: { kind: string; name: string | null; m: number }[]; surface: Surface | null; surfaceAny: Surface | null; tilesOk: boolean };
   reach: { dispatches: { name: string; status: string; minutes: number | null; onscene: boolean }[];
-    psp: { name: string; minutes: number; status: string; equipment: Record<string, number> }[];
+    psp: DepUnit[];
     tPsp: number | null; tOsp: number | null; n20: number | null; objTPsp: number | null };
   wind: DepWind | null; windNote: string | null;
   hazards: DepHazard[];
+  wojCode: string | null;
+  route?: DepRoute | null;
+  ksrg: DepKsrg | null;
+  sor: DepAid[]; sorNote: string | null;
+  lpr: DepAid[];
   seveso: { name: string | null; label: string; m: number }[];
   unknown: { what: string; why: string }[];
   basis: Record<string, BasisRec[]>;
@@ -114,7 +127,64 @@ async function lightCell(h6: string, scenario?: string): Promise<any> {
     .then((rows: any[]) => { const r = rows.find((x) => x.h3 === h6); return r ? Object.entries(r.lv).map(([hazard, level]) => ({ date: d, hazard, level, reasons: [], prob: null })) : []; })
     .catch(() => [])));
   return { light: true, cell: { h3: h6, t_psp: c[0], t_osp: c[1], n_psp_20: c[2], hydrants: c[3] }, hazards: hz.flat(),
-    nearest_psp: (c[4] || []).map(([u, m]: [number, number]) => ({ name: sh.u[u], minutes: m, status: "", equipment: {} })) };
+    nearest_psp: (c[4] || []).map(([u, m]: [number, number]) => ({ ...unitOf(sh.u[u]), minutes: m, status: "", equipment: {} })) };
+}
+/** Jednostka z pliku delta/reach: [nazwa, lat, lon, rodzaj] (od Y1) albo sama nazwa (starsze eksporty). */
+const unitOf = (u: any) => (Array.isArray(u) ? { name: u[0], lat: u[1], lon: u[2], kind: u[3] } : { name: String(u ?? "") });
+
+/** Współrzędne najbliższych jednostek, gdy komórka ich nie ma (pełna komórka demo sprzed Y1): z pliku delta/reach. */
+async function unitCoords(h6: string, units: DepUnit[]): Promise<DepUnit[]> {
+  if (!units.length || units.every((u) => u.lat != null)) return units;
+  const sh = await get(`/api/delta/reach/${cellToParent(h6, 3)}`).catch(() => null);
+  const byName = new Map<string, any>((sh?.u || []).map(unitOf).filter((u: any) => u.lat != null).map((u: any) => [u.name, u]));
+  return units.map((u) => (u.lat != null ? u : { ...u, ...(byName.get(u.name) || {}), name: u.name }));
+}
+
+const KSRG_LABEL: Record<string, string> = { fire: "pożary", mz: "miejscowe zagrożenia", road: "wypadki i kolizje drogowe",
+  forest_fire: "pożary lasu", wind: "silny wiatr", flood: "przybory wód", rain: "opady deszczu", snow: "opady śniegu",
+  heating: "pożary od urządzeń grzewczych (w tym sadze)", co: "czad / ulatniający się gaz w mieszkaniach", ice: "zdarzenia na lodzie i wodzie zimą" };
+const MONTHS = ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"];
+export const monthName = (m: number | null) => (m == null ? "" : MONTHS[m]);
+const peak = (a: number[]) => { const s = a.reduce((x, y) => x + y, 0); if (s < 12) return null; const m = Math.max(...a); return a.indexOf(m); };
+
+const ksrgP = new Map<string, Promise<any>>();
+/** Historia KSRG województwa: demo — plik z paczki ref (nie z codziennego eksportu), serwer — /api/delta/ksrg. */
+const ksrgWoj = (w: string) => {
+  if (!ksrgP.has(w)) ksrgP.set(w, (STATIC ? fetch(`/data/ref/ksrg/${w}.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`${r.status}`))))
+    : get(`/api/delta/ksrg/${w}`)).catch((e) => { ksrgP.delete(w); throw e; }));
+  return ksrgP.get(w)!;
+};
+async function ksrgFor(teryt6: string): Promise<DepKsrg | null> {
+  const d = await ksrgWoj(teryt6.slice(0, 2));
+  const g = d?.g?.[teryt6];
+  if (!g) return null;
+  const order = ["fire", "mz", "road", "forest_fire", "heating", "co", "wind", "flood", "rain", "snow", "ice"];
+  const rows = order.filter((k) => (g.r?.[k] ?? 0) > 0).map((k) => ({ kind: k, label: KSRG_LABEL[k] || k, perYear: g.r[k] }));
+  return { teryt6, lata: d.lata, zrodlo: d.zrodlo, rows, peakP: peak(g.mP || []), peakMZ: peak(g.mMZ || []), mP: g.mP || [], mMZ: g.mMZ || [] };
+}
+
+let sorP: Promise<any> | null = null;
+const sorList = () => (sorP ??= get("/api/delta/sor").catch((e) => { sorP = null; throw e; }));
+const brgOf = (lat: number, lon: number, la2: number, lo2: number) => {
+  const y = Math.sin(((lo2 - lon) * Math.PI) / 180) * Math.cos((la2 * Math.PI) / 180);
+  const x = Math.cos((lat * Math.PI) / 180) * Math.sin((la2 * Math.PI) / 180) -
+    Math.sin((lat * Math.PI) / 180) * Math.cos((la2 * Math.PI) / 180) * Math.cos(((lo2 - lon) * Math.PI) / 180);
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+};
+/** Najbliższe SOR (prosta odległość; OSM emergency=yes — lista niepełna). */
+async function nearestSor(lat: number, lon: number): Promise<DepAid[]> {
+  const d = await sorList();
+  return (d?.s || []).map(([name, la, lo]: [string, number, number]) => ({ name, lat: la, lon: lo, km: distM(lat, lon, la, lo) / 1000, brg: brgOf(lat, lon, la, lo) }))
+    .sort((a: DepAid, b: DepAid) => a.km - b.km).slice(0, 2);
+}
+/** Lot śmigłowca LPR — założenie: 220 km/h przelotowo + 5 min na start (bez pogody i zadań w toku). */
+export const LPR_KMH = 220, LPR_START_MIN = 5;
+export function nearestLpr(lat: number, lon: number, now = new Date()): DepAid[] {
+  return LPR_BASES.filter((b) => !b.note?.startsWith("transport")).map((b) => {
+    const km = distM(lat, lon, b.lat, b.lon) / 1000;
+    return { name: b.name, lat: b.lat, lon: b.lon, km, brg: brgOf(lat, lon, b.lat, b.lon), h24: b.h24, onDuty: lprOnDuty(b, now),
+      min: Math.round(LPR_START_MIN + (km / LPR_KMH) * 60), note: b.note };
+  }).sort((a, b) => a.km - b.km).slice(0, 2);
 }
 
 export type DepartureIn = { lat: number; lon: number; address?: string | null; incident?: Detail | null; tactical?: Tactical | null; scenario?: string };
@@ -134,12 +204,22 @@ export async function buildDeparture(inp: DepartureIn): Promise<Departure> {
   const area: any[] = areaR.status === "fulfilled" ? areaR.value : [];
   let cellD: any = cellR.status === "fulfilled" ? cellR.value : null;
   if (!cellD && STATIC) cellD = await lightCell(h6, inp.scenario).catch(() => null);
+  if (cellD?.nearest_psp?.length) cellD.nearest_psp = await unitCoords(h6, cellD.nearest_psp.slice(0, 3)).catch(() => cellD.nearest_psp);
   if (!area.length) failed.push("obszar administracyjny (gmina, komenda)");
   if (!cellD) failed.push("komórka Delty (dojazd z modelu, zagrożenia 72 h)");
   const wojId = (area.find((a) => a.level === "woj")?.id || "").split(":")[1] || (inc?.woj_id || "").split(":")[1] || null;
   let rows: ObjRow[] = [], objDate: string | null = null;
   if (wojId) { try { ({ rows, date: objDate } = await objectsAround(wojId, lat, lon)); } catch { failed.push("obiekty PSP województwa"); } }
   else failed.push("obiekty PSP (nie ustalono województwa)");
+
+  const gmiArea = area.find((a) => a.level === "gmi")?.id as string | undefined;
+  const teryt6 = parcel?.teryt && /^\d{6}/.test(parcel.teryt) ? parcel.teryt.slice(0, 6) : gmiArea?.startsWith("gmi:") ? gmiArea.slice(4, 10) : null;
+  const [ksR, sorR] = await Promise.allSettled([teryt6 ? ksrgFor(teryt6) : Promise.resolve(null), nearestSor(lat, lon)]);
+  if (ksR.status === "rejected") failed.push("historia interwencji KSRG gminy");
+  if (sorR.status === "rejected") failed.push("lista SOR");
+  const ksrg = ksR.status === "fulfilled" ? ksR.value : null;
+  const sor = sorR.status === "fulfilled" ? sorR.value : [];
+  const lpr = nearestLpr(lat, lon);
 
   const here = pickHere(rows, lat, lon);
   const nearAll = pickNear(rows, lat, lon, here, 999);
@@ -192,9 +272,13 @@ export async function buildDeparture(inp: DepartureIn): Promise<Departure> {
       surface: surf?.big ?? null, surfaceAny: surf?.any ?? null, tilesOk: !!surf },
     reach: { dispatches: (inc?.dispatches || []).filter((x) => x.status !== "zakończony").map((x) => ({ name: x.unit_name || x.unit_id, status: x.status,
       minutes: x.minutes, onscene: !!x.onscene_at })),
-      psp: pspList.map((u: any) => ({ name: u.name, minutes: u.minutes, status: u.status, equipment: u.equipment || {} })),
+      psp: pspList.map((u: any) => ({ name: u.name, minutes: u.minutes, status: u.status, equipment: u.equipment || {},
+        lat: u.lat ?? undefined, lon: u.lon ?? undefined, kind: u.kind ?? undefined })),
       tPsp: c.t_psp ?? null, tOsp: c.t_osp ?? null, n20: c.n_psp_20 ?? null, objTPsp: h0?.tPsp ?? null },
     wind, windNote, hazards,
+    wojCode: (parcel?.teryt && /^\d{2}/.test(parcel.teryt) ? parcel.teryt.slice(0, 2) : null) || wojId,
+    route: null, ksrg, sor, sorNote: "SOR z OpenStreetMap (emergency=yes) — lista niepełna, brak otwartego rejestru; sprawdź z CPR / dyspozytorem medycznym",
+    lpr,
     seveso: (tac?.seveso || []).slice(0, 4).map((s) => ({ name: s.name, label: s.label, m: s.m })),
     unknown: UNKNOWN.filter((u) => !(u.what.startsWith("dokumentacja") && inc?.object)),
     basis: {
@@ -209,6 +293,10 @@ export async function buildDeparture(inp: DepartureIn): Promise<Departure> {
       reach: [cellB, ...(inc ? [{ zrodlo: "Karta zdarzenia — zadysponowane zastępy", typ: "meldunek" } as BasisRec] : [])],
       wind: wind ? [{ zrodlo: wind.src, czas: wind.at || undefined, wartosc: `${Math.round(wind.kmh)} km/h z ${Math.round(wind.from)}°`, typ: "prognoza" }] : [],
       hazards: [cellB],
+      ksrg: ksrg ? [{ zrodlo: ksrg.zrodlo, rekord: `gmina TERYT ${ksrg.teryt6}`, czas: `${ksrg.lata[0]}–${ksrg.lata[1]}`,
+        metoda: "średnio na rok; kategorie z meldunku mogą się nakładać (np. pożar lasu jest też pożarem)", typ: "dane" }] : [],
+      aid: [{ zrodlo: "OpenStreetMap — szpitale z emergency=yes (SOR), lista niepełna", metoda: "odległość w linii prostej", typ: "dane" },
+        { zrodlo: LPR_SOURCE, metoda: `czas lotu: założenie ${LPR_KMH} km/h + ${LPR_START_MIN} min na start, w linii prostej; dyżur wg listy MZ (bez pogody)`, typ: "dane" }],
     },
     failed,
     radio: "",
@@ -219,3 +307,30 @@ export async function buildDeparture(inp: DepartureIn): Promise<Departure> {
 }
 
 export { NEAR_M, HERE_M, WATER_POINT_M };
+
+/** Trasa najbliższej JRG PSP (z modelu dojazdu komórki; bez współrzędnych — pierwsza jednostka z nimi) do miejsca,
+ *  profil „ciężki” (wóz gaśniczy ciężki: tonaż i wysokość z OSM maxweight / maxheight). */
+export async function departureRoute(d: Departure): Promise<DepRoute | null> {
+  const withLL = d.reach.psp.filter((u) => u.lat != null && u.lon != null);
+  const u = withLL.find((x) => x.kind === "PSP") ?? withLL[0];
+  if (!u) return null;
+  const { routeAB } = await import("../map/routeClient");
+  const r = await routeAB([u.lon!, u.lat!], [d.lon, d.lat], "ciezki", { woj: d.wojCode });
+  const b = r.best;
+  return { from: u.name, graph: r.graph, via: r.via, error: b ? undefined : r.error || "brak trasy", warnings: b?.warnings || [],
+    coords: b?.coords || [], time_s: b?.time_s, length_m: b?.length_m };
+}
+
+/** Karta z dopisaną trasą (tekst do radia: linia „Trasa” przed dojazdem, jeśli mieści się w 8 liniach). */
+export function withRoute(d: Departure, route: DepRoute | null): Departure {
+  let radio = d.radio;
+  if (route?.time_s != null && route.length_m != null) {
+    const line = `Trasa z ${shortUnit(route.from)}: ${(route.length_m / 1000).toFixed(1).replace(".", ",")} km, ok. ${Math.round(route.time_s / 60)} min` +
+      `${route.warnings.length ? ` — uwaga: ${route.warnings.slice(0, 2).join("; ")}` : ""}`;
+    const L = radio.split("\n");
+    if (L.length < 8) radio = [...L, line].join("\n");
+  }
+  return { ...d, route, radio };
+}
+export const shortUnit = (n: string) => n.replace(/Jednostka Ratowniczo-Gaśnicza( Państwowej Straży Pożarnej)?/i, "JRG")
+  .replace(/Ochotnicza Straż Pożarna/i, "OSP");

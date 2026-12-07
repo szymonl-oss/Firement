@@ -17,6 +17,9 @@ const circle = (lat: number, lon: number, m: number) => Array.from({ length: 73 
 export function buildDepartureLayer(d: Departure | null, o: { tip: Tip }): any[] {
   if (!d) return [];
   const L: any[] = [];
+  if (d.route?.coords?.length) L.push(new PathLayer({ id: "dep-route", data: [d.route], getPath: (r: any) => r.coords, widthUnits: "pixels",
+    getWidth: 5, getColor: [31, 111, 235, 220], getDashArray: [8, 5], capRounded: true, jointRounded: true, pickable: true,
+    onHover: (i: any) => o.tip(i.object ? `<b>Trasa z ${esc(i.object.from)}</b><br/>${((i.object.length_m || 0) / 1000).toFixed(1)} km, ok. ${Math.round((i.object.time_s || 0) / 60)} min (wóz ciężki)` : null, i) } as any));
   const polys = d.here.flatMap((h, k) => (h.r.shape?.polys || []).map((p) => ({ p, k, h })));
   if (polys.length) L.push(new PolygonLayer({
     id: "dep-here", data: polys, getPolygon: (x: any) => x.p, stroked: true, filled: true, lineWidthUnits: "pixels",

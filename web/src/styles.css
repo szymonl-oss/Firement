@@ -1539,6 +1539,9 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 .dep-list > li { padding: 4px 0; border-bottom: 1px dashed var(--border, #e1e3e6); }
 .dep-list > li:last-child { border-bottom: 0; }
 .dep-list.plain > li { border-bottom: 0; padding: 2px 0; }
+.dep-h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; margin: 8px 0 2px; color: var(--muted, #667); }
+.dep-route { margin: 5px 0; padding: 5px 8px; border-left: 3px solid #1f6feb; background: color-mix(in srgb, #1f6feb 7%, transparent); }
+.dep-list li.warn { color: var(--warn-ink, #8a4b00); font-weight: 600; }
 .dep-obj.danger > b { color: #6d28d9; }
 .dep-dist { font-weight: 700; white-space: nowrap; }
 .dep-badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; border-radius: 50%; background: #d6454f; color: #fff;

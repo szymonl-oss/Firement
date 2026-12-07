@@ -56,6 +56,7 @@ async function main() {
 // do public/data/<dest>. Błąd nie przerywa builda — zostaje to, co było (warstwa pokaże „brak danych”).
 //  • obiekty PSP całej Polski: wskaźnik web/objects-pl.json → public/data/objects/pl
 //  • wody z BDOT10k (kafle MVT): wskaźnik web/wody-pl.json → public/data/hydro
+//  • graf dróg województw i historia KSRG gmin (karta wyjazdowa): wskaźnik web/ref-pl.json → public/data/ref
 const RAW = String.raw`https:\/\/raw\.githubusercontent\.com\/[\w.-]+\/[\w.-]+\/obiekty-pl-data\/`;
 const PACKS = {
   objects: { pointer: "objects-pl.json", dest: ["objects", "pl"],
@@ -64,6 +65,9 @@ const PACKS = {
   hydro: { pointer: "wody-pl.json", dest: ["hydro"],
     allowed: new RegExp(String.raw`^${RAW}wody-pl-\d{4}-\d{2}-\d{2}(-\d{4})?\.tar\.gz(\.\d{2})?$`),
     extra: (p) => ({ kafle: p.kafle }) },
+  ref: { pointer: "ref-pl.json", dest: ["ref"],
+    allowed: new RegExp(String.raw`^${RAW}ref-pl-\d{4}-\d{2}-\d{2}(-\d{4})?\.tar\.gz(\.\d{2})?$`),
+    extra: (p) => ({ ksrg_gminy: p.ksrg_gminy, trasy_woj: p.trasy_woj }) },
 };
 
 async function dataPack(name) {

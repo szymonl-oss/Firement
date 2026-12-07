@@ -214,9 +214,10 @@ def cell(h3: str, scenario: str | None = None):
                          WHERE g.h3 = %s""", (h3,))
     if not g:
         raise HTTPException(404, "Nieznana komórka")
-    reach = db.query_rows("""SELECT u.id, u.name, u.status, r.minutes,
+    reach = db.query_rows("""SELECT u.id, u.name, u.status, r.minutes, ST_Y(s.geom) lat, ST_X(s.geom) lon, s.kind,
                                     coalesce((SELECT jsonb_object_agg(type, count) FROM ops_equipment e WHERE e.unit_id = u.id), '{}') equipment
                              FROM station_reach r JOIN ops_unit u ON u.station_id = r.station_id
+                             LEFT JOIN fire_station s ON s.id = r.station_id
                              WHERE r.h3 = %s ORDER BY r.minutes LIMIT 8""", (h3,))
     for r in rows:
         r["date"] = r["date"].isoformat()
@@ -704,3 +705,22 @@ def _unit_area(uid: str, lat: float | None = None, lon: float | None = None) -> 
     k = db.query_rows("""SELECT id FROM admin_unit WHERE level = 'kppsp'
                          AND ST_Contains(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)) LIMIT 1""", (lon, lat))
     return k[0]["id"] if k else None
+
+
+@router.get("/sor")
+def sor():
+    """Szpitale z SOR / izbą przyjęć wg OpenStreetMap (emergency=yes) — karta wyjazdowa; lista niepełna."""
+    rows = db.query_rows("""SELECT DISTINCT ON (round(lat::numeric, 3), round(lon::numeric, 3)) name, lat, lon FROM infra
+                            WHERE kind = 'szpital' AND attrs->>'emergency' = 'yes' AND lat IS NOT NULL
+                            ORDER BY round(lat::numeric, 3), round(lon::numeric, 3), name NULLS LAST""")
+    return {"zrodlo": "OpenStreetMap — szpitale z emergency=yes (SOR / izba przyjęć); lista niepełna",
+            "s": [[r["name"] or "szpital (bez nazwy w OSM)", round(float(r["lat"]), 5), round(float(r["lon"]), 5)] for r in rows]}
+
+
+@router.get("/ksrg/{woj}")
+def ksrg(woj: str):
+    """Historia interwencji KSRG w gminach województwa (2021–2025)."""
+    from .. import ksrg_hist
+    if not (len(woj) == 2 and woj.isdigit()):
+        raise HTTPException(400, "Kod województwa: 2 cyfry")
+    return ksrg_hist.by_woj(woj).get(woj) or {"lata": [ksrg_hist.Y0, ksrg_hist.Y1], "zrodlo": ksrg_hist.SOURCE, "g": {}}

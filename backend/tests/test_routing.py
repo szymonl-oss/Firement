@@ -124,6 +124,19 @@ def test_subgraph_roundtrip():
     assert res and math.isclose(res["properties"]["length_m"], 2 * 68.5 + 2 * 111.2, abs_tol=5)
 
 
+def test_subgraph_mask_and_drop_classes():
+    """Graf województwa (karta wyjazdowa): maska węzłów zamiast prostokąta, bez dróg wewnętrznych (service)."""
+    g = grid(6, overrides={0: {"cls": "service"}})          # droga pozioma 0 — wewnętrzna
+    mask = g["node_lon"] <= 19.0 + 3 * D + 1e-9                  # kolumny 0–3
+    sub = G.subgraph(g, None, node_mask=mask, drop_classes=("service",))
+    assert sub["node_lon"].max() <= 19.0 + 3 * D + 1e-9
+    cls = g["classes"] if isinstance(g["classes"], list) else __import__("json").loads(str(g["classes"]))
+    assert "service" not in {cls[c] for c in sub["w_cls"]}
+    r = Router(sub)
+    res = r.route((19.0, 52.0 + D), (19.0 + 3 * D, 52.0 + 4 * D), "ciezki")
+    assert res and res["properties"]["length_m"] > 0
+
+
 def test_parse_limits():
     assert G.parse_weight("7.5") == 7.5 and G.parse_weight("3500 kg") == 3.5 and G.parse_weight("none") == 0
     assert G.parse_height("3,8 m") == 3.8 and G.parse_height("default") == 0 and abs(G.parse_height("12'6\"") - 3.81) < 0.01

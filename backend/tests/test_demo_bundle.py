@@ -82,3 +82,25 @@ def test_quantile_maps_fallback(tmp_path, monkeypatch):
     monkeypatch.setattr(impact, "_CACHE", {})
     m = impact.quantile_maps()
     assert list(m) == ["gust_max"] and m["gust_max"][1].tolist() == [0, 40, 90]
+
+
+def test_ref_pack_parts(tmp_path, monkeypatch):
+    """Paczka ref-pl: tar.gz z meta.json, części przy dużym rozmiarze, sha256 całości, wskaźnik dla fetch-demo-data."""
+    import hashlib
+    import json
+    import os
+    from pozoga import demo_bundle as B
+    src = tmp_path / "ref"
+    (src / "trasy").mkdir(parents=True)
+    (src / "ksrg").mkdir()
+    (src / "meta.json").write_text(json.dumps({"ksrg_gminy": 2, "trasy_woj": 1}))
+    (src / "trasy" / "12.bin.gz").write_bytes(os.urandom(5000))      # nieściśliwe — wymusza części
+    (src / "ksrg" / "12.json").write_text('{"g":{}}')
+    monkeypatch.setattr(B, "PART_BYTES", 2000)
+    ptr = tmp_path / "ref-pl.json"
+    r = B.ref_pack(src, tmp_path / "out", "x/y", ptr)
+    p = json.loads(ptr.read_text())
+    assert p["ksrg_gminy"] == 2 and p["trasy_woj"] == 1 and len(p["parts"]) >= 3
+    assert all(u.startswith("https://raw.githubusercontent.com/x/y/obiekty-pl-data/ref-pl-") for u in p["parts"])
+    whole = b"".join(open(f, "rb").read() for f in r["files"])
+    assert hashlib.sha256(whole).hexdigest() == p["sha256"]

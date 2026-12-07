@@ -282,11 +282,27 @@ def load(path: Path = GRAPH_PATH) -> dict:
     return {k: z[k] for k in z.files}
 
 
-def subgraph(g: dict, bbox: tuple[float, float, float, float]) -> dict:
-    """Wycinek grafu w prostokącie (lon0, lat0, lon1, lat1): krawędzie z oboma końcami w środku, geometria przepisana."""
-    x0, y0, x1, y1 = bbox
-    nin = (g["node_lon"] >= x0) & (g["node_lon"] <= x1) & (g["node_lat"] >= y0) & (g["node_lat"] <= y1)
+def subgraph(g: dict, bbox: tuple[float, float, float, float] | None, node_mask: np.ndarray | None = None,
+             drop_classes: tuple[str, ...] = ()) -> dict:
+    """Wycinek grafu w prostokącie (lon0, lat0, lon1, lat1) albo wg maski węzłów (np. województwo z buforem):
+    krawędzie z oboma końcami w środku, bez klas `drop_classes`, geometria przepisana. Przy masce / pominiętych klasach
+    zostają tylko węzły użyte przez krawędzie."""
+    if node_mask is not None:
+        nin = np.asarray(node_mask, bool)
+        bbox = (float(g["node_lon"][nin].min()), float(g["node_lat"][nin].min()),
+                float(g["node_lon"][nin].max()), float(g["node_lat"][nin].max())) if nin.any() else (0.0, 0.0, 0.0, 0.0)
+    else:
+        x0, y0, x1, y1 = bbox
+        nin = (g["node_lon"] >= x0) & (g["node_lon"] <= x1) & (g["node_lat"] >= y0) & (g["node_lat"] <= y1)
     ek = nin[g["e_u"]] & nin[g["e_v"]]
+    if drop_classes:
+        cls = g["classes"] if isinstance(g["classes"], list) else json.loads(str(g["classes"]))
+        bad = np.isin(np.arange(len(cls)), [i for i, c in enumerate(cls) if c in drop_classes])
+        ek &= ~bad[g["w_cls"][g["e_way"]]]
+    if node_mask is not None or drop_classes:
+        nin = np.zeros(len(nin), bool)
+        nin[g["e_u"][ek]] = True
+        nin[g["e_v"][ek]] = True
     nodes = np.flatnonzero(nin)
     remap = np.full(len(nin), -1, np.int64)
     remap[nodes] = np.arange(len(nodes))

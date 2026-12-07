@@ -35,7 +35,7 @@ import PlanReport from "../plan/PlanReport";
 import { buildPlan } from "../plan/planLayer";
 import { parsePlanId, loadPlan, bboxFocus } from "../plan/planApi";
 import DepartureCard from "../wyjazd/DepartureCard";
-import { buildDeparture, type Departure } from "../wyjazd/card";
+import { buildDeparture, departureRoute, withRoute, type Departure } from "../wyjazd/card";
 import { buildDepartureLayer } from "../wyjazd/layer";
 
 export type External = { sel?: Selection; focus?: Focus; n: number } | null;
@@ -532,6 +532,11 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       setDep(x); setLeftRaw(false);
       setSel((s) => (s?.type === "place" ? null : s));     // karta „Co tu jest?” ustępuje karcie wyjazdowej
       if (depFit.current !== depParam) { depFit.current = depParam; setFocus(depFocus(x.lat, x.lon)); }
+      // trasa z najbliższej JRG — osobno (graf województwa ładuje się kilka sekund), karta już widoczna
+      departureRoute(x).then((r) => { if (on) setDep((cur) => (cur === x ? withRoute(x, r ?? { from: "", warnings: [], coords: [], graph: "", via: "demo",
+        error: "brak współrzędnych najbliższej jednostki" }) : cur)); })
+        .catch((e) => { if (on) setDep((cur) => (cur === x ? withRoute(x, { from: x.reach.psp[0]?.name || "", warnings: [], coords: [], graph: "", via: "demo",
+          error: `nie udało się policzyć (${String(e?.message || e)})` }) : cur)); });
     }).catch((e) => { if (on) { setDep(null); setDepErr(String(e?.message || e)); } });
     return () => { on = false; };
   }, [depParam, depAddr, live.source]);   // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,0 +1,13 @@
+{
+ "date": "2026-12-07",
+ "ksrg_gminy": 2516,
+ "trasy_woj": 16,
+ "url": "https://raw.githubusercontent.com/szymonl-oss/Firement/obiekty-pl-data/ref-pl-2026-12-07-1315.tar.gz",
+ "bytes": 104473027,
+ "sha256": "28a7a11947712736cfcaf5c8c671bc2e40a3135d0a0676d013e600487e1aea12",
+ "parts": [
+  "https://raw.githubusercontent.com/szymonl-oss/Firement/obiekty-pl-data/ref-pl-2026-12-07-1315.tar.gz.00",
+  "https://raw.githubusercontent.com/szymonl-oss/Firement/obiekty-pl-data/ref-pl-2026-12-07-1315.tar.gz.01",
+  "https://raw.githubusercontent.com/szymonl-oss/Firement/obiekty-pl-data/ref-pl-2026-12-07-1315.tar.gz.02"
+ ]
+}

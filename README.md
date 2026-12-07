@@ -1434,15 +1434,22 @@ karcie obiektu, Delcie i warstwie wód. Działa dla dowolnego punktu w Polsce, t
 | 2 | Obiekt w miejscu: rodzaj, nazwa, kategoria wysokości, kondygnacje, ludzie (uczniowie SIO), drewniany zabytek, ISOK, źródła | obiekty PSP; obiekt, w którego obrysie leży punkt, albo do 15 m od krawędzi obrysu, a bez obrysu najbliższy do 50 m (założenie) |
 | 3 | W promieniu 300 m: niebezpieczne (Seveso ZDR/ZZR, stacje paliw i LPG, zbiorniki, stacje WN, magazyny energii, silosy, składowiska…) i z ludźmi (szpital, DPS, szkoła, przedszkole, hotel…) z odległością od krawędzi obrysu i kierunkiem, np. „30 m NW” | obiekty PSP; promień 300 m to założenie; najpierw krytyczność, potem niebezpieczne, potem odległość; numery jak na mapie |
 | 4 | Woda: najbliższy hydrant i liczba w 200 m, zbiornik ppoż. do 2 km, najbliższa woda powierzchniowa (nazwa, odległość, kierunek), w zdarzeniu także punkty z obrazu taktycznego | hydranty z OSM (bez wydajności i stanu); wody z kafli BDOT10k z11 liczone w przeglądarce |
-| 5 | Dojazd i siły: zastępy zdarzenia z czasem albo model: najbliższa JRG PSP i OSP, liczba JRG w 20 min, dwie najbliższe jednostki | dysponowanie zdarzenia; model sieci drogowej Delty |
+| 5 | Dojazd i siły: zastępy zdarzenia z czasem albo model: najbliższa JRG PSP i OSP, liczba JRG w 20 min, dwie najbliższe jednostki; **trasa z najbliższej JRG** dla wozu ciężkiego (długość, czas, brody, drogi gruntowe, mosty z limitem; na mapie linia przerywana); **pomoc medyczna**: dwa najbliższe SOR i dwie bazy LPR z czasem lotu i dyżurem teraz | dysponowanie zdarzenia; model sieci drogowej Delty; trasa: graf OSM województwa (+15 km, bez dróg leśnych i wewnętrznych) liczony w przeglądarce, z serwerem `/api/route`; SOR: OSM `emergency=yes` (lista niepełna); LPR: lista baz MZ (gov.pl), czas lotu — założenie 220 km/h + 5 min |
 | 6 | Wiatr: prędkość, porywy, skąd wieje i dokąd idzie dym lub gaz, teraz i za ok. 1 h | obraz taktyczny zdarzenia; dla punktu Open-Meteo z przeglądarki. Kierunek dymu to opis, nie model dyspersji |
 | 7 | Zagrożenia i ostrzeżenia na 72 h w komórce: poziom, dzień, powody | Delta (prognoza i ostrzeżenia IMGW) |
-| 8 | Czego karta nie wie | zawsze widoczna lista (niżej) |
+| 8 | Co tu się zwykle dzieje: interwencje KSRG w gminie średnio na rok 2021–2025 (pożary, MZ, drogowe, pożary lasu, od urządzeń grzewczych, czad, wichury, wody, śnieg…) i miesiąc szczytu | meldunki KSRG (KG PSP, dane.gov.pl), gmina z TERYT działki ULDK |
+| 9 | Czego karta nie wie | zawsze widoczna lista (niżej) |
 
 Każda sekcja ma „Na podstawie” (źródło, rekord, metoda) i etykiety „założenie” przy progach. Brak danych to
 „brak w źródłach”, nigdy wartość domyślna.
 
-**Na mapie:** punkt, przerywany okrąg 300 m, obrys obiektu w miejscu, numerowane obiekty sąsiedztwa (fioletowe:
+**Dane do trasy i historii w demo:** paczka `ref-pl` (graf dróg 16 województw, ok. 105 MB, i historia KSRG 2516 gmin)
+na gałęzi danych `obiekty-pl-data`, wskaźnik `web/ref-pl.json`; build Vercel dokłada ją do `public/data/ref`
+(`web/scripts/fetch-demo-data.mjs`, sprawdzenie sha256). Budowa lokalnie z pełnej bazy:
+`python -m pozoga.export_static ref_pl <katalog>` i `python -m pozoga.demo_bundle ref-pack <katalog>/ref <wyjście>`.
+Graf województwa (8–14 MB) pobiera się tylko przy pierwszej trasie w tym województwie.
+
+**Na mapie:** punkt, przerywany okrąg 300 m, linia trasy z JRG, obrys obiektu w miejscu, numerowane obiekty sąsiedztwa (fioletowe:
 niebezpieczne, czerwone: ludzie) i woda. Kadr omija panel karty.
 
 **Kopiuj tekst** daje 5–8 linii do radia lub SMS, np.:
