@@ -14,5 +14,9 @@ import { AppProvider } from "./context";
 import { AuthProvider } from "./auth";
 import { TeamProvider } from "./team";
 import { LiveProvider } from "./live/store";
+import { registerSW } from "./offline/register";
+import "./offline/cabin";
+
+registerSW();
 
 createRoot(document.getElementById("root")!).render(<AuthProvider><TeamProvider><LiveProvider><AppProvider><App /></AppProvider></LiveProvider></TeamProvider></AuthProvider>);

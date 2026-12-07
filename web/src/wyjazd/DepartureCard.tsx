@@ -6,7 +6,10 @@ import { BasisView } from "../live/ai";
 import { cleanName, LEVEL_NAMES } from "../ui";
 import { Close } from "../icons";
 import { DANGER_KINDS, NEAR_M, HERE_M, WATER_POINT_M, dir8, dir8pl, downwind, fmtM, type Hit } from "./core";
-import { monthName, LPR_KMH, type Departure, type DepAid } from "./card";
+import { monthName, LPR_KMH, speechText, type Departure, type DepAid } from "./card";
+import OfflineBox from "../offline/OfflineBox";
+import { areaFor } from "../offline/pack";
+import { setCabin, speak, useCabin, useOnline } from "../offline/cabin";
 
 const deg = (x: number) => `${Math.round(x)}°`;
 const short = (s: string) => cleanName(s).replace(/Jednostka Ratowniczo-Gaśnicza Państwowej Straży Pożarnej/i, "JRG PSP").replace(/Jednostka Ratowniczo-Gaśnicza/i, "JRG")
@@ -175,6 +178,17 @@ export default function DepartureCard({ dep, err, loading, onClose, onShow, link
 }) {
   const [print, setPrint] = useState<string | null | false>(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const cabin = useCabin(), online = useOnline();
+  const [talk, setTalk] = useState<(() => void) | null>(null);
+  const read = async () => {
+    if (talk) { talk(); setTalk(null); return; }
+    if (!dep) return;
+    const r = await speak(speechText(dep));
+    if (!r.ok) { setMsg(`Czytanie niedostępne: ${r.why}.`); return; }
+    setTalk(() => r.stop);
+  };
+  useEffect(() => () => { if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); }, []);
+  const off = dep && !online ? areaFor(dep.lat, dep.lon) : null;
   const copy = async (t: string, what: string) => {
     try { await navigator.clipboard.writeText(t); setMsg(`${what} skopiowany do schowka.`); }
     catch { setMsg(`Nie udało się skopiować — zaznacz tekst ręcznie.`); }
@@ -195,7 +209,16 @@ export default function DepartureCard({ dep, err, loading, onClose, onShow, link
           <button className="btn small" data-testid="dep-copy" onClick={() => copy(dep.radio, "Tekst do radia / SMS")}>Kopiuj tekst</button>
           {link && <button className="btn small" onClick={() => copy(link, "Link do karty")}>Link na tablet</button>}
           <button className="btn small" data-testid="dep-print" onClick={() => setPrint(mapImage?.() ?? null)}>Drukuj / PDF</button>
+          <button className={`btn small${cabin.on ? " on" : ""}`} data-testid="dep-cabin" aria-pressed={cabin.on}
+            onClick={() => setCabin({ on: !cabin.on })}>Tryb kabiny</button>
+          {cabin.on && <button className={`btn small${cabin.night ? " on" : ""}`} data-testid="dep-night" aria-pressed={cabin.night}
+            onClick={() => setCabin({ night: !cabin.night })}>Noc</button>}
+          <button className="btn small" data-testid="dep-read" onClick={read}>{talk ? "Zatrzymaj czytanie" : "Przeczytaj kartę"}</button>
         </div>
+        {!online && <p className="small dep-offline" role="status" data-testid="dep-offline">Offline — karta z pamięci urządzenia
+          {off ? ` (okolica zapisana ${new Date(off.date).toLocaleString("pl-PL")})` : " (ta okolica nie była zapisana — część danych może nie być dostępna)"}.
+          Wiatr i działka wymagają sieci.</p>}
+        <OfflineBox lat={dep.lat} lon={dep.lon} online={online} />
         {msg && <p className="small" role="status">{msg}</p>}
         <details className="dep-radio"><summary>Tekst do radia / SMS</summary><pre data-testid="dep-radio">{dep.radio}</pre></details>
         <DepartureBody d={dep} sample={sample} />

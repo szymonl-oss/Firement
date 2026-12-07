@@ -1488,6 +1488,37 @@ odpowiada (np. limit), karta pisze „prognoza wiatru niedostępna”.
 * `node web/e2e/departure.cjs URL` (24 kroki: szkoła pod Krakowem, Seveso w Płocku, telefon, ćwiczenie, wyspa);
 * `tests/test_export_reach.py`.
 
+### Praca offline w wozie i tryb kabiny
+
+Aplikację można zainstalować na tablecie lub telefonie (PWA: `manifest.webmanifest`, ikony, własny service worker
+`web/public/sw.js` bez dodatkowych bibliotek). Po pierwszym otwarciu skorupa aplikacji (22 pliki, ok. 3,6 MB, lista
+`precache.json` z builda) jest w pamięci urządzenia.
+
+**„Pobierz okolicę do pracy offline”** (w karcie wyjazdowej) zapisuje komendę powiatową PSP wokół punktu:
+* obiekty PSP województwa z obrysami;
+* komórki Delty, obszary i dojazd z modelu w obwiedni powiatu;
+* listę SOR;
+* graf dróg województwa i historię KSRG (paczka `ref-pl`);
+* kafle wód z11;
+* podkład OpenFreeMap: z10–14 w obwiedni, z15–16 w 3 km od punktu.
+
+Przed pobraniem karta pokazuje liczbę plików i szacowany rozmiar; limit to ok. 150 MB (założenie). Przykład: KP PSP
+w Krakowie to 2177 plików, ok. 99 MB, pobrane w ok. 40 s. Okolicę można odświeżyć albo usunąć.
+
+**Bez sieci** karta działa z pamięci i pokazuje etykietę „Offline — karta z pamięci urządzenia (okolica zapisana …)”.
+Działają obiekt w miejscu, sąsiedztwo, woda z kafli, dojazd z modelu, trasa z JRG na grafie z pamięci i historia KSRG.
+Nie działają (karta mówi to wprost): wiatr z Open-Meteo, działka z ULDK, ortofoto i podkład CARTO; mapa przełącza
+się na podkład „Szczegółowa” z pamięci.
+
+**Tryb kabiny** (przycisk w karcie): czcionka 17 px, przyciski 48 px, wysoki kontrast, opcjonalny tryb nocny
+(przyciemniona mapa). **„Przeczytaj kartę”** używa tylko lokalnych głosów polskich (`speechSynthesis`, `localService`),
+więc tekst nie wychodzi do sieci; bez lokalnego głosu pojawia się jawny komunikat „brak głosu”.
+
+**Kod:** `web/src/offline/` (`pack.ts`: plan i pobranie; `register.ts`; `cabin.tsx`; `OfflineBox.tsx`),
+`web/public/sw.js`, plugin `pozoga-precache` w `web/vite.config.ts`. Test: `node web/e2e/offline.cjs URL`
+(17 kroków: service worker, pobranie powiatu, `setOffline(true)`, karta bez sieci, tryb kabiny i nocny, czytanie).
+Parametr `?nosw` wyłącza service worker.
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |

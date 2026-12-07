@@ -1,0 +1,16 @@
+{
+  "name": "Pożoga — wspólny obraz sytuacji",
+  "short_name": "Pożoga",
+  "description": "Karta wyjazdowa, mapa sytuacyjna i prognoza zagrożeń dla PSP i OSP. Działa także bez sieci dla pobranej okolicy.",
+  "lang": "pl",
+  "start_url": "/#/mapa/pl",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16181b",
+  "theme_color": "#d7263d",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

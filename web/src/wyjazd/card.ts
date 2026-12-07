@@ -10,7 +10,7 @@ import { parcelAt } from "../map/uldk";
 import { coldMechs } from "../ui";
 import { LPR_BASES, LPR_SOURCE, lprOnDuty } from "./lpr";
 import type { Detail, Tactical, BasisRec, IncObject } from "../live/store";
-import { pickHere, pickNear, pickWaterPoint, decodeMvt, tileOf, nearestSurface, distM, radioText, NEAR_M, HERE_M, WATER_POINT_M,
+import { pickHere, pickNear, pickWaterPoint, decodeMvt, tileOf, nearestSurface, distM, radioText, NEAR_M, HERE_M, WATER_POINT_M, DANGER_KINDS as DANGER, dir8pl,
   type Hit, type Surface, type MvtLayer } from "./core";
 
 export type DepHazard = { date: string; hazard: string; level: number; reasons: string[]; name: string };
@@ -334,3 +334,30 @@ export function withRoute(d: Departure, route: DepRoute | null): Departure {
 }
 export const shortUnit = (n: string) => n.replace(/Jednostka Ratowniczo-Gaśnicza( Państwowej Straży Pożarnej)?/i, "JRG")
   .replace(/Ochotnicza Straż Pożarna/i, "OSP");
+
+/** Tekst do czytania na głos w kabinie: pełne słowa zamiast skrótów (m, km, NE), bez współrzędnych. */
+export function speechText(d: Departure): string {
+  const m = (x: number) => (x < 1000 ? `${Math.round(x / 10) * 10 || Math.round(x)} metrów` : `${(x / 1000).toFixed(1).replace(".", ",")} kilometra`);
+  const L: string[] = [d.incidentId ? d.title.replace(/^#\d+\s*/, "Zdarzenie: ") : "Karta wyjazdowa."];
+  if (d.where.address) L.push(`Adres: ${d.where.address}.`);
+  if (d.where.gmina) L.push(`Gmina ${d.where.gmina}.`);
+  if (d.here.length) {
+    const r = d.here[0].r;
+    L.push(`Obiekt w miejscu: ${r.name || r.kindLabel}${r.name ? `, ${r.kindLabel}` : ""}${r.floors ? `, ${r.floors} kondygnacji` : ""}${r.pupils ? `, ${r.pupils} uczniów` : ""}${r.wood ? ", budynek drewniany" : ""}.`);
+  } else L.push("W miejscu brak obiektu z katalogu PSP.");
+  const dz = d.near.filter((h) => DANGER.has(h.r.kind)).slice(0, 3);
+  if (dz.length) L.push(`Uwaga, w pobliżu: ${dz.map((h) => `${h.r.name || h.r.kindLabel}, ${m(h.m)}, kierunek ${dir8pl(h.brg)}`).join("; ")}.`);
+  const pp = d.near.filter((h) => !DANGER.has(h.r.kind)).slice(0, 2);
+  if (pp.length) L.push(`Ludzie w pobliżu: ${pp.map((h) => `${h.r.name || h.r.kindLabel}, ${m(h.m)}`).join("; ")}.`);
+  const w: string[] = [];
+  if (d.water.hydrantM != null) w.push(`hydrant ${m(d.water.hydrantM)}`);
+  if (d.water.point) w.push(`zbiornik przeciwpożarowy ${m(d.water.point.m)}`);
+  if (d.water.surface) w.push(`${d.water.surface.name || d.water.surface.kind} ${m(d.water.surface.m)}, kierunek ${dir8pl(d.water.surface.brg)}`);
+  L.push(w.length ? `Woda: ${w.join("; ")}.` : "Woda: brak w źródłach.");
+  if (d.wind) L.push(`Wiatr ${Math.round(d.wind.kmh)} kilometrów na godzinę z kierunku ${dir8pl(d.wind.from)}. Dym idzie na ${dir8pl((d.wind.from + 180) % 360)}.`);
+  const r = d.route;
+  if (r?.time_s != null && r.length_m != null) L.push(`Trasa z ${shortUnit(r.from)}: ${m(r.length_m)}, około ${Math.round(r.time_s / 60)} minut.${r.warnings.length ? ` Uwaga na trasie: ${r.warnings.join("; ")}.` : ""}`);
+  const hz = d.hazards.filter((h) => h.level >= 2).slice(0, 2);
+  if (hz.length) L.push(`Zagrożenia: ${hz.map((h) => `${h.name}, stopień ${h.level}`).join("; ")}.`);
+  return L.join("\n");
+}

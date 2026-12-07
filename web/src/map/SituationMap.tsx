@@ -83,6 +83,8 @@ function Inner({ layers, area, focus, isok = false, effisDay = null, gfmRange = 
       m = new maplibregl.Map({ container: ref.current!, style, center: restore?.center ?? [19.3, 52.0], zoom: restore?.zoom ?? (compact ? 5 : 5.6),
         pitch: restore?.pitch ?? 0, bearing: restore?.bearing ?? 0, maxPitch: 75,
         attributionControl: { compact: true }, canvasContextAttributes: { preserveDrawingBuffer: true }, interactive: true });
+      // brak kafla / źródła (np. bez sieci poza zapisaną okolicą) — ostrzeżenie zamiast błędu konsoli; mapa działa dalej
+      m.on("error", (e: any) => { if (!navigator.onLine || e?.sourceId || e?.tile) console.warn("mapa:", e?.error?.message || e?.error || e); else console.error(e?.error || e); });
       if (compact) { m.scrollZoom.disable(); m.dragRotate.disable(); m.touchZoomRotate.disableRotation(); }   // na pulpicie przewijanie strony nie przybliża mapy
       else {
         m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");

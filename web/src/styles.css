@@ -1613,3 +1613,24 @@ svg.profile .dot { fill: #ffc400; stroke: #222; }
 .hydro-pop .maplibregl-popup-content { background: var(--overlay); color: var(--text); font-size: 12px; line-height: 1.35;
   padding: 6px 9px; border-radius: 6px; box-shadow: var(--shadow); pointer-events: none; }
 .hydro-pop .maplibregl-popup-tip { display: none; }
+
+/* ---------- tryb offline i kabiny (etap Y2) */
+.linkish { background: none; border: 0; padding: 0; color: var(--accent, #1f6feb); text-decoration: underline; cursor: pointer; font: inherit; }
+.offline-box { margin: 6px 0; }
+.offline-box progress { width: 55%; vertical-align: middle; }
+.dep-offline { background: #3a2a00; color: #ffe08a; padding: 5px 8px; border-radius: 6px; }
+.btn.on { background: var(--ink, #1a1e23); color: var(--bg, #fff); }
+body.cabin .dep-panel { font-size: 17px; background: #000; color: #fff; width: min(640px, 52vw); }
+body.cabin .dep-panel .muted, body.cabin .dep-panel .small.muted { color: #d6d6d6; }
+body.cabin .dep-panel .btn { min-height: 48px; min-width: 48px; font-size: 16px; padding: 10px 14px; background: #1d1f22; color: #fff; border: 2px solid #fff; }
+body.cabin .dep-panel .btn.on { background: #ffd166; color: #000; border-color: #ffd166; }
+body.cabin .dep-panel .dep-big { font-size: 23px; }
+body.cabin .dep-panel .dep-sec h3 { font-size: 16px; color: #ffd166; }
+body.cabin .dep-panel a, body.cabin .dep-panel .linkish { color: #8cc8ff; }
+body.cabin .dep-panel .dep-sec { border-top-color: #555; }
+body.cabin .dep-panel .dep-route { background: #0d2a4d; }
+body.cabin .dep-panel .err { color: #ff8f8f; }
+body.cabin.cabin-night .maplibregl-canvas, body.cabin.cabin-night canvas#deckgl-overlay { filter: brightness(.5) saturate(.7); }
+body.cabin.cabin-night .dep-panel { background: #0a0a0a; color: #ffcf9e; }
+body.cabin.cabin-night .dep-panel .muted { color: #c9a27e; }
+@media (max-width: 900px) { body.cabin .dep-panel { width: auto; } }
