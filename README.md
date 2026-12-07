@@ -1132,6 +1132,8 @@ BDOT10k liczy budynki, a OSM obiekty, więc liczby nie są wprost porównywalne.
 | Rzeczywista sieć hydrantów z wydajnością | dane przedsiębiorstw wodociągowych | umowy z wodociągami; w demo hydranty z OSM z etykietą kompletności |
 | Awarie sieci energetycznej na żywo | dane operatorów (OSD) | mapy wyłączeń OSD (bez otwartego API) albo porozumienie z operatorem |
 | Obserwacje wyładowań (PERUN) | system IMGW nie jest publiczny | umowa z IMGW-PIB; dziś tylko prognoza LPI z ICON-D2 |
+| Wykrycia ognia z satelity geostacjonarnego (MTG FCI, co 10 min) i wyładowania MTG Lightning Imager | dane EUMETSAT (CC BY 4.0) wymagają bezpłatnego konta i pary kluczy API; kluczy nie dodano (etap Y4 pominięty) | konto na eoportal.eumetsat.int, kolekcje `EO:EUM:DAT:0682` i `EO:EUM:DAT:0691`; klucze jako sekret środowiska i repozytorium, potem moduł `ingest/eumetsat.py` (wykrycia do potoku FIRMS, warstwa wyładowań) |
+| Utrudnienia i zamknięcia dróg krajowych GDDKiA | DATEX II (KPD) wymaga umowy i certyfikatu; usługa Geoportalu bez opublikowanego adresu | umowa z KPD albo adres usługi „Utrudnienia drogowe GDDKiA” od GUGiK |
 | Stacje słowackie, litewskie, białoruskie, ukraińskie przy granicy | brak otwartych strumieni 10-min o znanym formacie | SHMÚ (Słowacja) do sprawdzenia; wschód bez otwartych danych |
 
 * ICON-D2 nie sięga wschodniej Polski; tam działa ICON-EU z etykietą „model zgrubny”.
