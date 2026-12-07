@@ -162,10 +162,26 @@ Pełny zestaw: `cd backend && PYTHONPATH=$PWD ../.venv/bin/python -m pytest -q`.
 | K9 | Bez sieci do Open-Meteo / ULDK | „prognoza wiatru niedostępna”; gmina z komórki z dopiskiem „przy granicy sprawdź” | ręcznie |
 | K10 | 10 losowych punktów w różnych województwach | obiekt w miejscu i sąsiedztwo zgodne z ortofoto i z tym, co widać na mapie | ręcznie |
 
+## L. Karta+, offline w wozie i dodatkowe źródła (etapy Y1–Y5)
+
+| # | Kroki | Oczekiwany wynik | Test |
+|---|---|---|---|
+| L1 | Karta wyjazdowa dla punktu poza Kościerzyną (np. Kraków) | „Dojazd i siły”: trasa z najbliższej JRG z czasem i długością, ograniczenia tonażu / wysokości na trasie albo jawne „brak grafu” | departure |
+| L2 | Ta sama karta: sekcja „Co tu się zwykle dzieje” i „Pomoc medyczna” | interwencje KSRG gminy (średnio na rok) z miesiącem szczytu; najbliższy SOR (OSM, etykieta kompletności) i baza LPR z dyżurem | departure |
+| L3 | Telefon / tablet: „Zainstaluj” (PWA), „Pobierz powiat do pracy offline”, potem tryb samolotowy | karta, mapa powiatu i trasa działają z etykietą „offline, dane z …” | offline (emulacja), ręcznie na urządzeniu |
+| L4 | Tryb kabiny w nocy, „Przeczytaj kartę” | duże przyciski, ciemny motyw; czyta lokalny głos albo jawny brak głosu | offline, ręcznie (głośność w wozie) |
+| L5 | Warstwa „Jakość powietrza” + karta przy pożarze | stacja GIOŚ z odległością i godziną, dopisek „odczyt stacji, nie pomiar w miejscu” | osint |
+| L6 | Warstwa „Statki powietrzne” przy akcji z LPR | LPR / śmigłowce wyróżnione; „brak na mapie ≠ brak w powietrzu” | osint, ręcznie (porównanie z dyspozytorem) |
+| L7 | Warstwa „Wyłączenia prądu” w czasie wichury | awarie PGE / Tauron z obszarem i godzinami; z warstwą Obiekty PSP — szpitale, DPS, SUW w obszarze obwiedzione; Enea / Energa / Stoen „bez danych” | osint, ręcznie (porównanie z mapą operatora) |
+| L8 | Karta dla adresu z ogłoszonym wyłączeniem | „Awaria prądu / Wyłączenie planowane — punkt w obszarze” z godzinami; etykieta „nieoficjalne” | osint |
+| L9 | Warstwa „Śnieg na dachach” zimą + Obiekty PSP (ludzie) | komórki ≥ 25/50/80% s_k strefy 1; hale ≥ 50% wyróżnione; „założenie — sprawdź strefę i projekt budynku” | osint, ręcznie (strefa i projekt hali) |
+| L10 | Karta dla hali przy dużym obciążeniu | „rozważ kontrolę dachu przed wejściem” tylko przy hali i ≥ 50% | ręcznie |
+
 ## Czego automaty nie sprawdzają
 
 * wyglądu na prawdziwym tablecie w wozie (słońce, rękawice) — tylko emulacja 390 px; dotyczy też karty wyjazdowej;
 * dyktowania meldunku głosem (zależy od przeglądarki) i dokładności wyspy na prawdziwym głosie (test automatyczny używa syntezy mowy);
 * pracy z prawdziwym SWD PSP i rejestrem sił komendy — demo używa danych przykładowych;
 * poprawności merytorycznej założeń stref wstępnych i liczby zastępów — to ustawienia komendy, nie normy;
-* położenia obiektów w terenie — losowa kontrola na ortofoto jest ręczna (BDOT10k i OSM mogą się mylić).
+* położenia obiektów w terenie — losowa kontrola na ortofoto jest ręczna (BDOT10k i OSM mogą się mylić);
+* zgodności wyłączeń prądu z rzeczywistością (usługi operatorów są nieoficjalne) i nośności dachów (przesiew względem strefy 1, nie obliczenie konstrukcji).
