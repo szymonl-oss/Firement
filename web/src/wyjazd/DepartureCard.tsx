@@ -8,6 +8,8 @@ import { Close } from "../icons";
 import { DANGER_KINDS, NEAR_M, HERE_M, WATER_POINT_M, dir8, dir8pl, downwind, fmtM, distM, bearing, type Hit } from "./core";
 import { loadAirq, perText, hhmm as aqTime, AQ_COLORS, type AqData } from "../map/layers/airq";
 import { fetchAircraft, acKind, acName, acAlt, kmTo, AC_KINDS, type AcData } from "../map/layers/aircraft";
+import { loadOutages, inPoly, outLabel, outWhen, isNow as outNow, type OutData } from "../map/layers/outages";
+import { loadSnow, snowAt, snowText, SNOW_HALLS, SNOW_WARN, type SnowData } from "../map/layers/snow";
 import { monthName, LPR_KMH, speechText, type Departure, type DepAid } from "./card";
 import OfflineBox from "../offline/OfflineBox";
 import { areaFor } from "../offline/pack";
@@ -71,6 +73,36 @@ function AirNear({ lat, lon }: { lat: number; lon: number }) {
   return <li data-testid="dep-air" data-state="ok">Statki powietrzne w 10 km (ADS-B {new Date(d.t).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}): {near.length
     ? <>{near.length}{sp.length ? <> — {sp.slice(0, 3).map((x) => `${AC_KINDS[acKind(x.a)].label.split(" (")[0]} ${acName(x.a)}, ${x.km.toFixed(1).replace(".", ",")} km, ${acAlt(x.a)}`).join("; ")}</> : " (bez LPR i śmigłowców)"}</>
     : "brak w zasięgu odbiorników"}<span className="muted"> · ADSB.lol (ODbL); nisko lecące śmigłowce bywają niewidoczne</span></li>;
+}
+
+/** Wyłączenia prądu: punkt w obszarze wyłączenia albo najbliższe do 2 km (założenie) — PGE i Tauron, źródło nieoficjalne. */
+export const POWER_NEAR_M = 2000;
+function PowerLine({ lat, lon }: { lat: number; lon: number }) {
+  const [d, setD] = useState<OutData | null | undefined>(undefined);
+  useEffect(() => { let a = true; loadOutages().then((x) => a && setD(x)); return () => { a = false; }; }, [lat, lon]);
+  if (d === undefined) return <p className="small muted" data-testid="dep-power" data-state="wait">Prąd (OSD): wczytywanie…</p>;
+  if (!d) return <p className="small muted" data-testid="dep-power" data-state="none">Prąd (OSD): mapy wyłączeń niedostępne{!navigator.onLine ? " bez sieci" : ""}</p>;
+  const hits = d.o.map((o) => ({ o, inside: !!o.poly && inPoly(lon, lat, o.poly), m: distM(lat, lon, o.lat, o.lon) }))
+    .filter((x) => x.inside || x.m <= POWER_NEAR_M).sort((a, b) => Number(b.inside) - Number(a.inside) || a.m - b.m).slice(0, 2);
+  const miss = Object.entries(d.op).filter(([, v]) => !v.startsWith("ok")).map(([k]) => k);
+  const note = <span className="muted"> · mapy wyłączeń PGE i Tauron (nieoficjalne){miss.length ? `; bez danych: ${miss.join(", ")}` : ""}</span>;
+  if (!hits.length) return <p className="small" data-testid="dep-power" data-state="ok">Prąd (OSD): brak zgłoszonych wyłączeń w {fmtM(POWER_NEAR_M)} (teraz + {d.okno_h ?? 48} h){note}</p>;
+  return <div className="small" data-testid="dep-power" data-state="hit"><ul className="dep-list plain">{hits.map(({ o, inside, m }) =>
+    <li key={o.id}><b>{outLabel(o)}{outNow(o) ? " — trwa" : ""}</b> ({o.src}) {inside ? <b>— punkt w obszarze</b> : <>— {fmtM(m)} {dir8(bearing(lat, lon, o.lat, o.lon))}</>}
+      {" · "}{outWhen(o)}{o.d && <span className="muted"> · {o.d.length > 90 ? o.d.slice(0, 89) + "…" : o.d}</span>}</li>)}</ul>
+    <span className="muted">Bez prądu: windy, pompy, oświetlenie, zasilanie urządzeń medycznych w domach.</span>{note}</div>;
+}
+
+/** Śnieg na gruncie w punkcie (ECMWF) i — gdy w miejscu jest hala — przesiew dachu względem s_k strefy 1 (założenie). */
+function SnowLine({ lat, lon, kinds }: { lat: number; lon: number; kinds: string[] }) {
+  const [d, setD] = useState<SnowData | null | undefined>(undefined);
+  useEffect(() => { let a = true; loadSnow().then((x) => a && setD(x)); return () => { a = false; }; }, [lat, lon]);
+  const v = snowAt(d, lat, lon);
+  if (d === undefined || !d || !v || v.max < 0.05) return null;
+  const hall = kinds.find((k) => SNOW_HALLS[k]);
+  return <p className="small" data-testid="dep-snow" data-state={hall && v.ratio >= SNOW_WARN ? "hall" : "ok"}>
+    Śnieg na gruncie (ECMWF): {snowText(d, v)}{hall && v.ratio >= SNOW_WARN ? <b> — {SNOW_HALLS[hall]} w miejscu: rozważ kontrolę dachu przed wejściem</b> : ""}
+    <span className="muted"> · założenie: s_k {String(d.sk).replace(".", ",")} kN/m² (strefa 1), bez zasp; sprawdź strefę i projekt budynku</span></p>;
 }
 
 function AidLine({ a, kind }: { a: DepAid; kind: "sor" | "lpr" }) {
@@ -183,6 +215,8 @@ export function DepartureBody({ d, sample }: { d: Departure; sample?: boolean })
         {d.hazards.length ? <ul className="dep-list plain">{d.hazards.map((h, k) => <li key={k}><span className={`chip lvl-chip lvl-${h.level}`}>{LEVEL_NAMES[h.level]}</span>{" "}
           <b>{h.name}</b> <span className="muted">· {h.date}</span>{h.reasons?.length ? <div className="small">{h.reasons.slice(0, 3).join("; ")}</div> : null}</li>)}</ul>
           : <p className="muted">Brak zagrożeń w komórce w horyzoncie prognozy.</p>}
+        <PowerLine lat={d.lat} lon={d.lon} />
+        <SnowLine lat={d.lat} lon={d.lon} kinds={d.here.map((h) => h.r.kind)} />
       </Sec>
 
       <Sec id="historia" n={8} title="Co tu się zwykle dzieje (gmina)" basis={d.basis.ksrg || []}>

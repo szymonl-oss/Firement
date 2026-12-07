@@ -26,6 +26,8 @@ import { LEVEL_NAMES } from "../ui";
 import { useRadar, buildRadar } from "./layers/radar";
 import { useAirq, buildAirq, airqAgeH, hhmm as aqTime } from "./layers/airq";
 import { useAircraft, buildAircraft, acKind, AC_MIN_ZOOM } from "./layers/aircraft";
+import { useOutages, buildOutages, critInside, isNow as outNow } from "./layers/outages";
+import { useSnow, buildSnow, hallsAtRisk, SNOW_HIGH } from "./layers/snow";
 import { useObserved, buildObserved } from "./layers/observed";
 import { useRadarAccum, buildRadarAccum, hhmm, calText } from "./layers/radar24";
 import type { Selection, Focus } from "./types";
@@ -401,6 +403,12 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const airq = useAirq(on.has("airq") && ready);
   const airqL = useMemo(() => buildAirq(airq, { on: on.has("airq"), tip, zoom }), [airq, on, zoom >= 8]);
   const ac = useAircraft(on.has("aircraft") && ready, getMapFn);
+  const outs = useOutages(on.has("outages") && ready);
+  const outCrit = useMemo(() => critInside(outs, on.has("outages") ? objData.rows : []), [outs, on, objData.rows.length, objData.ver]);
+  const snow = useSnow(on.has("snow") && ready);
+  const snowHalls = useMemo(() => hallsAtRisk(snow, on.has("snow") ? objData.rows : []), [snow, on, objData.rows.length, objData.ver]);
+  const snowL = useMemo(() => buildSnow(snow, { on: on.has("snow"), tip, halls: snowHalls }), [snow, on, snowHalls]);
+  const outL = useMemo(() => buildOutages(outs, { on: on.has("outages"), tip, crit: outCrit }), [outs, on, outCrit]);
   const objL = useMemo(() => buildObjectsPsp({ data: objData, on, zoom, selKey: sel?.type === "psp" ? selId : undefined, tip, pick }),
     [objData.rows.length, objData.ver, objData.view, objData.density, objData.dense, objData.cats.join(","), on, Math.floor(zoom * 2), sel]);
   const bigL = useMemo(() => buildBigAreas({ on, feats: bigFeats, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick, dim: bigStale }),
@@ -448,6 +456,21 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       rows.push(zoom < AC_MIN_ZOOM ? { id: "aircraft", hidden: { text: `od przybliżenia ${AC_MIN_ZOOM} (kadr ≤ ok. 150 km)`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(AC_MIN_ZOOM + 0.2) } } }
         : { id: "aircraft", shown: ac.err ? `niedostępne (${ac.err})` : ac.data ? `${n} w promieniu ${Math.round(ac.data.r * 1.852)} km${sp ? `, w tym ${sp} LPR / śmigłowce / gaśnicze` : ""}` : "wczytywanie…" });
     }
+    if (on.has("outages")) {
+      const a = outs?.o.filter((x) => x.k === "awaria").length ?? 0, now = outs?.o.filter((x) => outNow(x)).length ?? 0;
+      const crit = [...outCrit.values()].reduce((m, x) => m + x.length, 0);
+      const miss = outs ? Object.entries(outs.op).filter(([, v]) => !v.startsWith("ok")).map(([k]) => k) : [];
+      rows.push({ id: "outages", shown: outs === undefined ? "wczytywanie…" : !outs ? "niedostępne (usługi operatorów nie odpowiadają)"
+        : `${outs.o.length} (${a} awarii, ${now} trwa teraz)${crit ? `, ${crit} szpitali / DPS / SUW w obszarze` : ""}`,
+        hidden: outs && miss.length ? { text: `bez danych: ${miss.join(", ")}` } : undefined });
+    }
+    if (on.has("snow")) {
+      const mx = snow ? Math.max(...snow.max) / 100 / snow.sk : 0, hi = snowHalls.filter((x) => x.v.ratio >= SNOW_HIGH).length;
+      const ppl = on.has("obj:ludzie") || on.has("obj:pozar");
+      rows.push({ id: "snow", shown: snow === undefined ? "wczytywanie…" : !snow ? "niedostępne (brak prognozy)"
+        : `maks. ${Math.round(mx * 100)}% s_k strefy 1 w 72 h${ppl ? ` · hal ≥ 50%: ${snowHalls.length}${hi ? ` (≥ 80%: ${hi})` : ""}` : ""}`,
+        hidden: snow && !ppl ? { text: "hale — włącz Obiekty PSP: ludzie lub pożar i wybuch" } : undefined });
+    }
     if (on.has("psp")) { const n = forces.units.filter((u: any) => u[2] === "PSP").length; rows.push({ id: "psp", shown: `${n} jednostek` }); }
     if (on.has("osp")) {
       const n = forces.units.filter((u: any) => u[2] !== "PSP" && u[3]).length;
@@ -460,7 +483,7 @@ export default function MapWorkspace({ ext }: { ext: External }) {
       : { id, hidden: { text: `${c.label} — od przybliżenia ${c.minzoom} (usługa GUGiK)`, action: { label: "przybliż", fn: () => mapApi.current?.map()?.zoomTo(c.minzoom + 0.2) } } });
     return rows;
   }, [on, hz.cells, hz.warn, hazard, minLevel, hiddenModerate, shownRecs, recs, bigFeats, Math.floor(zoom * 2), hot, forces.units,
-    objData.rows.length, objData.density, objData.dense, objData.loading, objData.view, airq, ac.data, ac.err]);
+    objData.rows.length, objData.density, objData.dense, objData.loading, objData.view, airq, ac.data, ac.err, outs, outCrit, snow, snowHalls]);
   const hotL = useMemo(() => buildHotInfra({ on, hot, kinds, zoom, selId: sel?.type === "infra" ? selId : undefined, tip, pick }),
     [on, hot, kinds, zoom < 6.5, zoom >= 10, sel]);
   const zoomTo = useCallback((lat: number, lon: number, z: number) => setFocus({ lat, lon, zoom: z }), []);
@@ -563,9 +586,9 @@ export default function MapWorkspace({ ext }: { ext: External }) {
   const startMeasure = (t: "LineString" | "Polygon") => startDrawRef.current?.(t, (g: any) => setTimeout(() => pick({ type: "measure", id: String(Date.now()), props: g }), 0),   // po zwolnieniu trybu rysowania
     t === "LineString" ? "Zmierz: klikaj kolejne punkty linii" : "Pole: klikaj wierzchołki obszaru");
   const ovL = useMemo(() => buildOverlay(overlay), [overlay]);
-  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...objL, ...hotL, ...fireL, ...airqL, ...radarL, ...acL, ...recL,
+  const layers = useMemo(() => [...underL, ...rainL, ...hzL, ...covL, ...obsL, ...bigL, ...infraL.areas, ...infraL.lines, ...forceL, ...infraL.pts, ...snowL, ...objL, ...outL, ...hotL, ...fireL, ...airqL, ...radarL, ...acL, ...recL,
     ...planL, ...tacL, ...callsL, ...liveL, ...depL, ...drawL, ...ovL],
-    [underL, rainL, obsL, hzL, covL, bigL, infraL, objL, fireL, forceL, hotL, airqL, radarL, acL, recL, planL, tacL, callsL, liveL, depL, drawL, ovL]);
+    [underL, rainL, obsL, hzL, covL, bigL, infraL, snowL, objL, outL, fireL, forceL, hotL, airqL, radarL, acL, recL, planL, tacL, callsL, liveL, depL, drawL, ovL]);
 
   // panel boczny otwiera się sam, gdy jest w nim coś do zrobienia — dopóki użytkownik sam go nie zamknął / otworzył
   const hasWork = !!sel || openLive.length > 0 || newCalls.length > 0 || pendingAi > 0 || shownRecs.length > 0 || !!params.get("panel");
@@ -632,6 +655,10 @@ export default function MapWorkspace({ ext }: { ext: External }) {
             Powietrze GIOŚ: odczyt stacji {aqTime(airq.s.reduce((m, x) => (x.at && x.at > m ? x.at : m), ""))}{(airqAgeH(airq) ?? 0) > 3 ? " (kopia z eksportu dziennego)" : ""} — nie pomiar w miejscu zdarzenia</div>}
           {on.has("aircraft") && ac.data && zoom >= AC_MIN_ZOOM && <div className="map-note small" title="ADS-B widzi tylko statki z transponderem w zasięgu odbiorników społecznościowych; nisko lecące śmigłowce bywają niewidoczne.">
             ADS-B {new Date(ac.data.t).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })}: ADSB.lol (ODbL) · brak na mapie ≠ brak w powietrzu</div>}
+          {on.has("outages") && outs && <div className="map-note small" title={outs.zrodlo}>
+            Prąd: mapy wyłączeń PGE i Tauron z {new Date(outs.pobrano || Date.now()).toLocaleTimeString("pl-PL", { hour: "2-digit", minute: "2-digit" })} — źródło nieoficjalne; Enea, Energa, Stoen: brak danych</div>}
+          {on.has("snow") && snow && <div className="map-note small" title={snow.zrodlo}>
+            Śnieg: ECMWF, bieg {new Date(snow.bieg || 0).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })} — przesiew względem s_k strefy 1 (założenie), sprawdź strefę i projekt budynku</div>}
           {on.has("prob") && time.delta && hz.cells.length > 0 && !hz.cells.some((c: any) => c.p != null) && <div className="map-note small"
             title={!mode && ensInfo?.members ? `Prognoza zespołowa ECMWF: ${ensInfo.members} członków${ensInfo.run ? `, bieg ${new Date(ensInfo.run).toLocaleString("pl-PL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })}` : ""}.` : undefined}>
             {!mode && ensInfo?.members

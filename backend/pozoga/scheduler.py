@@ -90,6 +90,12 @@ def main():
     # jakość powietrza GIOŚ (etap Y3): indeks liczony ok. 20 min po pełnej godzinie
     from .ingest import airq
     s.add_job(lambda: _safe("airq", airq.update), "cron", minute=25, id="airq")
+    # wyłączenia prądu OSD (etap Y5): PGE i Tauron, źródła nieoficjalne
+    from .ingest import outages
+    s.add_job(lambda: _safe("outages", outages.update), "interval", minutes=15, id="outages")
+    # obciążenie śniegiem (etap Y5): ECMWF IFS sd, krok 72 h biegu 00/12 UTC dostępny ok. 7 h po terminie
+    from .ingest import snow_load
+    s.add_job(lambda: _safe("snow", snow_load.update), "cron", hour="8,20", minute=15, id="snow")
     s.add_job(lambda: _safe("dwd_obs", dwd_obs.update), "interval", minutes=10, id="dwd_obs")
     s.add_job(lambda: _safe("chmi_obs", chmi_obs.update), "interval", minutes=10, id="chmi_obs")
     s.add_job(lambda: _safe("icon", dwd_icon.update), "cron", hour="2,5,8,11,14,17,20,23", minute=10, id="icon")

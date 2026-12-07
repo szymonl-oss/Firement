@@ -1130,7 +1130,8 @@ BDOT10k liczy budynki, a OSM obiekty, więc liczby nie są wprost porównywalne.
 | RPWDL: szpitale, DPS, ZOL z liczbą łóżek | rejestr nie ma otwartego wydania do pobrania (tylko wyszukiwarka) | wniosek o udostępnienie do CeZ albo dane z KW PSP / wojewody; do tego czasu OSM i BDOT10k |
 | Obiekty z dokumentacją ratowniczą, operacyjne plany obiektów | dane PSP, nie są otwarte | SWD PSP / KM-KP PSP (import CSV z id, adresem, kategorią) |
 | Rzeczywista sieć hydrantów z wydajnością | dane przedsiębiorstw wodociągowych | umowy z wodociągami; w demo hydranty z OSM z etykietą kompletności |
-| Awarie sieci energetycznej na żywo | dane operatorów (OSD) | mapy wyłączeń OSD (bez otwartego API) albo porozumienie z operatorem |
+| Awarie sieci energetycznej Enea, Energa, Stoen; oficjalne API OSD | PGE i Tauron są już na mapie (usługi map wyłączeń, nieoficjalne — etap Y5); pozostali tylko wyszukiwarki | porozumienie z operatorem albo krajowy rejestr wyłączeń |
+| Strefy obciążenia śniegiem per powiat | mapa stref PN-EN 1991-1-3 NA nie jest dostępna jako dane; przesiew dachów liczony względem strefy 1 (założenie) | strefy z norm (PKN, płatne) przypisane do gmin + wysokość z NMT |
 | Obserwacje wyładowań (PERUN) | system IMGW nie jest publiczny | umowa z IMGW-PIB; dziś tylko prognoza LPI z ICON-D2 |
 | Wykrycia ognia z satelity geostacjonarnego (MTG FCI, co 10 min) i wyładowania MTG Lightning Imager | dane EUMETSAT (CC BY 4.0) wymagają bezpłatnego konta i pary kluczy API; kluczy nie dodano (etap Y4 pominięty) | konto na eoportal.eumetsat.int, kolekcje `EO:EUM:DAT:0682` i `EO:EUM:DAT:0691`; klucze jako sekret środowiska i repozytorium, potem moduł `ingest/eumetsat.py` (wykrycia do potoku FIRMS, warstwa wyładowań) |
 | Utrudnienia i zamknięcia dróg krajowych GDDKiA | DATEX II (KPD) wymaga umowy i certyfikatu; usługa Geoportalu bez opublikowanego adresu | umowa z KPD albo adres usługi „Utrudnienia drogowe GDDKiA” od GUGiK |
@@ -1567,6 +1568,52 @@ Warstwy nie dodajemy. Do sprawdzenia, gdy GUGiK opublikuje adres usługi.
 **Testy:** `node web/e2e/osint.cjs URL` (11 kroków; lokalnie odpowiedź pośrednika ADS-B jest składana w teście
 z prawdziwego zapytania do ADSB.lol), `tests/test_osint.py`.
 
+### Prąd i śnieg na dachach (etap Y5)
+
+Dwie nowe warstwy w grupie „Powietrze, lotnictwo, prąd, śnieg” i dwie linie w sekcji 7 karty wyjazdowej.
+
+**Wyłączenia prądu (OSD) — źródło nieoficjalne.** Żaden operator nie publikuje oficjalnego API. Korzystamy z publicznych
+usług JSON, z których czytają mapy wyłączeń na stronach operatorów:
+
+| Operator | Usługa | Co daje | Stan |
+|---|---|---|---|
+| PGE Dystrybucja | `power-outage.gkpge.pl/api/power-outage` | awarie i planowane, obszar (wielokąt), adresy z TERYT | działa |
+| Tauron Dystrybucja | `tauron-dystrybucja.pl/waapi/outages` | awarie i planowane, obszar stacji SN/nN albo punkt, opis adresów | działa |
+| Enea, Energa, Stoen | — | tylko wyszukiwarki adresów / strona z błędnym certyfikatem | brak otwartego źródła — w UI „bez danych” |
+
+* Okno: trwające teraz i zaczynające się w ciągu 48 h; ok. 600 pozycji, z tego kilkanaście awarii.
+* Uwaga na kody: u PGE `type` 1 = awaria, 2 = planowane; u Tauronu `TypeId` odwrotnie (sprawdzone po dacie modyfikacji
+  względem początku wyłączenia).
+* **Nie zapisujemy numerów punktów poboru (`PpeNumbers`) ani identyfikatorów adresów** — to dane odbiorców. Test to sprawdza.
+* Mapa: awarie na czerwono, planowane na żółto, jaśniej — te, które jeszcze nie trwają. Przy włączonej warstwie „Obiekty
+  PSP” (ludzie albo infrastruktura krytyczna) szpitale, DPS, placówki opiekuńcze i SUW w obszarze wyłączenia są
+  obwiedzione, a podpowiedź i „Co widzisz” je wymieniają (tylko obiekty wczytane w kadrze).
+* Karta: punkt w obszarze wyłączenia albo najbliższe do 2 km (założenie), z godzinami i opisem operatora.
+* Serwer: `ingest/outages.py` co 15 min (`/api/osint/outages`). Demo: funkcja Vercel `web/api/osint/outages.js` —
+  ten sam kształt odpowiedzi, odpowiedź w CDN 15 min, więc dane są świeże także w demo.
+
+**Śnieg na dachach — przesiew, nie ocena nośności.** Prognoza ECMWF IFS (open data 0,25°, CC BY 4.0) podaje ekwiwalent
+wodny pokrywy śnieżnej `sd` [m]. Obciążenie gruntu s = sd × 9,81 kN/m² (1 m wody = 9,81 kN/m²), teraz i maksimum
+z kroków 0–72 h co 6 h.
+
+* Porównanie z s_k strefy 1 wg PN-EN 1991-1-3 (załącznik krajowy) = 0,7 kN/m². **Założenie:** to najniższa wartość
+  w Polsce, więc przesiew jest ostrożny; w strefach 2–5 i w górach s_k jest wyższe (w Tatrach przesiew pokazuje > 100%,
+  choć budynki projektuje się tam na kilka razy więcej). Dach płaski: μ₁ = 0,8 po obu stronach porównania.
+* Pominięte: zaspy i worki śnieżne przy attykach, uskokach i świetlikach (lokalnie nawet 2×), stan konstrukcji, budynki
+  sprzed norm. Model daje średnią komórki ok. 25 km.
+* Mapa: komórki ≥ 25% s_k (niebieskie), ≥ 50% (pomarańczowe), ≥ 80% (czerwone). Hale z katalogu obiektów PSP
+  (centrum handlowe, duży magazyn, hala / stadion) ≥ 50% s_k są wyróżnione, gdy warstwa Obiekty PSP (ludzie lub pożar
+  i wybuch) jest włączona — „kontrola dachów”, z powierzchnią zabudowy.
+* Karta: śnieg na gruncie w punkcie; jeśli w miejscu jest hala i przesiew ≥ 50% — „rozważ kontrolę dachu przed wejściem”.
+* Serwer: `ingest/snow_load.py` o 8:15 i 20:15 UTC (po biegach 00/12, krok 72 h); demo: `export_static osint`
+  zapisuje `osint/snow.json` przy eksporcie dziennym.
+* Nie zrobione: tabela stref śniegowych per powiat (mapa stref z załącznika krajowego nie jest dostępna jako dane;
+  przypisanie ręczne 380 powiatów bez źródła byłoby zgadywaniem) i rekomendacja Delty „kontrola dachów” — przesiew jest
+  na mapie i w karcie.
+
+**Testy:** `tests/test_outages.py` (parsery PGE i Tauron, okno czasowe, brak danych odbiorców, przeliczenie śniegu),
+`node web/e2e/osint.cjs URL` (21 kroków; lokalnie odpowiedź `/api/osint/outages` składa w teście funkcja Vercel).
+
 ## Źródła danych i licencje
 
 | Źródło | Dane | Licencja / warunki |
@@ -1582,6 +1629,8 @@ z prawdziwego zapytania do ADSB.lol), `tests/test_osint.py`.
 | EFFIS (JRC) | warstwa WMS FWI w UI | © European Union, EFFIS |
 | GIOŚ (api.gios.gov.pl, PMŚ) | indeks jakości powietrza na stacjach | dane publiczne; „Źródło: GIOŚ” |
 | ADSB.lol | pozycje statków powietrznych (ADS-B) | ODbL; tylko w trybie niekomercyjnym, z umiarem (limit na IP) |
+| PGE Dystrybucja, Tauron Dystrybucja (mapy wyłączeń) | awarie i wyłączenia planowane z obszarem | publiczne usługi stron operatorów, **nieoficjalne**; bez danych odbiorców; z umiarem (co 15 min) |
+| ECMWF IFS open data (`data.ecmwf.int`) | ekwiwalent wodny pokrywy śnieżnej `sd` (obciążenie śniegiem) | CC BY 4.0, © ECMWF |
 | CARTO basemap | podkład mapy | © CARTO, © OpenStreetMap |
 | GUGiK — ortofotomapa (WMS ORTO Standard/HighResolution) | podkład Ortofoto | zasób otwarty, art. 40a Prawa geodezyjnego i kartograficznego; „Ortofotomapa © GUGiK” |
 | GUGiK — NMT 1 m przez Mapterhorn (`tiles.mapterhorn.com`) | rzeźba, 3D, warstwice, wysokość i profil | NMT: zasób otwarty GUGiK; kafle Mapterhorn z przypisaniem źródeł (poza PL Copernicus GLO-30) |

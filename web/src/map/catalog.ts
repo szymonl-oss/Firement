@@ -28,9 +28,11 @@ export const GROUPS: Group[] = [
     { id: "fwi", label: "FWI na stacjach IMGW" },
     { id: "effis", label: "FWI EFFIS (Copernicus)", source: "EFFIS" },
   ] },
-  { id: "osint", label: "Powietrze i lotnictwo", layers: [
+  { id: "osint", label: "Powietrze, lotnictwo, prąd, śnieg", layers: [
     { id: "airq", label: "Jakość powietrza (stacje GIOŚ)", hint: "indeks ogólny 0–5 i wskaźniki PM10, PM2,5, NO₂, SO₂, O₃; dym z pożaru, wsparcie przy zdarzeniu chemicznym — odczyt stacji, nie pomiar w miejscu zdarzenia; demo: kopia z eksportu dziennego", source: "GIOŚ — Państwowy Monitoring Środowiska" },
     { id: "aircraft", label: "Statki powietrzne (ADS-B)", hint: "wokół środka kadru, od przybliżenia 7, odświeżanie co 60 s; wyróżnione LPR, śmigłowce i typy używane do gaszenia; nisko lecące śmigłowce bywają niewidoczne", source: "ADSB.lol (dane ODbL)" },
+    { id: "outages", label: "Wyłączenia prądu (OSD, nieoficjalne)", hint: "awarie (czerwone) i wyłączenia planowane (żółte) PGE i Tauron, teraz + 48 h; jaśniejsze = jeszcze nie trwa; z warstwą Obiekty PSP — ludzie / infrastruktura krytyczna obwiedzione szpitale, DPS i SUW w obszarze; Enea, Energa, Stoen — brak otwartego źródła", source: "mapy wyłączeń PGE Dystrybucja i Tauron Dystrybucja — źródło nieoficjalne, może przestać działać" },
+    { id: "snow", label: "Śnieg na dachach (przesiew hal)", hint: "obciążenie śniegiem gruntu z prognozy ECMWF (teraz i maks. 72 h) jako % s_k strefy 1 = 0,7 kN/m² — założenie: najniższa w Polsce, bez zasp; z warstwą Obiekty PSP (ludzie, pożar) hale, centra handlowe i duże magazyny ≥ 50% / ≥ 80% wyróżnione — kontrola dachów; w górach przesiew zawyża", source: "ECMWF IFS open data (CC BY 4.0); norma PN-EN 1991-1-3 (strefa 1 — założenie)" },
   ] },
   { id: "infra", label: "Infrastruktura", layers: [
     { id: "bigareas", label: "Duże obiekty (obrysy)", hint: "jeziora i zbiorniki ≥ 1 km², lotniska, elektrownie, kopalnie, bazy paliw, porty, zakłady Seveso — cały obszar zamiast punktu; mniejsze od progu czytelności jako punkt", source: "OpenStreetMap (© współtwórcy OSM); zakłady Seveso: GIOŚ + teren z OSM" },

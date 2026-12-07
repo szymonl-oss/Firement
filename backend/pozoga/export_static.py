@@ -652,7 +652,7 @@ def export_ksrg_gminy(out: Path = OUT_DEFAULT) -> int:
 
 
 def run_osint(out: Path = OUT_DEFAULT) -> dict:
-    """Otwarte źródła dodatkowe dla demo: python -m pozoga.export_static osint (GIOŚ; każde źródło osobno — błąd jednego
+    """Otwarte źródła dodatkowe dla demo: python -m pozoga.export_static osint (GIOŚ, śnieg ECMWF; każde źródło osobno — błąd jednego
     nie zatrzymuje pozostałych)."""
     ex = Exporter(out)
     res = {}
@@ -661,6 +661,13 @@ def run_osint(out: Path = OUT_DEFAULT) -> dict:
     except Exception as e:  # noqa: BLE001
         log.warning("osint airq: %s", e)
         res["airq"] = f"błąd: {e}"
+    try:        # obciążenie śniegiem: świeża prognoza ECMWF przy eksporcie (ten sam plik co /api/osint/snow)
+        from .ingest import snow_load
+        snow_load.update()
+        res["snow"] = (ex.save("/api/osint/snow") or {}).get("bieg")
+    except Exception as e:  # noqa: BLE001
+        log.warning("osint snow: %s", e)
+        res["snow"] = f"błąd: {e}"
     log.info("osint: %s", res)
     return res
 

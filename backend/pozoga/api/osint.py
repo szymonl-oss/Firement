@@ -29,6 +29,34 @@ def airq():
     return d or {"zrodlo": A.SOURCE, "pobrano": None, "s": [], "powod": _AIRQ.get("err", "brak odczytu")}
 
 
+_OUT: dict = {}
+
+
+@router.get("/outages")
+def outages():
+    """Wyłączenia prądu PGE i Tauron (awarie i planowane, teraz + 48 h) — źródła nieoficjalne. Harmonogram co 15 min;
+    plik starszy niż 30 min odświeżany przy zapytaniu (najwyżej raz na 5 min). Ten sam kształt co web/api/osint/outages.js."""
+    from ..ingest import outages as O
+    d = O.latest()
+    old = not d or (datetime.now(timezone.utc) - datetime.fromisoformat(d["pobrano"])).total_seconds() > 1800
+    if old and time.time() - _OUT.get("try", 0) > 300:
+        _OUT["try"] = time.time()
+        try:
+            O.update()
+            d = O.latest()
+        except Exception as e:  # noqa: BLE001 — zostaje ostatni odczyt
+            _OUT["err"] = str(e)[:200]
+    return d or {"zrodlo": O.SOURCE, "pobrano": None, "op": {}, "o": [], "powod": _OUT.get("err", "brak odczytu")}
+
+
+@router.get("/snow")
+def snow():
+    """Obciążenie śniegiem gruntu z ECMWF IFS (teraz i maksimum 0–72 h) na siatce 0,25° nad Polską, z s_k strefy 1
+    (założenie). Odświeżane po biegach 00/12 UTC przez harmonogram."""
+    from ..ingest import snow_load as S
+    return S.latest() or {"zrodlo": S.SOURCE, "bieg": None, "now": [], "max": [], "powod": "brak pobranej prognozy"}
+
+
 _AC: dict = {}
 AC_KEEP = ("hex", "flight", "r", "t", "lat", "lon", "alt_baro", "gs", "track", "category", "squawk", "emergency", "seen_pos")
 
