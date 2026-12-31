@@ -1,8 +1,8 @@
 {
- "date": "2026-12-30",
- "issued": "2026-12-30",
- "generated_at": "2026-12-30T17:26:01+00:00",
- "url": "https://github.com/szymonl-oss/Firement/releases/download/demo-data/demo-data-2026-12-30.tar.gz",
- "bytes": 25628008,
- "sha256": "34157b626abea7d3b5ba589f58c91a2cd8c7f7c9b62953c1a2cd729807b65275"
+ "date": "2026-12-31",
+ "issued": "2026-12-31",
+ "generated_at": "2026-12-31T17:28:38+00:00",
+ "url": "https://github.com/szymonl-oss/Firement/releases/download/demo-data/demo-data-2026-12-31.tar.gz",
+ "bytes": 25984478,
+ "sha256": "c37784e86235a5b16983808223754d0188bf5d75acc949bd29fb867c2ae1b65f"
 }
